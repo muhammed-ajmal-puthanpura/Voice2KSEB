@@ -17,23 +17,42 @@ import time
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
+import bcrypt
 import jwt
-from passlib.context import CryptContext
 
 from app.core.config import settings
 
-_pwd_ctx = CryptContext(schemes=["bcrypt"], deprecated="auto")
+#: bcrypt silently truncates beyond 72 bytes, so we reject longer inputs
+#: explicitly instead of letting two different passwords collide.
+_BCRYPT_MAX_BYTES = 72
 
 
 # --------------------------------------------------------------- passwords
+def _password_bytes(password: str) -> bytes:
+    raw = password.encode("utf-8")
+    if len(raw) > _BCRYPT_MAX_BYTES:
+        raise ValueError(
+            f"Password exceeds the {_BCRYPT_MAX_BYTES}-byte bcrypt limit "
+            f"({len(raw)} bytes)."
+        )
+    return raw
+
+
 def hash_password(password: str) -> str:
-    return _pwd_ctx.hash(password)
+    """Hash a password with bcrypt (cost 12) and return the encoded string.
+
+    ``bcrypt`` is called directly rather than through ``passlib``: passlib
+    1.7.4 is unmaintained and logs a spurious ``AttributeError`` traceback on
+    every call when paired with bcrypt >= 4, which is alarming in a fresh
+    install even though hashing still works.
+    """
+    return bcrypt.hashpw(_password_bytes(password), bcrypt.gensalt(rounds=12)).decode()
 
 
 def verify_password(plain: str, hashed: str) -> bool:
     try:
-        return _pwd_ctx.verify(plain, hashed)
-    except ValueError:
+        return bcrypt.checkpw(_password_bytes(plain), hashed.encode())
+    except (ValueError, TypeError):
         return False
 
 

@@ -8,7 +8,9 @@ speech** over ordinary telephone calls, with a Next.js administration console.
 > consumer records are fictional. No real consumer data is used. Every mock
 > integration is explicitly labelled as such — see [Honest status](#honest-status).
 
-> **Just want to run it?** Follow [docs/run-on-your-machine.md](docs/run-on-your-machine.md) — a copy-paste guide with no placeholders.
+> **Just want to run it?** [docs/run-on-ubuntu.md](docs/run-on-ubuntu.md) (Ubuntu/Linux) or [docs/run-on-your-machine.md](docs/run-on-your-machine.md) (Windows/macOS).
+>
+> **Ubuntu 22.04 note:** your system Python is 3.10, which is too old. See step 1 of the Ubuntu guide before running `pip install`.
 > **Note:** the code lives on branch `arena/075edb09-voice2kseb`; `main` currently holds only a README. Clone with `git clone -b arena/075edb09-voice2kseb <url>`.
 
 ---
@@ -74,7 +76,9 @@ consent guard and audit trail are identical everywhere:
 
 ## Quick start
 
-**Prerequisites:** Python 3.11+, Node 20+ (Node 22 recommended).
+**Prerequisites:** Python **3.11 or newer** (hard requirement — `pipecat-ai` declares `Requires-Python >=3.11` and `onnxruntime>=1.24.3` has no 3.10 wheels, so Ubuntu 22.04 users need the deadsnakes PPA) and Node **20+**.
+
+> On Ubuntu? Use [docs/run-on-ubuntu.md](docs/run-on-ubuntu.md) instead — it covers the PPA, NodeSource, and which `apt` packages you do *not* need.
 
 ### 1. Clone and configure
 
@@ -88,7 +92,7 @@ cp .env.example .env        # defaults work with no keys
 
 ```bash
 cd backend
-python3 -m venv .venv
+python3 -m venv .venv          # Ubuntu 22.04: use python3.11 -m venv .venv
 source .venv/bin/activate          # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
 

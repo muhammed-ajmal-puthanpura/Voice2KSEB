@@ -144,3 +144,55 @@ class TestAuth:
             "/api/v1/auth/me", headers={"Authorization": "Bearer not-a-token"}
         )
         assert resp.status_code == 401
+
+
+# --- password hashing is bcrypt-direct (no passlib dependency) ---
+
+def test_hash_password_produces_bcrypt_hash():
+    from app.core.security import hash_password, verify_password
+
+    h = hash_password("admin123")
+    assert h.startswith("$2b$"), "expected a bcrypt hash"
+    assert verify_password("admin123", h)
+    assert not verify_password("wrong", h)
+
+
+def test_hashes_are_salted_and_verifiable_across_instances():
+    from app.core.security import hash_password, verify_password
+
+    a, b = hash_password("same-pass"), hash_password("same-pass")
+    assert a != b, "bcrypt salts must differ per call"
+    assert verify_password("same-pass", a) and verify_password("same-pass", b)
+
+
+def test_verify_password_handles_garbage_hash_without_raising():
+    from app.core.security import verify_password
+
+    assert verify_password("x", "not-a-bcrypt-hash") is False
+    assert verify_password("x", "") is False
+
+
+def test_password_over_bcrypt_limit_is_rejected_not_truncated():
+    """bcrypt silently truncates at 72 bytes; we must refuse instead."""
+    import pytest
+
+    from app.core.security import hash_password
+
+    with pytest.raises(ValueError, match="72-byte"):
+        hash_password("x" * 73)
+    assert hash_password("x" * 72).startswith("$2b$")
+
+
+def test_seeded_admin_password_still_verifies(db_session):
+    """The seeded admin hash must remain compatible after dropping passlib."""
+    from sqlalchemy import select
+
+    from app.core.security import verify_password
+    from app.database.seed import seed_demo_data
+    from app.models import AdminUser
+
+    seed_demo_data(db_session, admin_email="a@b.test", admin_password="admin123")
+    admin = db_session.scalar(select(AdminUser).where(AdminUser.email == "a@b.test"))
+    assert admin is not None
+    assert verify_password("admin123", admin.hashed_password)
+    assert not verify_password("wrong", admin.hashed_password)
