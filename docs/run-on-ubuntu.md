@@ -391,7 +391,7 @@ Detail: `docs/run-guide.md` section 7.
 | `uvicorn: command not found` | venv not active | `source .venv/bin/activate` |
 | `ModuleNotFoundError: app` | Ran uvicorn from the wrong directory | `cd backend` first |
 | `sqlite3.OperationalError: no such table` | DB not initialised | `python -m app.cli.seed --reset` |
-| `Address already in use` (8000) | Another process | `ss -ltnp \| grep 8000` then kill it, or `--port 8001` |
+| `Address already in use` (8000) | A previous uvicorn still holds the port | `ss -ltnp \| grep ':8000'`, then `kill <parent-pid>` or `pkill -f "uvicorn app.main:app"` — see the dedicated section below |
 | `EACCES` from `npm install -g` | Global npm perms | Don't use `-g`; a local `npm install` needs no sudo |
 | `node: command not found` after NodeSource | Shell cache | `hash -r`, reopen the terminal |
 | Dashboard "Could not load data" | Backend not running | Start Terminal 1 |
@@ -451,3 +451,116 @@ docker compose up --build
 Dashboard at <http://localhost:8080>. **Honest caveat:** the images were never
 built during development (no Docker daemon available), so treat your first run
 as the real test and report any failure.
+
+---
+
+## `ERROR: [Errno 98] Address already in use`
+
+You are starting uvicorn while another copy still holds port 8000. Almost always
+this is a **previous uvicorn you did not stop** (or one orphaned by a crashed
+terminal), not a problem with the code.
+
+### Why `Ctrl+C` sometimes is not enough
+
+`uvicorn --reload` runs **two** processes: a reloader parent and a worker child.
+The child is the one actually listening. If the child dies unexpectedly, or you
+closed the terminal window instead of pressing `Ctrl+C`, the parent can keep the
+port. Killing only the child leaves the port held.
+
+You can see both:
+
+```bash
+ss -ltnp | grep ':8000'
+```
+
+```
+LISTEN 0 2048 0.0.0.0:8000 0.0.0.0:* users:(("python3",pid=5471,fd=3),("uvicorn",pid=4866,fd=3))
+```
+
+Two PIDs means parent (4866) + child (5471).
+
+### Fix 1 — find and stop it (recommended)
+
+```bash
+# show what owns the port
+ss -ltnp | grep ':8000'
+```
+
+Then kill the PID listed. **Kill the low-numbered one first** — that is the
+reloader parent, and stopping it takes the child with it:
+
+```bash
+kill 4866
+```
+
+Verify it is gone:
+
+```bash
+ss -ltnp | grep ':8000'     # should print nothing
+```
+
+If it refuses to die:
+
+```bash
+kill -9 4866
+```
+
+### Fix 2 — one-liner (kills every uvicorn on 8000)
+
+```bash
+pkill -f "uvicorn app.main:app"
+```
+
+Then confirm:
+
+```bash
+ss -ltnp | grep ':8000' || echo "port free"
+```
+
+### Fix 3 — just use a different port
+
+No need to kill anything:
+
+```bash
+uvicorn app.main:app --reload --port 8001
+```
+
+Then tell the frontend, because it defaults to 8000. Create or edit
+`frontend/.env.local`:
+
+```env
+BACKEND_INTERNAL_URL=http://127.0.0.1:8001
+```
+
+and restart `npm run dev`.
+
+### If nothing owns the port but you still get the error
+
+The socket is in `TIME_WAIT` from a recent shutdown. Wait ~30 seconds, or use
+Fix 3. You can confirm nobody owns it:
+
+```bash
+ss -ltnp | grep ':8000'     # empty output = nothing listening
+```
+
+### Port 3000 says the same thing
+
+Next.js usually notices and moves to 3001 by itself — use the URL it prints. To
+force it:
+
+```bash
+npm run dev -- -p 3001
+```
+
+If you change the port, add the new origin to `CORS_ORIGINS` in `.env`:
+
+```env
+CORS_ORIGINS=http://localhost:3000,http://127.0.0.1:3000,http://localhost:3001
+```
+
+### Avoid it next time
+
+- Stop the server with **`Ctrl+C` in the same terminal**, not by closing the
+  window.
+- Use one terminal per service and keep them separate from your test terminals.
+- Before starting, check: `ss -ltnp | grep ':8000'`
