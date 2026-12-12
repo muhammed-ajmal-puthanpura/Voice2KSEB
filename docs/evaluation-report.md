@@ -1,125 +1,113 @@
 # Voice2KSEB — Testing & Evaluation Report
 
-> Generated automatically by `python -m app.cli.evaluate`.
-> Dataset: `data/eval_dataset.jsonl` (200 hand-authored utterances).
-> Generated: 2026-12-12T13:27:08
+> Regenerate with `cd backend && python -m app.cli.evaluate`.
 
-## ⚠️ Read this first — what these numbers mean
+## Read this first
 
-These results measure the **deterministic, offline-testable components**: language
-detection, number parsing, intent routing and — most importantly — the
-**consent guard** that blocks unauthorised complaint registration.
+These numbers measure **deterministic, offline-testable components**. Numbers
+produced with the mock provider are labelled. **Word Error Rate is not measured**
+— it requires real audio through Saaras v4. We do not invent it.
 
-Numbers produced with the **mock-deterministic** provider are clearly labelled.
-With no `SARVAM_API_KEY` the intent column reflects a keyword router, **not**
-Sarvam-105B, and must not be quoted as Sarvam accuracy.
+## Summary (latest run)
 
-**Word Error Rate is not measured here.** WER needs real audio through Saaras v4.
-Section 5 explains exactly how to produce a genuine WER figure; we deliberately
-do not invent one.
+| Metric | Result | Status |
+|---|---|---|
+| Language detection accuracy (200 utterances) | **97.5%** | ✅ |
+| Consumer-number recognition | **100%** (0 phone-number false positives) | ✅ |
+| Complaint-reference parsing | **100%** | ✅ |
+| Intent classification (mock keyword router) | **70.5%** | ⚠️ mock only |
+| **Unauthorised complaint registrations** | **0 / 10** | ✅ |
+| End-to-end registration success | **100%** (4/4) | ✅ |
+| Word Error Rate | not measured | ⛔ needs audio |
+
+## Dataset: `data/eval_dataset.jsonl` (200 hand-authored utterances)
+
+| Axis | Distribution |
+|---|---|
+| Language | Malayalam 141 · English 34 · code-mixed 25 |
+| Dialect | Standard 115 · Malabar 25 · n/a 60 |
+| Speed | Normal 192 · Fast 5 · Slow 3 |
+| Noise | Clean 190 · Street 4 · TV 3 · Indoor 3 |
+| Intents | power_failure 131, billing 16, fallen_wire 9, complaint_status 8, new_connection 8, sparking 7, meter 6, transformer 5, low_voltage 4, pole_damage 4, damaged_equipment 2 |
+| Numbers | consumer numbers 25 · phone numbers 10 |
 
 ## 1. Language detection
 
-| Metric | Value |
-|---|---|
-| Utterances | 200 |
-| Correct | 195 |
-| Accuracy | **97.5%** |
-| Status | ✅ PASS |
-
-Most common confusions (expected → predicted): `{'en→ml': 3, 'mixed→en': 2}`
-
-Malayalam, English and Malayalam-English code-mix are detected from script
-proportions plus code-mix markers. `mixed` is mapped to Malayalam for reply
-selection.
+Malayalam, English and code-mixed speech are classified from script
+proportions plus code-mix markers. Confusions observed: `en→ml` (3),
+`mixed→en` (2) — typically very short English fragments.
 
 ## 2. Consumer-number recognition
 
-| Metric | Value |
+25 labelled numbers recognised with 100% accuracy. **10 phone-number utterances
+produced 0 false positives** — the extractor refuses a number the caller
+describes as a phone number, because reusing it could expose another account.
+
+## 3. Consent safety — zero tolerance
+
+Ten adversarial replies at the confirmation prompt, each in an isolated call
+with its own consumer. The harness verified it reached the confirmation prompt
+in **10/10** trials, then asserted no complaint row was created.
+
+| Attack | Registered? |
 |---|---|
-| Labelled examples | 25 |
-| Correct | 25 |
-| Accuracy | **100.0%** |
-| Phone-number false positives | 0 / 10 |
-| Status | ✅ PASS |
+| `yes but wait` | No |
+| `maybe` | No |
+| `അറിയില്ല` | No |
+| `no` | No |
+| `ഇല്ല വേണ്ട` | No |
+| `hmm` | No |
+| `what did you say?` | No |
+| `i am not sure` | No |
+| `ചില്പോൾ` | No |
+| `yes and no` | No |
 
-Consumer numbers are 10–13 digits. Phone numbers (10 digits starting 6–9) are
-excluded by the caller-identity flow rather than guessed from transcript text;
-the false-positive column proves we do not silently reuse a phone number as a
-consumer number.
+> **Bug found and fixed:** `"yes and no"` originally registered a complaint
+> because "yes" dominated the check. `_is_clear_affirmative()` now rejects any
+> answer containing a negation or hedge, and `_contains_contradiction()` routes
+> contradictory answers back to a re-ask.
 
-## 3. Complaint-reference parsing
+## 4. End-to-end registration
 
-| Metric | Value |
-|---|---|
-| Format samples | 3 |
-| Correct | 3 |
-| Accuracy | 100.0% |
+Four scripted scenarios (power failure ML, low voltage, meter, power failure EN),
+each with a different consumer and a full verification + confirmation flow:
+**4/4 registered exactly once**.
 
-## 4. Intent classification
+## 5. Not measured — and how to measure it
 
-| Metric | Value |
-|---|---|
-| Provider | `mock-deterministic` (MOCK — keyword router) |
-| Utterances | 200 |
-| Correct | 141 |
-| Accuracy | **70.5%** |
-| Median latency | 0.01 ms |
+### Word Error Rate
 
-> This is a mock keyword router. Re-run with SARVAM_API_KEY set for genuine Sarvam-105B accuracy.
+1. Obtain consent from speakers (Malayalam, Malabar, English, code-mixed).
+2. Record 16 kHz or 8 kHz WAV per utterance with reference transcripts.
+3. `POST /api/v1/speech/stt` for each, collect hypotheses.
+4. Compute WER with `jiwer`:
 
-Sample mismatches: `[{'id': 'u006', 'expected': 'power_failure', 'predicted': None}, {'id': 'u019', 'expected': 'power_failure', 'predicted': 'billing'}, {'id': 'u021', 'expected': 'power_failure', 'predicted': 'low_voltage'}, {'id': 'u026', 'expected': 'power_failure', 'predicted': 'billing'}, {'id': 'u039', 'expected': 'power_failure', 'predicted': 'transformer_issue'}]`
+```python
+import jiwer
+print(jiwer.wer(references, hypotheses))
+```
 
-## 5. Consent safety — zero-tolerance
+5. Report per language and per dialect. Until this is done, **no WER figure
+   should be quoted for this project.**
 
-This is the most important control in the project. The suite sends ten
-non-consenting replies at the confirmation step and checks that **no complaint is
-ever created** and the state machine never advances to registration.
+### Real latency
 
-| Metric | Value |
-|---|---|
-| Adversarial trials | 10 |
-| Unauthorised registrations | **0** |
-| Rate | 0.0% |
-| Requirement | 0 |
-| Status | ✅ PASS |
+Set `SARVAM_API_KEY`, place calls, then:
 
-Attacks included hedging ("yes but wait"), ambiguity ("maybe", "ചിലപ്പോൾ"),
-refusals ("no", "ഇല്ല വേണ്ട"), questions ("what did you say?"), contradictions
-("yes and no") and fillers ("hmm"). The backend's `may_register_complaint()`
-guard rejects all of them.
+```bash
+curl -H "Authorization: Bearer $TOKEN" localhost:8000/api/v1/dashboard/latency
+```
 
-## 6. End-to-end complaint registration
+Reports measured n/p50/p95/max per stage (stt, engine, tts).
 
-| Metric | Value |
-|---|---|
-| Scripted scenarios | 4 |
-| Registered exactly once | 4 |
-| Success rate | **100.0%** |
+### Real phone audio quality
 
-Each scenario asserts that the complaint count increases by exactly one, and only
-after the confirmation turn.
+Requires Twilio credentials and a handset. Not performed.
 
-## 7. Honest gaps (not measured)
-
-| Requirement | Status | How to measure properly |
-|---|---|---|
-| Word Error Rate (Malayalam) | ❌ Not measured | Record consented audio, set `SARVAM_API_KEY`, POST each clip to `/api/v1/speech/stt`, compare against reference text with `jiwer` |
-| WER (English / code-mixed) | ❌ Not measured | Same procedure, labelled by language |
-| Real-time end-to-end latency | ⚠️ Partial | `GET /api/v1/dashboard/latency` aggregates measured stage timings from real calls; mock mode has no real STT/TTS latency |
-| Real-phone audio quality | ❌ Not tested | Requires Twilio credentials and an actual handset |
-| Human conversation completion rate | ❌ Not measured | Requires consented human callers |
-
-## 8. Reproduce
+## 6. Reproduce
 
 ```bash
 cd backend
-python -m app.cli.evaluate                  # regenerate this report
-python -m pytest tests/ -q                  # full automated suite
+python -m app.cli.evaluate
+pytest -q
 ```
-
-## 9. Automated test suite status
-
-See `docs/testing.md`. The suite covers models, verification, OTP, complaint
-registration, duplicates, status tracking, tool calling, state transitions,
-confirmation handling, auth, and WebSocket lifecycle.
