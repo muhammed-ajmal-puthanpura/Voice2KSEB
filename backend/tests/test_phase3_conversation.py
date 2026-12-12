@@ -1,0 +1,368 @@
+"""Phase 3 + 5 tests: state machine, tools, guarded complaint registration."""
+
+from __future__ import annotations
+
+import pytest
+from sqlalchemy import create_engine, select, func
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
+
+from app.conversation.state_machine import (
+    ALLOWED_TRANSITIONS,
+    ConversationContext,
+    ConversationState,
+    IllegalTransitionError,
+    StateMachine,
+)
+from app.models import Complaint, ComplaintCategory, ComplaintStatus
+
+
+# ---------------------------------------------------------------------------
+# A fresh in-memory DB shared by the tools under test.
+# ---------------------------------------------------------------------------
+@pytest.fixture()
+def tool_db(monkeypatch):
+    from app.database import session as session_module
+
+    engine = create_engine(
+        "sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool
+    )
+    from app.database.base import Base
+
+    Base.metadata.create_all(bind=engine)
+    TestingSession = sessionmaker(bind=engine, autoflush=False, autocommit=False)
+    monkeypatch.setattr(session_module, "SessionLocal", TestingSession)
+
+    from app.core.config import settings
+    from app.database.seed import seed_demo_data
+
+    with TestingSession() as db:
+        seed_demo_data(db, admin_email=settings.admin_seed_email, admin_password=settings.admin_seed_password)
+    yield TestingSession
+
+
+class TestStateMachine:
+    def _machine(self) -> StateMachine:
+        ctx = ConversationContext(session_reference="CALL-TEST", caller_number="+919000000000")
+        return StateMachine(ctx)
+
+    def test_initial_flow(self):
+        m = self._machine()
+        m.transition(ConversationState.IDENTIFY_INTENT)
+        m.transition(ConversationState.COLLECT_CONSUMER_NUMBER)
+        m.transition(ConversationState.VERIFY_CONSUMER)
+        m.transition(ConversationState.COLLECT_COMPLAINT_DETAILS)
+        m.transition(ConversationState.PREPARE_COMPLAINT)
+        m.transition(ConversationState.WAIT_FOR_CONFIRMATION)
+        assert m.context.state == ConversationState.WAIT_FOR_CONFIRMATION
+
+    def test_cannot_skip_to_registration(self):
+        m = self._machine()
+        m.transition(ConversationState.IDENTIFY_INTENT)
+        with pytest.raises(IllegalTransitionError):
+            m.transition(ConversationState.REGISTER_COMPLAINT)
+
+    def test_cannot_register_without_confirmation(self):
+        m = self._machine()
+        for s in (
+            ConversationState.IDENTIFY_INTENT,
+            ConversationState.COLLECT_CONSUMER_NUMBER,
+            ConversationState.VERIFY_CONSUMER,
+            ConversationState.COLLECT_COMPLAINT_DETAILS,
+            ConversationState.PREPARE_COMPLAINT,
+            ConversationState.WAIT_FOR_CONFIRMATION,
+        ):
+            m.transition(s)
+        m.context.verified = True
+        m.context.consumer_id = 1
+        m.context.pending_complaint = {"category": "power_failure"}
+        # no confirmation recorded yet
+        assert m.may_register_complaint() is False
+
+    def test_ambiguous_utterance_is_not_consent(self):
+        m = self._machine()
+        for s in (
+            ConversationState.IDENTIFY_INTENT,
+            ConversationState.COLLECT_CONSUMER_NUMBER,
+            ConversationState.VERIFY_CONSUMER,
+            ConversationState.COLLECT_COMPLAINT_DETAILS,
+            ConversationState.PREPARE_COMPLAINT,
+            ConversationState.WAIT_FOR_CONFIRMATION,
+        ):
+            m.transition(s)
+        m.context.verified = True
+        m.context.consumer_id = 1
+        m.context.pending_complaint = {"category": "power_failure"}
+        conf = m.record_confirmation(True, "maybe")
+        assert conf.given is False
+        assert m.may_register_complaint() is False
+
+    def test_explicit_yes_permits_registration(self):
+        m = self._machine()
+        for s in (
+            ConversationState.IDENTIFY_INTENT,
+            ConversationState.COLLECT_CONSUMER_NUMBER,
+            ConversationState.VERIFY_CONSUMER,
+            ConversationState.COLLECT_COMPLAINT_DETAILS,
+            ConversationState.PREPARE_COMPLAINT,
+            ConversationState.WAIT_FOR_CONFIRMATION,
+        ):
+            m.transition(s)
+        m.context.verified = True
+        m.context.consumer_id = 1
+        m.context.pending_complaint = {"category": "power_failure"}
+        m.record_confirmation(True, "അതെ")
+        assert m.may_register_complaint() is True
+
+    def test_terminal_state_is_terminal(self):
+        m = self._machine()
+        m.transition(ConversationState.END_CALL)
+        with pytest.raises(IllegalTransitionError):
+            m.transition(ConversationState.IDENTIFY_INTENT)
+
+
+class TestTools:
+    async def test_verify_consumer_found(self, tool_db):
+        from app.tools import service as tools
+
+        result = await tools.verify_consumer("1150012345678")
+        assert result.success
+        assert result.data["consumer_number_masked"].endswith("5678")
+        assert "name" not in result.data  # never leak PII pre-verification
+
+    async def test_verify_consumer_invalid_format(self, tool_db):
+        from app.tools import service as tools
+
+        result = await tools.verify_consumer("123")
+        assert result.success is False
+        assert result.code == "INVALID_CONSUMER_NUMBER"
+
+    async def test_verify_consumer_not_found(self, tool_db):
+        from app.tools import service as tools
+
+        result = await tools.verify_consumer("1999999999999")
+        assert result.success is False
+        assert result.code == "CONSUMER_NOT_FOUND"
+
+    async def test_consumer_details_require_verification(self, tool_db):
+        from app.tools import service as tools
+
+        result = await tools.get_consumer_details(1, verified=False)
+        assert result.success is False
+        assert result.code == "NOT_VERIFIED"
+
+    async def test_otp_flow(self, tool_db, monkeypatch):
+        from app.core.config import settings
+        from app.tools import service as tools
+
+        monkeypatch.setattr(settings, "otp_debug_log", False)
+        send = await tools.send_otp(1)
+        assert send.success
+
+        # Wrong OTP fails
+        bad = await tools.verify_otp(1, "000000")
+        assert bad.success is False
+        assert bad.code == "OTP_INCORRECT"
+
+    async def test_register_requires_confirmation_flag(self, tool_db):
+        from app.tools import service as tools
+
+        result = await tools.register_complaint(
+            consumer_id=1,
+            category="power_failure",
+            description="No power",
+            location="Kannur",
+            explicit_confirmation=False,
+        )
+        assert result.success is False
+        assert result.code == "CONFIRMATION_REQUIRED"
+
+    async def test_register_creates_exactly_one(self, tool_db):
+        from app.tools import service as tools
+
+        result = await tools.register_complaint(
+            consumer_id=2,
+            category="low_voltage",
+            description="Lights are dim",
+            location="Thalassery",
+            explicit_confirmation=True,
+        )
+        assert result.success
+        reference = result.data["complaint_reference"]
+        assert reference.startswith("KSEB-")
+
+        with tool_db() as db:
+            count = db.scalar(
+                select(func.count(Complaint.id)).where(
+                    Complaint.complaint_reference == reference
+                )
+            )
+            assert count == 1
+
+    async def test_duplicate_complaint_blocked(self, tool_db):
+        from app.tools import service as tools
+
+        first = await tools.register_complaint(
+            consumer_id=3,
+            category="power_failure",
+            description="No power",
+            location="Kozhikode",
+            explicit_confirmation=True,
+        )
+        assert first.success
+        second = await tools.register_complaint(
+            consumer_id=3,
+            category="power_failure",
+            description="Still no power",
+            location="Kozhikode",
+            explicit_confirmation=True,
+        )
+        assert second.success is False
+        assert second.code == "DUPLICATE_COMPLAINT"
+
+    async def test_prepare_complaint_does_not_persist(self, tool_db):
+        from app.tools import service as tools
+
+        with tool_db() as db:
+            before = db.scalar(select(func.count(Complaint.id)))
+        result = await tools.prepare_complaint(
+            consumer_id=1, category="meter", description="Meter faulty", location="Kannur"
+        )
+        assert result.success
+        with tool_db() as db:
+            after = db.scalar(select(func.count(Complaint.id)))
+        assert before == after
+
+    async def test_complaint_status(self, tool_db):
+        from app.tools import service as tools
+
+        created = await tools.register_complaint(
+            consumer_id=4,
+            category="meter",
+            description="Meter not working",
+            location="Kochi",
+            explicit_confirmation=True,
+        )
+        ref = created.data["complaint_reference"]
+        status = await tools.check_complaint_status(ref)
+        assert status.success
+        assert status.data["status"] == "new"
+
+    async def test_billing_requires_verification(self, tool_db):
+        from app.tools import service as tools
+
+        result = await tools.get_billing_information("1150012345678", verified=False)
+        assert result.success is False
+        assert result.code == "NOT_VERIFIED"
+
+    async def test_billing_returns_demo_when_verified(self, tool_db):
+        from app.tools import service as tools
+
+        result = await tools.get_billing_information("1150012345678", verified=True)
+        assert result.success
+        assert result.data["available"] is True
+        assert result.data["source"] == "demo_dataset"
+
+
+class TestEndToEndConversation:
+    """The flagship scenario from the brief, driven through the real engine."""
+
+    @pytest.fixture()
+    def engine(self, tool_db, monkeypatch):
+        from app.core.config import settings
+        from app.conversation.engine import ConversationEngine
+        from app.services.llm.mock_provider import MockLLMProvider
+
+        monkeypatch.setattr(settings, "otp_delivery", "disabled")  # keep the flow linear
+        eng = ConversationEngine(
+            session_reference="CALL-E2E-001",
+            caller_number="+919876543210",
+            llm=MockLLMProvider(),
+        )
+        eng.start(language="ml")
+        return eng
+
+    async def test_power_failure_end_to_end(self, engine, tool_db):
+        from sqlalchemy import select as s
+
+        from app.models import Complaint
+
+        with tool_db() as db:
+            baseline = db.scalar(s(func.count(Complaint.id)))
+
+        # 1. Customer describes the outage in Malayalam.
+        r1 = await engine.handle_turn("എന്റെ വീട്ടിൽ ഇന്നലെ രാത്രി മുതൽ കറണ്ട് ഇല്ല.")
+        assert "കൺസ്യൂമർ" in r1["reply"] or "consumer" in r1["reply"].lower()
+        assert engine.context.state.value == "collect_consumer_number"
+
+        # 2. Customer gives the consumer number.
+        r2 = await engine.handle_turn("എന്റെ നമ്പർ 1180077712345 ആണ്")
+        assert engine.context.verified is True
+        assert engine.context.consumer_id is not None
+
+        # 3. Customer describes location + scope.
+        r3 = await engine.handle_turn(
+            "പല്ലിക്കുന്ന്, കണ്ണൂർ. അടുത്തുള്ള എല്ലാ വീടുകളിലും കറണ്ട് ഇല്ല."
+        )
+        # 4. Summary should now be read back for confirmation.
+        if engine.context.state.value != "wait_for_confirmation":
+            r3 = await engine.handle_turn("അതെ പല വീടുകളിലും ഇല്ല")
+        assert engine.context.state.value == "wait_for_confirmation"
+        assert engine.context.pending_complaint is not None
+
+        with tool_db() as db:
+            mid = db.scalar(s(func.count(Complaint.id)))
+        assert mid == baseline, "complaint must NOT be created before confirmation"
+
+        # 5. Customer confirms.
+        r5 = await engine.handle_turn("അതെ")
+        assert engine.context.state.value == "confirm_success"
+        ref = engine.context.complaint_reference
+        assert ref and ref.startswith("KSEB-")
+        assert ref in r5["reply"].replace(" ", "") or ref.replace("-", " ") in r5["reply"] or "KSEB" in r5["reply"]
+
+        with tool_db() as db:
+            final = db.scalar(s(func.count(Complaint.id)).where(Complaint.complaint_reference == ref))
+        assert final == 1, "exactly one complaint must be created after confirmation"
+
+    async def test_no_registration_without_confirmation(self, engine, tool_db, monkeypatch):
+        from sqlalchemy import select as s
+
+        from app.models import Complaint
+
+        with tool_db() as db:
+            baseline = db.scalar(s(func.count(Complaint.id)))
+
+        await engine.handle_turn("power failure since last night")
+        await engine.handle_turn("1150012345678")
+        await engine.handle_turn("Pallikkunnu, Kannur")
+        if engine.context.state.value != "wait_for_confirmation":
+            await engine.handle_turn("only my house")
+        assert engine.context.state.value == "wait_for_confirmation"
+
+        # Customer changes their mind.
+        r = await engine.handle_turn("ഇല്ല വേണ്ട")
+        assert engine.context.complaint_reference is None
+        with tool_db() as db:
+            after = db.scalar(s(func.count(Complaint.id)))
+        assert after == baseline
+        assert engine.context.state.value == "wait_for_confirmation"
+
+    async def test_ambiguous_not_registered(self, engine, tool_db):
+        from sqlalchemy import select as s
+
+        from app.models import Complaint
+
+        await engine.handle_turn("power failure")
+        await engine.handle_turn("1150012345678")
+        await engine.handle_turn("Kannur")
+        if engine.context.state.value != "wait_for_confirmation":
+            await engine.handle_turn("only my house")
+
+        with tool_db() as db:
+            baseline = db.scalar(s(func.count(Complaint.id)))
+        r = await engine.handle_turn("maybe")
+        assert engine.context.complaint_reference is None
+        with tool_db() as db:
+            assert db.scalar(s(func.count(Complaint.id))) == baseline
+        assert "yes or no" in r["reply"].lower() or "അതെ അല്ലെങ്കിൽ അല്ല" in r["reply"]
