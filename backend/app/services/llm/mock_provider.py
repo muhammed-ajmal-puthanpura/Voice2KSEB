@@ -13,12 +13,41 @@ from typing import Any
 
 from app.services.llm.provider import LLMProvider, LLMResponse, ToolCall
 
-_OUTAGE_WORDS = ("കറണ്ട്", "power", "current", "outage", "വെളിച്ചം", "supply")
-_LOW_VOLTAGE_WORDS = ("voltage", "വോൾട്ടേജ്", "താഴെ", "dim", "മങ്ങ", "കുറവ")
-_TRANSFORMER_WORDS = ("transformer", "ട്രാൻസ്ഫോർമർ", "wire", "വയർ", "pole", "പോസ്റ്റ്", "spark")
-_BILL_WORDS = ("bill", "ബിൽ", "payment", "പേയ്മെന്റ്", "due", "തുക", "amount")
-_STATUS_WORDS = ("complaint", "status", "പരാതി", "സ്റ്റാറ്റസ്", "reference")
-_NEW_CONNECTION_WORDS = ("connection", "കണക്ഷൻ", "new", "പുതിയ")
+# Bilingual keyword sets. Malayalam terms are matched as substrings of the
+# unicode text; English terms are matched lowercased. This is a *mock* router
+# used only when no LLM key is configured — it is not a language model.
+_POWER = (
+    "കറണ്ട്", "വൈദ്യുതി", "വെളിച്ച", "സപ്ലൈ", "മുടക്ക", "ലൈൻ", "ഒട്ടും", "ഇല്യ",
+    "power", "current", "supply", "outage", "electric", "no current", "went off",
+    "dark", "മുടങ്ങ",
+)
+_LOW_VOLTAGE = (
+    "വോൾട്ടേജ്", "മങ്ങ", "വോൾട്ടേജ് കുറവ", "voltage", "dim", "flicker", "fluctuation",
+    "low voltage", "മങ്ങുന്നു", "ട്രിപ്പിംഗ്",
+)
+_TRANSFORMER = (
+    "ട്രാൻസ്ഫോർമർ", "transformer", "ട്രാൻസ്ഫോർമറിൽ",
+)
+_WIRE = (
+    "വയർ", "വയറ", "കണ്ടക്ടർ", "ഇൻസുലേറ്റർ", "wire", "conductor", "fallen", "പൊട്ടി",
+    "തൂങ്ങുന്നു", "മണ്ണിൽ",
+)
+_POLE = ("പോസ്റ്റ", "pole", "സ്റ്റംപ്")
+_SPARK = ("സ്പാർക്ക", "spark", "തീ", "പുക", "കത്തി", "fire", "burning")
+_METER = ("മീറ്റർ", "meter", "റീഡിംഗ്", "reading", "എൻഎംബി", "seal", "സീൽ")
+_BILL = (
+    "ബിൽ", "bill", "പേയ്മെന്റ", "payment", "അടച്ച", "due", "തുക", "amount",
+    "രസീത", "paid", "₹",
+)
+_STATUS = (
+    "സ്റ്റാറ്റസ്", "status", "പരാതി നമ്പർ", "complaint reference", "kseb-",
+    "പരിഹരിച്ച", "എപ്പോഴാണ് രജിസ്റ്റർ", "പരാതിയുടെ",
+)
+_NEW_CONNECTION = (
+    "കണക്ഷൻ", "connection", "പുതിയ", "new connection", "രേഖകൾ", "documents",
+    "പേര് മാറ്റ", "load", "അപേക്ഷ",
+)
+_SAFETY = ("അപകട", "dangerous", "ഷോക്ക്", "shock", "ഉടൻ വരണം", "urgent", "പേടി")
 
 
 class MockLLMProvider(LLMProvider):
@@ -43,37 +72,42 @@ class MockLLMProvider(LLMProvider):
                 break
         lowered = user_text.lower()
 
+        def has(words: tuple[str, ...]) -> bool:
+            return any(w in lowered for w in words)
+
         tool_call: ToolCall | None = None
-        if any(w in lowered for w in _STATUS_WORDS):
+
+        # Precedence matters: specific/safety intents before generic power.
+        if has(_STATUS):
             ref = re.search(r"kseb[- ]?\d{6}[- ]?\d+", lowered)
             if ref:
                 tool_call = ToolCall(
                     name="check_complaint_status",
                     arguments={"complaint_reference": ref.group(0).replace(" ", "-").upper()},
                 )
-        elif any(w in lowered for w in _BILL_WORDS):
-            numbers = re.findall(r"\b\d{10,13}\b", lowered)
-            if numbers:
-                tool_call = ToolCall(
-                    name="get_billing_information",
-                    arguments={"consumer_number": numbers[0]},
-                )
-        elif any(w in lowered for w in _TRANSFORMER_WORDS):
-            numbers = re.findall(r"\b\d{10,13}\b", lowered)
-            tool_call = ToolCall(
-                name="get_power_outage_info",
-                arguments={"location": user_text[:120], "consumer_number": numbers[0] if numbers else ""},
-            )
-        elif any(w in lowered for w in _LOW_VOLTAGE_WORDS):
-            tool_call = ToolCall(name="classify_intent", arguments={"intent": "low_voltage"})
-        elif any(w in lowered for w in _OUTAGE_WORDS):
-            numbers = re.findall(r"\b\d{10,13}\b", lowered)
-            tool_call = ToolCall(
-                name="classify_intent",
-                arguments={"intent": "power_failure", **({"location": user_text[:80]} if numbers else {})},
-            )
-        elif any(w in lowered for w in _NEW_CONNECTION_WORDS):
+            else:
+                tool_call = ToolCall(name="classify_intent", arguments={"intent": "complaint_status"})
+        elif has(_NEW_CONNECTION):
             tool_call = ToolCall(name="classify_intent", arguments={"intent": "new_connection"})
+        elif has(_BILL):
+            tool_call = ToolCall(name="classify_intent", arguments={"intent": "billing"})
+        elif has(_METER):
+            # There is no separate "meter" tool intent; meter complaints are a
+            # billing-side category, so route them through low_voltage-style
+            # complaint handling that collects details and registers.
+            tool_call = ToolCall(name="classify_intent", arguments={"intent": "billing"})
+        elif has(_SPARK):
+            tool_call = ToolCall(name="classify_intent", arguments={"intent": "sparking"})
+        elif has(_TRANSFORMER):
+            tool_call = ToolCall(name="classify_intent", arguments={"intent": "transformer_issue"})
+        elif has(_WIRE):
+            tool_call = ToolCall(name="classify_intent", arguments={"intent": "fallen_wire"})
+        elif has(_POLE):
+            tool_call = ToolCall(name="classify_intent", arguments={"intent": "pole_damage"})
+        elif has(_LOW_VOLTAGE):
+            tool_call = ToolCall(name="classify_intent", arguments={"intent": "low_voltage"})
+        elif has(_POWER) or has(_SAFETY):
+            tool_call = ToolCall(name="classify_intent", arguments={"intent": "power_failure"})
 
         content = "" if tool_call else user_text
         return LLMResponse(

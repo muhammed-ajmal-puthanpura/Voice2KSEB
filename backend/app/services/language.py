@@ -105,13 +105,27 @@ def spoken_digit_string(text: str) -> str | None:
     return candidate if 10 <= len(candidate) <= 13 else None
 
 
+PHONE_CONTEXT_WORDS = (
+    "phone", "mobile", "ഫോൺ", "മൊബൈൽ", "വിളിക്ക", "call me", "callback",
+    "whatsapp", "contact number",
+)
+
+
 def extract_consumer_number(text: str) -> str | None:
     """Find a 10–13 digit consumer number in free speech.
 
     Handles digits ("1150012345678"), spaced digit groups
     ("1150 0123 4567 8") and pure spoken digit sequences. Returns ``None``
     when no plausible number exists rather than guessing.
+
+    A number the caller explicitly presents as a *phone* number is never
+    returned: reusing a phone number as a consumer number would let a caller
+    read another account's data, so we refuse rather than guess.
     """
+    lowered = text.lower()
+    if any(w in lowered for w in PHONE_CONTEXT_WORDS):
+        return None
+
     compact = normalise_digits(text)
     candidates = re.findall(r"\d{10,13}", compact)
     if candidates:

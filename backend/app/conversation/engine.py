@@ -74,11 +74,120 @@ _INTENT_TO_CATEGORY = {
     Intent.SPARKING: "sparking",
 }
 
-_NEGATIVE_WORDS = ("no", "not", "ഇല്ല", "വേണ്ട", "wrong", "അല്ല", "change", "തെറ്റ്")
-_MULTIPLE_HOUSEHOLD_WORDS = (
-    "വീട്ടിലെല്ലാം", "എല്ലാ", "street", "എല്ലാവർക്കും", "whole", "everyone", "all houses",
-    "neighbours", "അയൽവക്കം", "compound", "colony",
+# Recognised Kerala localities. Used to pull a location out of free speech
+# without relying on the LLM. Extend as needed; matching is substring-based.
+KNOWN_LOCATIONS = (
+    # Malayalam
+    "കണ്ണൂർ", "തലശ്ശേരി", "പയ്യന്നൂർ", "തളിപ്പറമ്പ്", "കോഴിക്കോട്", "വടകര",
+    "മലപ്പുറം", "തൃശ്ശൂർ", "എറണാകുളം", "കോട്ടയം", "കൊല്ലം", "തിരുവനന്തപുരം",
+    "പാലക്കാട്", "പത്തനംതിട്ട", "ആലപ്പുഴ", "ഇടുക്കി", "വയനാട്", "കാസർകോട്",
+    "പല്ലിക്കുന്നു", "പല്ലിക്കുന്ന്", "തലച്ചേരി", "ചിറക്കൽ", "മാഹി", "ധർമ്മടം",
+    # English / transliterated
+    "kannur", "thalassery", "tellicherry", "payyanur", "taliparamba", "kozhikode",
+    "vadakara", "malappuram", "thrissur", "ernakulam", "kochi", "kottayam",
+    "kollam", "thiruvananthapuram", "trivandrum", "palakkad", "pathanamthitta",
+    "alappuzha", "idukki", "wayanad", "kasaragod", "pallikkunnu", "chirakkal",
 )
+
+# Words that indicate the caller is refusing/departing, safe to treat as "no".
+_REFUSAL_PATTERNS = (
+    "no", "nope", "not correct", "not right", "wrong", "don't", "do not", "cancel",
+    "ഇല്ല വേണ്ട", "വേണ്ട", "വേണ്ടാ", "അല്ല", "തെറ്റാണ്", "രജിസ്റ്റർ ചെയ്യണ്ട",
+    "വേண்ட", "ഇല്ല", "no thanks", "not now",
+)
+
+
+# Unambiguous positive answers. Anything containing a negative or a hedge is
+# deliberately absent: consent must be explicit to be accepted.
+_AFFIRMATIVE_EXACT = {
+    "yes", "yeah", "yep", "correct", "ok", "okay", "sure", "yes please",
+    "yes please go ahead", "go ahead", "that is correct", "that's correct",
+    "അതെ", "ശരി", "ഉവ്വ്", "ഉവ്വ", "ശരിയാണ്", "അത് ശരിയാണ്", "ഓക്കെ",
+    "അതെ ചെയ്യൂ", "അതെ രജിസ്റ്റർ ചെയ്യൂ", "ശരി ചെയ്യൂ", "അതെ ശരി",
+}
+_NEGATION_TOKENS = ("no", "not", "don't", "dont", "അല്ല", "ഇല്ല", "വേണ്ട", "വേണ്ടാ")
+_HEDGE_TOKENS = ("but", "maybe", "wait", "however", "ചിലപ്പോൾ", "പക്ഷേ", "എന്നാൽ")
+
+
+def _contains_contradiction(text: str) -> bool:
+    t = " ".join(text.strip().lower().split())
+    return any(tok in t.split() or tok in t for tok in _NEGATION_TOKENS)
+
+
+def _is_clear_affirmative(text: str) -> bool:
+    """True only for an unambiguous yes/no-scale positive.
+
+    "yes and no", "yes but wait" and "ok maybe" are all rejected: a complaint
+    must never be registered from a self-contradicting or hedged answer.
+    """
+    t = " ".join(text.strip().lower().strip(".!,?।").split())
+    if not t:
+        return False
+    if t in _AFFIRMATIVE_EXACT:
+        return True
+    # Allow a leading affirmative followed by a benign tail ("yes, go ahead").
+    if not any(t.startswith(p) for p in ("yes", "അതെ", "ശരി", "ഉവ്വ")):
+        return False
+    # ...but reject any contradiction or hedge anywhere in the reply.
+    if any(tok in t for tok in _NEGATION_TOKENS):
+        return False
+    if any(tok in t for tok in _HEDGE_TOKENS):
+        return False
+    return True
+
+
+def _is_refusal(text: str) -> bool:
+    """True only when the reply unambiguously declines.
+
+    Consent handling must be conservative in the *other* direction too: a phrase
+    like "ബാക്കി ഇല്ല" ("nothing else") contains ഇല്ല but is not a refusal. We
+    therefore only treat a reply as a refusal when the negative is the whole
+    answer or the leading clause, and the reply is short.
+    """
+    t = " ".join(text.strip().lower().split())
+    if not t:
+        return False
+
+    bare = {"no", "nope", "ഇല്ല", "വേണ്ട", "വേണ്ടാ", "അല്ല", "no thanks", "not now",
+            "ഇല്ല വേണ്ട", "no thank you"}
+    if t in bare:
+        return True
+
+    # Leading refusal, e.g. "no, that is wrong" / "ഇല്ല, രജിസ്റ്റർ ചെയ്യണ്ട".
+    leading = ("no ", "nope ", "not ", "ഇല്ല ", "വേണ്ട ", "വേണ്ടാ ", "അല്ല ")
+    if t.startswith(leading) and len(t) <= 40:
+        return True
+
+    # Explicit cancellation phrases anywhere in a short reply.
+    cancel = ("രജിസ്റ്റർ ചെയ്യണ്ട", "cancel", "don't register", "do not register",
+              "don't do it", "വേണ്ടെന്ന്", "ഒഴിവാക്ക")
+    return any(p in t for p in cancel)
+
+
+_MULTIPLE_HOUSEHOLD_WORDS = (
+    "വീട്ടിലെല്ലാം", "എല്ലാ", "എല്ലാവർക്കും", "അയൽവക്ക", "അയൽക്കാർ", "നാട്ടിൽ",
+    "തെരുവിൽ", "സ്ട്രീറ്റിൽ", "വാർഡിൽ", "whole street", "all houses", "entire",
+    "street", "everyone", "neighbours", "neighbors", "colony", "compound",
+    "all households", "many houses", "several houses",
+)
+
+
+def _extract_location(text: str) -> str | None:
+    """Return a Kerala locality mentioned in ``text`` (or an explicit phrase)."""
+    lowered = text.lower()
+    for place in KNOWN_LOCATIONS:
+        if place in lowered or place in text:
+            return place
+    # "at X" / "in X" / "X എന്ന സ്ഥലത്ത്"
+    match = re.search(
+        r"(?:എന്ന സ്ഥലത്ത്|സ്ഥലം)\s*([A-Za-z\u0D00-\u0D7F]{3,40})", text
+    )
+    if match:
+        return match.group(1).strip()
+    match = re.search(r"\b(?:at|in)\s+([A-Z][A-Za-z]{2,30}(?:\s+[A-Z][A-Za-z]{2,30})?)", text)
+    if match:
+        return match.group(1).strip()
+    return None
 
 
 class ConversationEngine:
@@ -473,13 +582,19 @@ class ConversationEngine:
         if ctx.affects_multiple_households is None:
             if any(w in lowered for w in _MULTIPLE_HOUSEHOLD_WORDS):
                 ctx.affects_multiple_households = True
-            elif any(w in lowered for w in ("ഒരു വീട്", "only my", "എന്റെ വീട്ടിൽ മാത്രം", "ഇല്ല")):
+            elif any(
+                w in lowered
+                for w in (
+                    "ഒരു വീട്", "only my", "only our", "എന്റെ വീട്ടിൽ മാത്രം",
+                    "എന്റെ വീട്ടിൽ മാത്രമാണ്", "just my house", "single house",
+                )
+            ):
                 ctx.affects_multiple_households = False
-        # Location: a simple heuristic — text after "at/in" or a house/place name.
+        # Location extraction: match a known Kerala locality, else fall back to
+        # an explicit "at/in <place>" phrase. Never leave this to the LLM alone,
+        # because an empty location blocks the confirmation step forever.
         if not ctx.location:
-            m = re.search(r"(?:at|in|എന്ന സ്ഥലത്ത്|സ്ഥലം)\s+([A-Za-z\u0D00-\u0D7F\s]{3,60})", text)
-            if m:
-                ctx.location = m.group(1).strip()
+            ctx.location = _extract_location(text)
         if not ctx.description:
             ctx.description = text.strip()
         elif len(text.strip()) > len((ctx.description or "")) and any(
@@ -571,16 +686,10 @@ class ConversationEngine:
                 started, [],
             )
 
-        affirmative = lowered in {
-            "yes", "yeah", "yep", "correct", "ok", "okay", "sure", "അതെ", "ശരി", "ഉവ്വ്", "ഉവ്വ",
-            "ശരിയാണ്", "അത് ശരിയാണ്", "ഓക്കെ", "yes please", "അതെ ചെയ്യൂ", "അതെ രജിസ്റ്റർ ചെയ്യൂ",
-        } or any(lowered.startswith(p) for p in ("yes", "അതെ", "ശരി", "ഉവ്വ"))
-        negative = (
-            any(w in lowered for w in _NEGATIVE_WORDS)
-            and not lowered.startswith(("എന്റെ", "my", "ഞാൻ"))
-        )
+        affirmative = _is_clear_affirmative(lowered)
+        negative = _is_refusal(lowered)
 
-        if negative and not affirmative:
+        if negative or (not affirmative and _contains_contradiction(lowered)):
             self.machine.record_confirmation(False, text)
             return self._reply(
                 "ശരി, പരാതി രജിസ്റ്റർ ചെയ്തിട്ടില്ല. എന്താണ് മാറ്റേണ്ടത് എന്ന് പറയാമോ?"
@@ -656,8 +765,13 @@ class ConversationEngine:
         return self._reply(msg, started, trace)
 
     def _details_complete(self) -> bool:
+        """All mandatory fields collected before a summary may be prepared."""
         ctx = self.context
-        return bool(ctx.description) and bool(ctx.location or ctx.description)
+        return (
+            bool(ctx.description)
+            and bool(ctx.location or ctx.description)
+            and ctx.affects_multiple_households is not None
+        )
 
     # ------------------------------------------------------------------
     # LLM turn with tool execution
