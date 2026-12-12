@@ -78,3 +78,10 @@ def init_db() -> None:
     from app import models  # noqa: F401  (register mappers)
 
     Base.metadata.create_all(bind=engine)
+
+
+def metadata_for_models():
+    """Return Base.metadata with every mapper imported (used by tests)."""
+    from app import models  # noqa: F401
+
+    return Base.metadata

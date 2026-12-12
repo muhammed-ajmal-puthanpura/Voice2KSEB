@@ -65,11 +65,15 @@ class MockLLMProvider(LLMProvider):
                 arguments={"location": user_text[:120], "consumer_number": numbers[0] if numbers else ""},
             )
         elif any(w in lowered for w in _LOW_VOLTAGE_WORDS):
-            tool_call = ToolCall(name="classify_intent", arguments={"hint": "low_voltage"})
+            tool_call = ToolCall(name="classify_intent", arguments={"intent": "low_voltage"})
         elif any(w in lowered for w in _OUTAGE_WORDS):
-            tool_call = ToolCall(name="classify_intent", arguments={"hint": "power_failure"})
+            numbers = re.findall(r"\b\d{10,13}\b", lowered)
+            tool_call = ToolCall(
+                name="classify_intent",
+                arguments={"intent": "power_failure", **({"location": user_text[:80]} if numbers else {})},
+            )
         elif any(w in lowered for w in _NEW_CONNECTION_WORDS):
-            tool_call = ToolCall(name="classify_intent", arguments={"hint": "new_connection"})
+            tool_call = ToolCall(name="classify_intent", arguments={"intent": "new_connection"})
 
         content = "" if tool_call else user_text
         return LLMResponse(

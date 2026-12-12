@@ -79,10 +79,16 @@ class Settings(BaseSettings):
 
     twilio_validate_signature: bool = True
     otp_required: bool = True
+    # How the OTP reaches the customer.
+    #   sms         → production: requires a configured SMS gateway (none in this repo)
+    #   dev_console → development only: OTP is logged and spoken back to the caller,
+    #                 clearly labelled "DEMO". Never allowed in production.
+    #   disabled    → skips OTP entirely (tests / local demos)
+    otp_delivery: Literal["sms", "dev_console", "disabled"] = "dev_console"
     otp_ttl_seconds: int = 300
     otp_max_attempts: int = 3
     # When true, generated OTPs are logged (never in production).
-    otp_debug_log: bool = False
+    otp_debug_log: bool = True
 
     # ------------------------------------------------------------ behaviour
     call_max_duration_seconds: int = 600
@@ -114,6 +120,11 @@ class Settings(BaseSettings):
     @property
     def sarvam_configured(self) -> bool:
         return bool(self.sarvam_api_key.strip())
+
+    @property
+    def otp_verification_active(self) -> bool:
+        """OTP is only enforced when required AND a delivery path exists."""
+        return self.otp_required and self.otp_delivery != "disabled"
 
     @property
     def twilio_configured(self) -> bool:
