@@ -17,7 +17,7 @@ Two separate things have to be true for callers to hear a human-sounding agent:
 |---|---|---|
 | **Sarvam** (`sarvam-105b-conversations`) | <https://dashboard.sarvam.ai> | Native Malayalam; one key for STT, TTS and LLM |
 | **OpenAI** | <https://platform.openai.com/api-keys> | Strongest general reasoning |
-| **Groq** | <https://console.groq.com> | Fastest token throughput (cheap) |
+| **Groq** | <https://console.groq.com/keys> | Fastest token throughput (cheap) |
 | **Gemini** | <https://aistudio.google.com/apikey> | Generous free tier |
 | **Ollama / LM Studio** | local | No per-token cost, private |
 
@@ -70,13 +70,18 @@ OPENAI_MODEL=gpt-4o-mini
 
 ## 4. Option C — Groq (fast and cheap)
 
+Groq has a **dedicated provider** with reasoning-model handling — use it rather
+than the generic OpenAI shim. Full walkthrough: [use-groq.md](use-groq.md).
+
 ```bash
 # .env
-LLM_PROVIDER=openai                 # OpenAI-compatible protocol
-OPENAI_API_KEY=gsk_...
-OPENAI_MODEL=llama-3.3-70b-versatile
-OPENAI_BASE_URL=https://api.groq.com/openai/v1
+LLM_PROVIDER=groq
+GROQ_API_KEY=gsk_...
+GROQ_MODEL=openai/gpt-oss-120b
 ```
+
+> Do **not** use `llama-3.3-70b-versatile` — it is Enterprise-only on Groq now
+> and is no longer on the free tier.
 
 ---
 

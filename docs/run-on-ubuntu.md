@@ -293,6 +293,28 @@ exercised. The microphone path cannot demonstrate real recognition without a key
 
 ---
 
+## Step 8b — Use a real LLM instead of the mock router (optional)
+
+To make the agent *think* with a real model (natural wording, real intent
+understanding), add a Groq key. Full guide: [use-groq.md](use-groq.md).
+
+```bash
+# .env
+LLM_PROVIDER=groq
+GROQ_API_KEY=gsk_your_key
+GROQ_MODEL=openai/gpt-oss-120b
+```
+
+Verify it took effect:
+
+```bash
+cd backend && source .venv/bin/activate
+python -m app.cli.check_llm
+```
+
+> Do **not** use `llama-3.3-70b-versatile` — it is Enterprise-only on Groq now.
+> Groq is the brain only; audio still needs a Sarvam key (step 9).
+
 ## Step 9 — Real Malayalam/English speech (optional)
 
 1. Get a key from <https://dashboard.sarvam.ai>

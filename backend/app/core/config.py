@@ -64,11 +64,21 @@ class Settings(BaseSettings):
     sarvam_tts_speaker_en: str = "neha"
     sarvam_llm_model: str = "sarvam-105b-conversations"
 
-    llm_provider: Literal["sarvam", "openai", "gemini", "mock"] = "sarvam"
+    llm_provider: Literal["sarvam", "openai", "groq", "gemini", "mock"] = "sarvam"
     openai_api_key: str = ""
     openai_model: str = "gpt-4o-mini"
     gemini_api_key: str = ""
     gemini_model: str = "gemini-2.0-flash"
+
+    # Groq Cloud (OpenAI-compatible). Free tier currently serves the
+    # gpt-oss family; llama-3.3-70b-versatile is Enterprise-only, so it is a
+    # poor default. Both default models below support tool calling.
+    groq_api_key: str = ""
+    groq_model: str = "openai/gpt-oss-120b"
+    groq_base_url: str = "https://api.groq.com/openai/v1"
+    # gpt-oss models reason before answering. "low" keeps voice latency sane;
+    # use "medium"/"high" only if you value quality over speed.
+    groq_reasoning_effort: str = "low"
 
     # Optional OpenAI-compatible gateway (Groq, Together, vLLM, Ollama, LM Studio,
     # OpenRouter...). When set, LLM_PROVIDER="openai" talks to this base URL
@@ -135,6 +145,10 @@ class Settings(BaseSettings):
     @property
     def sarvam_configured(self) -> bool:
         return bool(self.sarvam_api_key.strip())
+
+    @property
+    def groq_configured(self) -> bool:
+        return bool(self.groq_api_key.strip())
 
     @property
     def otp_verification_active(self) -> bool:

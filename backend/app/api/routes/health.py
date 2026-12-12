@@ -52,6 +52,9 @@ async def llm_status() -> dict:
     if live and settings.llm_provider == "openai":
         model = settings.openai_model
         endpoint = settings.openai_base_url or "https://api.openai.com/v1"
+    elif live and settings.llm_provider == "groq":
+        model = settings.groq_model
+        endpoint = settings.groq_base_url
     elif live and settings.llm_provider == "sarvam":
         model = settings.sarvam_llm_model
         endpoint = "https://api.sarvam.ai/v1"
@@ -68,6 +71,11 @@ async def llm_status() -> dict:
         "endpoint": endpoint,
         "phrasing_enabled": settings.llm_phrasing_enabled,
         "temperature": settings.llm_temperature,
+        "reasoning_effort": (
+            settings.groq_reasoning_effort
+            if settings.llm_provider == "groq" and live
+            else None
+        ),
         "note": (
             "Facts always come from backend tools; the model only chooses wording."
             if live

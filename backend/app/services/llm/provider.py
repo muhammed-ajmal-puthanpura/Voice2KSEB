@@ -189,6 +189,110 @@ class OpenAIProvider(LLMProvider):
         )
 
 
+class GroqProvider(LLMProvider):
+    """Groq Cloud via its OpenAI-compatible chat-completions endpoint.
+
+    Groq's default models (``openai/gpt-oss-120b`` and ``-20b``) are *reasoning*
+    models. Two quirks matter here:
+
+    * They spend tokens reasoning, so ``max_tokens`` must leave room for the
+      answer or ``content`` comes back empty with ``finish_reason="length"``.
+    * ``reasoning_effort`` is only accepted by reasoning models, so it is sent
+      selectively rather than for every model.
+
+    ``llama-3.3-70b-versatile`` is Enterprise-only on Groq today, which is why
+    it is not the default.
+    """
+
+    name = "groq"
+
+    #: Models that accept ``reasoning_effort``.
+    _REASONING_PREFIXES = ("openai/gpt-oss", "qwen/qwen3", "deepseek-r1", "minimax")
+
+    def __init__(self, api_key: str, model: str, base_url: str = "", reasoning_effort: str = "low") -> None:
+        self.api_key = api_key
+        self.model = model
+        self.base_url = (base_url or settings.groq_base_url).rstrip("/")
+        self.reasoning_effort = reasoning_effort
+
+    def _wants_reasoning_effort(self) -> bool:
+        return self.model.startswith(self._REASONING_PREFIXES)
+
+    async def chat(
+        self,
+        messages: list[dict[str, Any]],
+        *,
+        tools: list[dict[str, Any]] | None = None,
+        temperature: float = 0.3,
+        max_tokens: int = 400,
+    ) -> LLMResponse:
+        import time
+
+        # Reasoning models burn output tokens before writing the answer, so
+        # give them headroom; otherwise content is empty at finish_reason=length.
+        budget = max_tokens
+        if self._wants_reasoning_effort():
+            budget = max(max_tokens * 2, 800)
+
+        payload: dict[str, Any] = {
+            "model": self.model,
+            "messages": messages,
+            "temperature": temperature,
+            "max_tokens": budget,
+        }
+        if self._wants_reasoning_effort():
+            payload["reasoning_effort"] = self.reasoning_effort
+        if tools:
+            payload["tools"] = tools
+            payload["tool_choice"] = "auto"
+
+        started = time.perf_counter()
+        async with httpx.AsyncClient(timeout=30.0) as client:
+            resp = await client.post(
+                f"{self.base_url}/chat/completions",
+                headers={
+                    "Authorization": f"Bearer {self.api_key}",
+                    "Content-Type": "application/json",
+                },
+                json=payload,
+            )
+            if resp.status_code >= 400:
+                # Surface Groq's own message; a bare 401/404 is unhelpful.
+                detail = ""
+                try:
+                    detail = resp.json().get("error", {}).get("message", "")
+                except Exception:
+                    detail = resp.text[:300]
+                raise RuntimeError(f"Groq {resp.status_code}: {detail or 'request failed'}")
+            body = resp.json()
+        latency = (time.perf_counter() - started) * 1000
+
+        choice = (body.get("choices") or [{}])[0]
+        message = choice.get("message") or {}
+        calls = [
+            ToolCall(
+                name=tc["function"]["name"],
+                arguments=json.loads(tc["function"].get("arguments") or "{}"),
+            )
+            for tc in (message.get("tool_calls") or [])
+        ]
+        content = message.get("content") or ""
+        if not content and not calls:
+            logger.warning(
+                "Groq returned no content (model=%s finish_reason=%s); "
+                "check model availability and max_tokens.",
+                self.model,
+                choice.get("finish_reason"),
+            )
+        return LLMResponse(
+            content=content,
+            tool_calls=calls,
+            provider=self.name,
+            model=self.model,
+            latency_ms=latency,
+        )
+
+
 class GeminiProvider(LLMProvider):
     """Gemini through the public generative-language REST API."""
 
@@ -269,6 +373,13 @@ def build_llm_provider() -> LLMProvider:
             settings.openai_model,
             base_url=settings.openai_base_url,
         )
+    if provider == "groq" and settings.groq_configured:
+        return GroqProvider(
+            settings.groq_api_key,
+            settings.groq_model,
+            base_url=settings.groq_base_url,
+            reasoning_effort=settings.groq_reasoning_effort,
+        )
     if provider == "gemini" and settings.gemini_api_key:
         return GeminiProvider(settings.gemini_api_key, settings.gemini_model)
     if provider != "mock":
@@ -289,6 +400,7 @@ def describe_llm_mode() -> str:
             provider == "openai"
             and bool(settings.openai_api_key or settings.openai_base_url)
         )
+        or (provider == "groq" and settings.groq_configured)
         or (provider == "gemini" and bool(settings.gemini_api_key))
     )
     return "live" if configured else "mock"
