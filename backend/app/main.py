@@ -72,6 +72,7 @@ def create_app() -> FastAPI:
         conversation,
         dashboard,
         health,
+        speech,
     )
 
     prefix = settings.api_v1_prefix
@@ -82,6 +83,7 @@ def create_app() -> FastAPI:
     app.include_router(calls.router, prefix=prefix)
     app.include_router(dashboard.router, prefix=prefix)
     app.include_router(conversation.router, prefix=prefix)
+    app.include_router(speech.router, prefix=prefix)
 
     @app.get("/")
     async def root() -> dict[str, Any]:
