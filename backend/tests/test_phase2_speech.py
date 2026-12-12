@@ -99,3 +99,45 @@ class TestMockProviders:
         assert tts.is_mock is False
         assert stt.name == "sarvam-saaras-v4"
         assert "bulbul" in tts.name
+
+
+# --- Bulbul speaker validation (regression: "manisha" was an invalid voice) ---
+
+import pytest as _pytest
+
+from app.services.speech.sarvam import BULBUL_V3_SPEAKERS, validate_speaker
+
+
+def test_default_speakers_are_valid_bulbul_v3_voices():
+    """The configured defaults must be real v3 voices, not typos."""
+    from app.core.config import settings
+
+    assert settings.sarvam_tts_speaker_ml in BULBUL_V3_SPEAKERS
+    assert settings.sarvam_tts_speaker_en in BULBUL_V3_SPEAKERS
+
+
+def test_known_good_malayalam_voices_accepted():
+    for voice in ("neha", "ishita", "priya", "kavya"):
+        assert validate_speaker(voice, "bulbul:v3") == voice
+
+
+def test_invalid_v3_speaker_raises_with_actionable_message():
+    """'manisha' is not in the Bulbul v3 catalogue - it must fail loudly."""
+    with _pytest.raises(ValueError) as exc:
+        validate_speaker("manisha", "bulbul:v3")
+    assert "manisha" in str(exc.value)
+    assert "neha" in str(exc.value)
+
+
+def test_v4_flash_persona_ids_are_not_validated_as_v3_names():
+    """v4-flash uses persona ids, so bare v3 names must not be rejected."""
+    assert validate_speaker("ishita_ml_customer", "bulbul:v4-flash") == (
+        "ishita_ml_customer"
+    )
+
+
+def test_tts_provider_construction_rejects_bad_speaker():
+    from app.services.speech.sarvam import SarvamTextToSpeech
+
+    with _pytest.raises(ValueError):
+        SarvamTextToSpeech(api_key="test", model="bulbul:v3", speaker_ml="manisha")

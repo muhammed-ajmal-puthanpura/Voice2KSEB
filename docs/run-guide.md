@@ -267,8 +267,8 @@ The generated `.wav` files are saved to `audio_out/` (git-ignored).
    SARVAM_API_KEY=your_real_key_here
    SARVAM_STT_MODEL=saaras:v4
    SARVAM_TTS_MODEL=bulbul:v3
-   SARVAM_TTS_SPEAKER_ML=manisha
-   SARVAM_TTS_SPEAKER_EN=manisha
+   SARVAM_TTS_SPEAKER_ML=neha
+   SARVAM_TTS_SPEAKER_EN=neha
    ```
 
    For lower latency, try `SARVAM_TTS_MODEL=bulbul:v4-flash`.

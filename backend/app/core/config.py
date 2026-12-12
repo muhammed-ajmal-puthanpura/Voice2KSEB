@@ -60,8 +60,8 @@ class Settings(BaseSettings):
     sarvam_api_key: str = ""
     sarvam_stt_model: str = "saaras:v4"
     sarvam_tts_model: str = "bulbul:v3"
-    sarvam_tts_speaker_ml: str = "manisha"
-    sarvam_tts_speaker_en: str = "manisha"
+    sarvam_tts_speaker_ml: str = "neha"
+    sarvam_tts_speaker_en: str = "neha"
     sarvam_llm_model: str = "sarvam-105b-conversations"
 
     llm_provider: Literal["sarvam", "openai", "gemini", "mock"] = "sarvam"

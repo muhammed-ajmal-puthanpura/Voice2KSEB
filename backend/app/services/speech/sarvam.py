@@ -34,6 +34,37 @@ _LANG_TO_SARVAM = {
     "unknown": "unknown",
 }
 
+#: Speakers accepted by Bulbul **v3** (the SDK rejects anything else).
+#: Source: ``sarvamai.types.configure_connection_data_speaker``.
+#: Bulbul **v4-flash** instead expects persona ids such as
+#: ``ishita_ml_customer`` and rejects these bare v3 names, so v4-flash
+#: speakers are *not* validated against this list.
+BULBUL_V3_SPEAKERS: frozenset[str] = frozenset(
+    {
+        "shubh", "aditya", "ritu", "priya", "neha", "rahul", "pooja", "rohan",
+        "simran", "kavya", "amit", "dev", "ishita", "shreya", "ratan", "varun",
+        "manan", "sumit", "roopa", "kabir", "aayan", "ashutosh", "advait",
+        "anand", "tanya", "tarun", "sunny", "mani", "gokul", "vijay", "shruti",
+        "suhani", "mohit", "kavitha", "rehan", "soham", "rupali",
+    }
+)
+
+
+def validate_speaker(speaker: str, model: str | None = None) -> str:
+    """Fail fast with an actionable message when a Bulbul v3 speaker is wrong.
+
+    A mistyped speaker otherwise surfaces as an opaque provider error midway
+    through a live call, so we check it when the provider is constructed.
+    v4-flash persona ids are passed through untouched.
+    """
+    model = model or settings.sarvam_tts_model
+    if model.startswith("bulbul:v3") and speaker not in BULBUL_V3_SPEAKERS:
+        raise ValueError(
+            f"SARVAM_TTS_SPEAKER '{speaker}' is not a valid {model} voice. "
+            f"Use one of: {', '.join(sorted(BULBUL_V3_SPEAKERS))}."
+        )
+    return speaker
+
 
 class SarvamSpeechToText(SpeechToTextProvider):
     """Saaras v4 speech recognition with automatic language detection."""
@@ -93,8 +124,12 @@ class SarvamTextToSpeech(TextToSpeechProvider):
     ) -> None:
         self.api_key = api_key
         self.model = model or settings.sarvam_tts_model
-        self.speaker_ml = speaker_ml or settings.sarvam_tts_speaker_ml
-        self.speaker_en = speaker_en or settings.sarvam_tts_speaker_en
+        self.speaker_ml = validate_speaker(
+            speaker_ml or settings.sarvam_tts_speaker_ml, self.model
+        )
+        self.speaker_en = validate_speaker(
+            speaker_en or settings.sarvam_tts_speaker_en, self.model
+        )
 
     def _speaker_for(self, language: str) -> str:
         return self.speaker_ml if language in {"ml", "mixed"} else self.speaker_en
