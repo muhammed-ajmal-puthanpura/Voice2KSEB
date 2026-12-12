@@ -125,12 +125,21 @@ class SarvamLLMProvider(LLMProvider):
 
 
 class OpenAIProvider(LLMProvider):
+    """OpenAI chat-completions client.
+
+    Also serves any OpenAI-compatible gateway (Groq, Together, OpenRouter,
+    vLLM, Ollama, LM Studio) via ``OPENAI_BASE_URL``. Local servers usually
+    ignore the key, so an empty key is allowed when a custom base URL is set.
+    """
+
     name = "openai"
     base_url = "https://api.openai.com/v1"
 
-    def __init__(self, api_key: str, model: str) -> None:
+    def __init__(self, api_key: str, model: str, base_url: str = "") -> None:
         self.api_key = api_key
         self.model = model
+        if base_url:
+            self.base_url = base_url.rstrip("/")
 
     async def chat(
         self,
@@ -152,9 +161,12 @@ class OpenAIProvider(LLMProvider):
             payload["tools"] = tools
         started = time.perf_counter()
         async with httpx.AsyncClient(timeout=30.0) as client:
+            headers = {"Content-Type": "application/json"}
+            if self.api_key:
+                headers["Authorization"] = f"Bearer {self.api_key}"
             resp = await client.post(
                 f"{self.base_url}/chat/completions",
-                headers={"Authorization": f"Bearer {self.api_key}"},
+                headers=headers,
                 json=payload,
             )
             resp.raise_for_status()
@@ -251,8 +263,12 @@ def build_llm_provider() -> LLMProvider:
     provider = settings.llm_provider
     if provider == "sarvam" and settings.sarvam_configured:
         return SarvamLLMProvider(settings.sarvam_api_key, settings.sarvam_llm_model)
-    if provider == "openai" and settings.openai_api_key:
-        return OpenAIProvider(settings.openai_api_key, settings.openai_model)
+    if provider == "openai" and (settings.openai_api_key or settings.openai_base_url):
+        return OpenAIProvider(
+            settings.openai_api_key,
+            settings.openai_model,
+            base_url=settings.openai_base_url,
+        )
     if provider == "gemini" and settings.gemini_api_key:
         return GeminiProvider(settings.gemini_api_key, settings.gemini_model)
     if provider != "mock":
@@ -269,7 +285,10 @@ def describe_llm_mode() -> str:
     provider = settings.llm_provider
     configured = (
         (provider == "sarvam" and settings.sarvam_configured)
-        or (provider == "openai" and bool(settings.openai_api_key))
+        or (
+            provider == "openai"
+            and bool(settings.openai_api_key or settings.openai_base_url)
+        )
         or (provider == "gemini" and bool(settings.gemini_api_key))
     )
     return "live" if configured else "mock"

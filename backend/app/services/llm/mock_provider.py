@@ -50,6 +50,44 @@ _NEW_CONNECTION = (
 _SAFETY = ("അപകട", "dangerous", "ഷോക്ക്", "shock", "ഉടൻ വരണം", "urgent", "പേടി")
 
 
+def route_intent(user_text: str) -> str | None:
+    """Return a complaint/billing intent for ``user_text``, or ``None``.
+
+    Deterministic bilingual keyword routing, shared by the mock provider and by
+    the engine's "never get stuck" safety net. It is *not* a language model.
+    Precedence matters: specific and safety intents are checked before the
+    generic power-failure words, otherwise Malayalam power vocabulary would
+    swallow every other category.
+    """
+    lowered = (user_text or "").lower()
+
+    def has(words: tuple[str, ...]) -> bool:
+        return any(w in lowered for w in words)
+
+    if has(_STATUS):
+        return "complaint_status"
+    if has(_NEW_CONNECTION):
+        return "new_connection"
+    if has(_BILL):
+        return "billing"
+    if has(_METER):
+        # No dedicated meter intent; meter problems are handled as complaints.
+        return "billing"
+    if has(_SPARK):
+        return "sparking"
+    if has(_TRANSFORMER):
+        return "transformer_issue"
+    if has(_WIRE):
+        return "fallen_wire"
+    if has(_POLE):
+        return "pole_damage"
+    if has(_LOW_VOLTAGE):
+        return "low_voltage"
+    if has(_POWER) or has(_SAFETY):
+        return "power_failure"
+    return None
+
+
 class MockLLMProvider(LLMProvider):
     name = "mock"
 
@@ -71,14 +109,10 @@ class MockLLMProvider(LLMProvider):
                 user_text = msg["content"] or ""
                 break
         lowered = user_text.lower()
-
-        def has(words: tuple[str, ...]) -> bool:
-            return any(w in lowered for w in words)
-
         tool_call: ToolCall | None = None
 
-        # Precedence matters: specific/safety intents before generic power.
-        if has(_STATUS):
+        intent = route_intent(user_text)
+        if intent == "complaint_status":
             ref = re.search(r"kseb[- ]?\d{6}[- ]?\d+", lowered)
             if ref:
                 tool_call = ToolCall(
@@ -86,28 +120,11 @@ class MockLLMProvider(LLMProvider):
                     arguments={"complaint_reference": ref.group(0).replace(" ", "-").upper()},
                 )
             else:
-                tool_call = ToolCall(name="classify_intent", arguments={"intent": "complaint_status"})
-        elif has(_NEW_CONNECTION):
-            tool_call = ToolCall(name="classify_intent", arguments={"intent": "new_connection"})
-        elif has(_BILL):
-            tool_call = ToolCall(name="classify_intent", arguments={"intent": "billing"})
-        elif has(_METER):
-            # There is no separate "meter" tool intent; meter complaints are a
-            # billing-side category, so route them through low_voltage-style
-            # complaint handling that collects details and registers.
-            tool_call = ToolCall(name="classify_intent", arguments={"intent": "billing"})
-        elif has(_SPARK):
-            tool_call = ToolCall(name="classify_intent", arguments={"intent": "sparking"})
-        elif has(_TRANSFORMER):
-            tool_call = ToolCall(name="classify_intent", arguments={"intent": "transformer_issue"})
-        elif has(_WIRE):
-            tool_call = ToolCall(name="classify_intent", arguments={"intent": "fallen_wire"})
-        elif has(_POLE):
-            tool_call = ToolCall(name="classify_intent", arguments={"intent": "pole_damage"})
-        elif has(_LOW_VOLTAGE):
-            tool_call = ToolCall(name="classify_intent", arguments={"intent": "low_voltage"})
-        elif has(_POWER) or has(_SAFETY):
-            tool_call = ToolCall(name="classify_intent", arguments={"intent": "power_failure"})
+                tool_call = ToolCall(
+                    name="classify_intent", arguments={"intent": "complaint_status"}
+                )
+        elif intent:
+            tool_call = ToolCall(name="classify_intent", arguments={"intent": intent})
 
         content = "" if tool_call else user_text
         return LLMResponse(

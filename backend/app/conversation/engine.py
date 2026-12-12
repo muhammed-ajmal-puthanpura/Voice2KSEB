@@ -56,11 +56,54 @@ from app.services.language import (
     extract_consumer_number,
     primary_language,
 )
+from app.conversation.phrasing import PhrasingRequest, phrase
 from app.services.llm.provider import LLMProvider, build_llm_provider
+from app.services.llm.mock_provider import route_intent
 from app.tools import service as tools
 from app.tools.schemas import TOOL_SCHEMAS
 
 logger = get_logger(__name__)
+
+#: Human-readable complaint categories for spoken summaries.
+_CATEGORY_ML = {
+    "power_failure": "വൈദ്യുതി മുടക്കം",
+    "low_voltage": "വോൾട്ടേജ് കുറവ്",
+    "transformer_issue": "ട്രാൻസ്ഫോർമർ തകരാർ",
+    "damaged_equipment": "ഉപകരണം കേടായത്",
+    "fallen_wire": "വയർ വീണത്",
+    "pole_damage": "പോസ്റ്റ് കേടായത്",
+    "sparking": "സ്പാർക്കിംഗ്",
+    "billing": "ബിൽ പ്രശ്നം",
+    "meter": "മീറ്റർ പ്രശ്നം",
+    "new_connection": "പുതിയ കണക്ഷൻ",
+}
+_CATEGORY_EN = {
+    "power_failure": "power failure",
+    "low_voltage": "low voltage",
+    "transformer_issue": "transformer issue",
+    "damaged_equipment": "damaged equipment",
+    "fallen_wire": "fallen wire",
+    "pole_damage": "damaged pole",
+    "sparking": "sparking",
+    "billing": "billing problem",
+    "meter": "meter problem",
+    "new_connection": "new connection",
+}
+
+
+def _category_label(category: str, language: str) -> str:
+    """Spoken label for a complaint category."""
+    if language == "ml":
+        return _CATEGORY_ML.get(category, "പരാതി")
+    return _CATEGORY_EN.get(category, "complaint")
+
+
+def _scope_label(multiple_households: bool, language: str) -> str:
+    """Spoken description of who the outage affects."""
+    if multiple_households:
+        return "പല വീടുകളിലും ബാധിക്കുന്നു" if language == "ml" else "several households"
+    return "നിങ്ങളുടെ വീട്ടിൽ മാത്രം" if language == "ml" else "only your house"
+
 
 _MAX_TOOL_ITERATIONS = 4
 
@@ -206,6 +249,9 @@ class ConversationEngine:
         self.llm = llm or build_llm_provider()
         self.channel = channel
         self.call_session_id: int | None = None
+        # Set once the deterministic router has classified this call, so
+        # the safety net runs at most once.
+        self._routed = False
         self.last_tool_name: str | None = None
         self.pending: dict[str, Any] = {}
         self._latency: dict[str, list[float]] = {"stt": [], "llm": [], "backend": []}
@@ -450,13 +496,29 @@ class ConversationEngine:
             if demo_otp:
                 # DEVELOPMENT ONLY (otp_delivery=dev_console): the code is spoken
                 # back and flagged as a DEMO OTP so nobody mistakes it for a
-                # real SMS-delivered code.
-                msg = (
+                # real SMS-delivered code. The "demo" disclosure is a fact the
+                # phrasing layer must keep, so it is spelled out in the bundle.
+                template_otp = (
                     f"ഡെമോ മോഡിലാണ് പ്രവർത്തിക്കുന്നത്. ഒടിപി കോഡ് {demo_otp}, "
                     f"ആവർത്തിക്കുന്നു: {demo_otp}. ഇത് ഒരു ഡെമോ കോഡ് മാത്രമാണ്. അക്കങ്ങൾ പറയാമോ?"
                     if ctx.language == "ml"
                     else f"We're running in demo mode. The OTP code is {demo_otp}, I repeat, {demo_otp}. "
                     "This is a demo code only. Could you say those digits back?"
+                )
+                msg = await phrase(
+                    PhrasingRequest(
+                        intent="otp_sent",
+                        facts={
+                            "mode": "DEMO (not a real SMS)",
+                            "otp_code": demo_otp,
+                            "must_say_clearly": "this is a demo code, not a real SMS",
+                            "ask": "say the six digits back",
+                        },
+                        language=ctx.language,
+                        fallback=template_otp,
+                        allowed_literals=[demo_otp],
+                    ),
+                    llm=self.llm,
                 )
             elif delivery == "sms-gateway-unconfigured":
                 msg = (
@@ -634,37 +696,51 @@ class ConversationEngine:
         except IllegalTransitionError:
             pass
         self._log_event("complaint_prepared", {"category": summary.get("category")})
-        confirm = (
+
+        # Deterministic template (always correct), optionally re-worded by the
+        # live model. Every fact below comes from the tool result.
+        template = (
             f"{ctx.prepared_summary} {CONFIRMATION_ML}"
             if ctx.language == "ml"
             else f"{ctx.prepared_summary} {CONFIRMATION_EN}"
         )
+        confirm = await phrase(
+            PhrasingRequest(
+                intent="readback",
+                facts={
+                    "problem": _category_label(
+                        summary.get("category", "other"), ctx.language
+                    ),
+                    "place": summary.get("location") or "",
+                    "details": summary.get("description") or "",
+                    "scope": _scope_label(
+                        bool(summary.get("affects_multiple_households")), ctx.language
+                    ),
+                    "question": "Is this correct?",
+                },
+                language=ctx.language,
+                fallback=template,
+                allowed_literals=[ctx.prepared_summary],
+            ),
+            llm=self.llm,
+        )
         return self._reply(confirm, started, trace)
 
     def _summary_text(self, summary: dict[str, Any]) -> str:
+        """Deterministic readback script used as the phrasing fallback."""
         ml = self.context.language == "ml"
         cat = summary.get("category", "other")
-        pretty_ml = {
-            "power_failure": "വൈദ്യുതി മുടക്കം", "low_voltage": "വോൾട്ടേജ് കുറവ്",
-            "transformer_issue": "ട്രാൻസ്ഫോർമർ തകരാർ", "damaged_equipment": "ഉപകരണം കേടായത്",
-            "fallen_wire": "വയർ വീണത്", "pole_damage": "പോസ്റ്റ് കേടായത്", "sparking": "സ്പാർക്കിംഗ്",
-        }
-        pretty_en = {
-            "power_failure": "power failure", "low_voltage": "low voltage",
-            "transformer_issue": "transformer issue", "damaged_equipment": "damaged equipment",
-            "fallen_wire": "fallen wire", "pole_damage": "damaged pole", "sparking": "sparking",
-        }
-        scope_ml = "അതെ, പല വീടുകളിലും ബാധിക്കുന്നു" if summary.get("affects_multiple_households") else "നിങ്ങളുടെ വീട്ടിൽ മാത്രം"
-        scope_en = "affecting several households" if summary.get("affects_multiple_households") else "affecting only your house"
+        scope = _scope_label(bool(summary.get("affects_multiple_households")), 
+                             "ml" if ml else "en")
         if ml:
             return (
-                f"ഞാൻ ഒരു പരാതി തയ്യാറാക്കി. തരം: {pretty_ml.get(cat, 'പരാതി')}. "
-                f"സ്ഥലം: {summary.get('location')}. വിവരണം: {summary.get('description')}. {scope_ml}."
+                f"ഞാൻ ഒരു പരാതി തയ്യാറാക്കി. തരം: {_category_label(cat, 'ml')}. "
+                f"സ്ഥലം: {summary.get('location')}. വിവരണം: {summary.get('description')}. {scope}."
             )
         return (
-            f"I've prepared a complaint. Category: {pretty_en.get(cat, 'complaint')}. "
+            f"I've prepared a complaint. Category: {_category_label(cat, 'en')}. "
             f"Location: {summary.get('location')}. Details: {summary.get('description')}. "
-            f"{scope_en}."
+            f"affecting {scope}."
         )
 
     async def _handle_confirmation(self, text: str) -> dict[str, Any]:
@@ -732,15 +808,32 @@ class ConversationEngine:
             if result.code == "DUPLICATE_COMPLAINT":
                 existing_ref = result.data.get("existing_reference")
                 if ctx.language == "ml":
-                    msg = "ഇതേ പരാതി ഇതിനകം തുറന്നിരിക്കുന്നു"
+                    template_dup = "ഇതേ പരാതി ഇതിനകം തുറന്നിരിക്കുന്നു"
                     if existing_ref:
-                        msg += f", റഫറൻസ് {existing_ref}"
-                    msg += ". വീണ്ടും രജിസ്റ്റർ ചെയ്യേണ്ടതില്ല."
+                        template_dup += f", റഫറൻസ് {existing_ref}"
+                    template_dup += ". വീണ്ടും രജിസ്റ്റർ ചെയ്യേണ്ടതില്ല."
                 else:
-                    msg = "A similar complaint is already open"
+                    template_dup = "A similar complaint is already open"
                     if existing_ref:
-                        msg += f" with reference {existing_ref}"
-                    msg += ", so no new complaint was created."
+                        template_dup += f" with reference {existing_ref}"
+                    template_dup += ", so no new complaint was created."
+                ref_spoken_dup = speak_number(existing_ref) if existing_ref else ""
+                msg = await phrase(
+                    PhrasingRequest(
+                        intent="duplicate",
+                        facts={
+                            "situation": "same complaint already open",
+                            "existing_reference": ref_spoken_dup,
+                            "new_complaint_created": "no",
+                            "next_step": "no need to register again",
+                        },
+                        language=ctx.language,
+                        fallback=template_dup,
+                        tone="reassuring, not bureaucratic",
+                        allowed_literals=[ref_spoken_dup, existing_ref or ""],
+                    ),
+                    llm=self.llm,
+                )
             else:
                 msg = (
                     "ക്ഷമിക്കണം, പരാതി രജിസ്റ്റർ ചെയ്യാൻ കഴിഞ്ഞില്ല. വീണ്ടും ശ്രമിക്കാമോ?"
@@ -756,11 +849,25 @@ class ConversationEngine:
             pass
         self._log_event("complaint_registered", {"category": summary.get("category")})
         ref_spoken = speak_number(ctx.complaint_reference)
-        msg = (
+        template = (
             f"പരാതി രജിസ്റ്റർ ചെയ്തു. റഫറൻസ് നമ്പർ {ref_spoken}. ഇത് കുറിച്ചുവയ്ക്കാമോ? "
             "വേറെ എന്തെങ്കിലും സഹായം വേണോ?"
             if ctx.language == "ml"
             else f"Your complaint is registered. The reference number is {ref_spoken}. Please note it down. Anything else I can help with?"
+        )
+        msg = await phrase(
+            PhrasingRequest(
+                intent="registered",
+                facts={
+                    "reference": ref_spoken,
+                    "status": "registered",
+                    "next_step": "the section office will look into it",
+                },
+                language=ctx.language,
+                fallback=template,
+                allowed_literals=[ref_spoken, ctx.complaint_reference or ""],
+            ),
+            llm=self.llm,
         )
         return self._reply(msg, started, trace)
 
@@ -804,6 +911,33 @@ class ConversationEngine:
             self._latency["llm"].append((time.perf_counter() - started) * 1000)
 
             if not response.tool_calls:
+                # A live model sometimes answers in prose and forgets to call
+                # classify_intent, which would leave the call stuck in the
+                # initial state forever. Fall back to deterministic routing so
+                # the workflow always advances, then keep the model's words.
+                if (
+                    not self._routed
+                    and ctx.state in {
+                        ConversationState.INITIAL,
+                        ConversationState.IDENTIFY_INTENT,
+                    }
+                ):
+                    fallback_intent = route_intent(user_text)
+                    self._routed = True
+                    if fallback_intent:
+                        result, spoken = await self._execute_tool(
+                            "classify_intent", {"intent": fallback_intent}, user_text
+                        )
+                        trace.append(
+                            {
+                                "tool": "classify_intent",
+                                "success": result.success,
+                                "code": result.code,
+                                "source": "deterministic-fallback",
+                            }
+                        )
+                        if spoken:
+                            return self._postprocess(spoken), trace
                 if response.content:
                     return self._postprocess(response.content), trace
                 # No content & no tools: fall back to deterministic next question.
@@ -922,11 +1056,11 @@ class ConversationEngine:
                     spoken = None
                 else:
                     result = await tools.check_complaint_status(reference)
-                    spoken = self._spoken_status(result)
+                    spoken = await self._phrase_status(result)
             elif name == "get_billing_information":
                 number = args.get("consumer_number") or ctx.consumer_number
                 result = await tools.get_billing_information(str(number), verified=ctx.verified)
-                spoken = self._spoken_billing(result)
+                spoken = await self._phrase_billing(result)
             elif name == "get_power_outage_info":
                 result = await tools.get_power_outage_info(
                     location=args.get("location") or ctx.location or "unknown"
@@ -1077,6 +1211,54 @@ class ConversationEngine:
         if data.get("resolution_remarks"):
             text += f" Remarks: {data['resolution_remarks']}"
         return text
+
+    async def _phrase_status(self, result: ToolResult) -> str:
+        """Natural wording for a status lookup, grounded in the tool result."""
+        template = self._spoken_status(result)
+        if not result.success:
+            return template
+        data = result.data or {}
+        return await phrase(
+            PhrasingRequest(
+                intent="status",
+                facts={
+                    "reference": data.get("complaint_reference", ""),
+                    "status": data.get("status", ""),
+                    "category": data.get("complaint_category", ""),
+                    "registered_on": (data.get("created_at") or "")[:10],
+                    "last_update": data.get("resolution_remarks") or "",
+                },
+                language=self.context.language,
+                fallback=template,
+                allowed_literals=[template],
+            ),
+            llm=self.llm,
+        )
+
+    async def _phrase_billing(self, result: ToolResult) -> str:
+        """Natural wording for a bill enquiry, grounded in the tool result.
+
+        The demo-data disclosure is carried as a fact so the model must keep it.
+        """
+        template = self._spoken_billing(result)
+        if not result.success or not result.data.get("available"):
+            return template
+        data = result.data
+        return await phrase(
+            PhrasingRequest(
+                intent="billing",
+                facts={
+                    "amount_rupees": data.get("bill_amount"),
+                    "payment_status": data.get("payment_status"),
+                    "due_date": (data.get("due_date") or "")[:10],
+                    "must_say_clearly": "this is demo data, not the official KSEB billing system",
+                },
+                language=self.context.language,
+                fallback=template,
+                allowed_literals=[template],
+            ),
+            llm=self.llm,
+        )
 
     def _spoken_billing(self, result: ToolResult) -> str:
         ctx = self.context

@@ -70,6 +70,21 @@ class Settings(BaseSettings):
     gemini_api_key: str = ""
     gemini_model: str = "gemini-2.0-flash"
 
+    # Optional OpenAI-compatible gateway (Groq, Together, vLLM, Ollama, LM Studio,
+    # OpenRouter...). When set, LLM_PROVIDER="openai" talks to this base URL
+    # instead of api.openai.com, which is how you run a local model.
+    openai_base_url: str = ""
+
+    # Style knobs for the live model.
+    llm_temperature: float = 0.4
+    llm_max_tokens: int = 300
+
+    # Let the model choose the *words* for backend-decided facts (readback,
+    # OTP prompts, registration confirmation). Facts always come from tools;
+    # see app/conversation/phrasing.py. Safe to disable.
+    llm_phrasing_enabled: bool = True
+    llm_phrasing_temperature: float = 0.45
+
     # ------------------------------------------------------------ telephony
     twilio_account_sid: str = ""
     twilio_auth_token: str = ""

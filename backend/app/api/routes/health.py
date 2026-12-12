@@ -38,6 +38,45 @@ async def health() -> HealthResponse:
     )
 
 
+@router.get("/api/v1/llm-status", tags=["health"])
+async def llm_status() -> dict:
+    """Report exactly which LLM is answering, and whether it is real.
+
+    Use this to confirm an API key actually took effect before blaming the
+    conversation logic for odd replies.
+    """
+    from app.services.llm.provider import build_llm_provider
+
+    provider = build_llm_provider()
+    live = not provider.is_mock
+    if live and settings.llm_provider == "openai":
+        model = settings.openai_model
+        endpoint = settings.openai_base_url or "https://api.openai.com/v1"
+    elif live and settings.llm_provider == "sarvam":
+        model = settings.sarvam_llm_model
+        endpoint = "https://api.sarvam.ai/v1"
+    elif live:
+        model = settings.gemini_model
+        endpoint = "https://generativelanguage.googleapis.com/v1beta"
+    else:
+        model = "keyword-router (mock)"
+        endpoint = ""
+    return {
+        "llm_mode": "live" if live else "mock",
+        "provider": provider.name,
+        "model": model,
+        "endpoint": endpoint,
+        "phrasing_enabled": settings.llm_phrasing_enabled,
+        "temperature": settings.llm_temperature,
+        "note": (
+            "Facts always come from backend tools; the model only chooses wording."
+            if live
+            else "No API key configured. Replies come from the deterministic "
+            "keyword router, not a language model."
+        ),
+    }
+
+
 @router.get("/api/v1/integration-status", response_model=IntegrationStatus, tags=["health"])
 async def integration_status() -> IntegrationStatus:
     return IntegrationStatus(

@@ -366,3 +366,81 @@ class TestEndToEndConversation:
         with tool_db() as db:
             assert db.scalar(s(func.count(Complaint.id))) == baseline
         assert "yes or no" in r["reply"].lower() or "അതെ അല്ലെങ്കിൽ അല്ല" in r["reply"]
+
+
+# ---------------------------------------------------------------------------
+# Regression: a live model that answers in prose must not freeze the workflow.
+# Before the deterministic safety net, a real LLM that answered without calling
+# classify_intent left the call stuck in `initial` forever, so a perfectly good
+# LLM looked broken. These use `tool_db`, which patches the session factory.
+# ---------------------------------------------------------------------------
+
+
+class _ProseOnlyLLM:
+    """Live-style provider that chats but never emits a tool call."""
+
+    name = "prose"
+    is_mock = False
+
+    def __init__(self) -> None:
+        self.turns = 0
+
+    async def chat(self, messages, *, tools=None, temperature=0.3, max_tokens=400):
+        from app.services.llm.provider import LLMResponse
+
+        self.turns += 1
+        return LLMResponse(
+            content="Sure, I can help with that.", provider="prose", model="prose-1"
+        )
+
+
+@pytest.mark.asyncio
+async def test_prose_only_model_still_advances_the_workflow(tool_db):
+    """The call must move forward even if the model never calls a tool."""
+    from app.conversation.engine import ConversationEngine
+    from app.conversation.state_machine import ConversationState
+
+    engine = ConversationEngine(
+        session_reference="TEST-PROSE-1",
+        caller_number="+919000000123",
+        llm=_ProseOnlyLLM(),
+    )
+    engine.start()
+    await engine.handle_turn("എന്റെ വീട്ടിൽ കറണ്ട് ഇല്ല")
+
+    assert engine.context.state != ConversationState.INITIAL, (
+        "a prose-only model left the call stuck in the initial state"
+    )
+
+
+@pytest.mark.asyncio
+async def test_safety_net_routes_only_once(tool_db):
+    """The deterministic router must not fight the model on every turn."""
+    from app.conversation.engine import ConversationEngine
+
+    engine = ConversationEngine(
+        session_reference="TEST-PROSE-2",
+        caller_number="+919000000124",
+        llm=_ProseOnlyLLM(),
+    )
+    engine.start()
+    await engine.handle_turn("എന്റെ വീട്ടിൽ കറണ്ട് ഇല്ല")
+    assert engine._routed is True
+    before = engine.context.state
+    await engine.handle_turn("something else entirely")
+    assert engine.context.state == before, (
+        "the fallback router should only run once per call"
+    )
+
+
+def test_route_intent_covers_bilingual_input():
+    """The shared router must handle Malayalam and English, mock or live."""
+    from app.services.llm.mock_provider import route_intent
+
+    assert route_intent("എന്റെ വീട്ടിൽ കറണ്ട് ഇല്ല") == "power_failure"
+    assert route_intent("there is no power since morning") == "power_failure"
+    assert route_intent("ട്രാൻസ്ഫോർമർ പൊട്ടി") == "transformer_issue"
+    assert route_intent("വയർ വീണു") == "fallen_wire"
+    assert route_intent("my bill is wrong") == "billing"
+    assert route_intent("what is the status of my complaint") == "complaint_status"
+    assert route_intent("I want a new connection") == "new_connection"

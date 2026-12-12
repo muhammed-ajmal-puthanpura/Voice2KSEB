@@ -42,6 +42,7 @@ speech** over ordinary telephone calls, with a Next.js administration console.
 | Live call simulator in the browser (mic → STT → agent → TTS) | ✅ Working |
 | Twilio Media Streams + Pipecat pipeline | ✅ Implemented (needs Twilio + Sarvam keys) |
 | Sarvam Saaras v4 STT / Bulbul v3 TTS / Sarvam-105B LLM | ✅ Implemented (needs `SARVAM_API_KEY`) |
+| Pluggable LLM (Sarvam / OpenAI / Groq / Gemini / Ollama) | ✅ Working — [docs/connect-a-real-llm.md](docs/connect-a-real-llm.md) |
 | 200-utterance evaluation suite + report | ✅ Working |
 | 77 automated tests | ✅ Passing |
 
@@ -256,6 +257,7 @@ how to close each gap.
 |---|---|
 | [docs/run-on-your-machine.md](docs/run-on-your-machine.md) | **Start here — exact Windows/macOS/Linux steps to run it locally** |
 | [docs/run-guide.md](docs/run-guide.md) | Full local run guide + git pull/branch instructions |
+| [docs/connect-a-real-llm.md](docs/connect-a-real-llm.md) | **Connect a real LLM and make it sound human** |
 | [docs/architecture.md](docs/architecture.md) | Components, data flow, design decisions, diagrams |
 | [docs/api-documentation.md](docs/api-documentation.md) | Every endpoint with examples |
 | [docs/database-schema.md](docs/database-schema.md) | Tables, relationships, indexes, retention |
