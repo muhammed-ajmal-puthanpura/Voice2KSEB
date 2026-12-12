@@ -8,6 +8,9 @@ speech** over ordinary telephone calls, with a Next.js administration console.
 > consumer records are fictional. No real consumer data is used. Every mock
 > integration is explicitly labelled as such — see [Honest status](#honest-status).
 
+> **Just want to run it?** Follow [docs/run-on-your-machine.md](docs/run-on-your-machine.md) — a copy-paste guide with no placeholders.
+> **Note:** the code lives on branch `arena/075edb09-voice2kseb`; `main` currently holds only a README. Clone with `git clone -b arena/075edb09-voice2kseb <url>`.
+
 ---
 
 ## Table of contents
@@ -247,7 +250,8 @@ how to close each gap.
 
 | Document | Contents |
 |---|---|
-| [docs/run-guide.md](docs/run-guide.md) | **Step-by-step local run guide + git pull instructions** |
+| [docs/run-on-your-machine.md](docs/run-on-your-machine.md) | **Start here — exact Windows/macOS/Linux steps to run it locally** |
+| [docs/run-guide.md](docs/run-guide.md) | Full local run guide + git pull/branch instructions |
 | [docs/architecture.md](docs/architecture.md) | Components, data flow, design decisions, diagrams |
 | [docs/api-documentation.md](docs/api-documentation.md) | Every endpoint with examples |
 | [docs/database-schema.md](docs/database-schema.md) | Tables, relationships, indexes, retention |
