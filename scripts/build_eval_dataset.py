@@ -239,16 +239,20 @@ NUM_TEMPLATES = [
     "എന്റെ നമ്പർ {n}, ദയവായി നോക്കണേ.",
     "my consumer number is {n}",
 ]
+# A bare consumer number carries NO intent. Labelling these "power_failure"
+# made the intent metric meaningless: they are number-recognition cases, and are
+# scored by the consumer-number evaluator instead. `intent` is therefore None,
+# and the intent scorer skips rows whose label is None.
 for i in range(15):
     n = DEMO_NUMBERS[i % len(DEMO_NUMBERS)]
     template = NUM_TEMPLATES[i % len(NUM_TEMPLATES)]
     add(
         text=template.format(n=n),
         language="ml" if any(c in template for c in "എ") else "en",
-        intent="power_failure",
+        intent=None,
         consumer_number=n,
         entities={"consumer_number": n},
-        notes="consumer-number recognition",
+        notes="consumer-number recognition (no intent)",
     )
 
 # ---------------------------------------------------------------------------

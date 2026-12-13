@@ -126,7 +126,16 @@ async def eval_intents(records: list[dict]) -> dict:
     correct = 0
     latencies: list[float] = []
     mismatches: list[dict] = []
+    scored = 0
+    skipped = 0
     for r in records:
+        # Rows with no intent label (bare consumer numbers, OTP requests) are
+        # scored by the number-recognition evaluator instead of here. Silently
+        # counting them as wrong would make this metric measure nothing.
+        if r.get("intent") is None:
+            skipped += 1
+            continue
+        scored += 1
         started = time.perf_counter()
         try:
             response = await provider.chat(
@@ -165,9 +174,10 @@ async def eval_intents(records: list[dict]) -> dict:
     return {
         "provider": "mock-deterministic" if provider.is_mock else provider.name,
         "is_mock": provider.is_mock,
-        "total": len(records),
+        "total": scored,
+        "skipped_unlabelled": skipped,
         "correct": correct,
-        "accuracy": round(correct / len(records) * 100, 1),
+        "accuracy": round(correct / scored * 100, 1) if scored else 0.0,
         "median_latency_ms": round(statistics.median(latencies), 2) if latencies else 0,
         "mismatch_examples": mismatches[:8],
     }

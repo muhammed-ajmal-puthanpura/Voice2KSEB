@@ -627,3 +627,68 @@ async def test_all_details_at_once_reaches_readback_in_one_turn(tool_db, monkeyp
     assert result["state"] == ConversationState.WAIT_FOR_CONFIRMATION.value
     assert engine.context.location == "തലശ്ശേരി"
     assert engine.context.affects_multiple_households is False
+
+
+# ---------------------------------------------------------------------------
+# Safety override: a model that misclassifies a live wire must not be able to
+# skip the emergency warning. Routing safety is enforced by the lexicon.
+# ---------------------------------------------------------------------------
+
+
+class _MislabellingLLM:
+    """Says every utterance is a routine power failure."""
+
+    name = "mislabelling"
+    is_mock = False
+
+    async def chat(self, messages, *, tools=None, temperature=0.3, max_tokens=400):
+        from app.services.llm.provider import LLMResponse, ToolCall
+
+        return LLMResponse(
+            content="",
+            provider="mislabelling",
+            model="m",
+            tool_calls=[ToolCall("classify_intent", {"intent": "power_failure"})],
+        )
+
+
+@pytest.mark.asyncio
+async def test_emergency_warning_overrides_a_wrong_model(tool_db):
+    """The safety script must be spoken even when the model gets it wrong."""
+    from app.conversation.engine import ConversationEngine
+    from app.conversation.state_machine import ConversationState
+
+    engine = ConversationEngine(
+        session_reference="SAFETY-1",
+        caller_number="+919000000555",
+        llm=_MislabellingLLM(),
+    )
+    engine.start()
+    result = await engine.handle_turn("there is a line broken near my house")
+
+    assert engine.context.intent.value == "fallen_wire", (
+        "the lexicon must override the model for a downed line"
+    )
+    assert result["state"] == ConversationState.EMERGENCY_INFO.value
+    lowered = result["reply"].lower()
+    assert "away" in lowered or "അകറ്റി" in result["reply"], (
+        "the caller must be told to stay away"
+    )
+    assert "1912" in result["reply"] or "emergency" in lowered
+
+
+@pytest.mark.asyncio
+async def test_safety_override_does_not_fire_on_routine_outage(tool_db):
+    """A plain outage must not be escalated into the emergency script."""
+    from app.conversation.engine import ConversationEngine
+
+    engine = ConversationEngine(
+        session_reference="SAFETY-2",
+        caller_number="+919000000556",
+        llm=_MislabellingLLM(),
+    )
+    engine.start()
+    result = await engine.handle_turn("current poyi, light illa")
+
+    assert engine.context.intent.value == "power_failure"
+    assert "stay well away" not in result["reply"].lower()

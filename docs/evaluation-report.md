@@ -2,7 +2,7 @@
 
 > Generated automatically by `python -m app.cli.evaluate`.
 > Dataset: `data/eval_dataset.jsonl` (200 hand-authored utterances).
-> Generated: 2026-12-13T10:44:36
+> Generated: 2026-12-13T10:58:15
 
 ## ⚠️ Read this first — what these numbers mean
 
@@ -61,14 +61,14 @@ consumer number.
 | Metric | Value |
 |---|---|
 | Provider | `mock-deterministic` (MOCK — keyword router) |
-| Utterances | 200 |
-| Correct | 141 |
-| Accuracy | **70.5%** |
-| Median latency | 0.01 ms |
+| Utterances | 185 |
+| Correct | 143 |
+| Accuracy | **77.3%** |
+| Median latency | 0.03 ms |
 
 > This is a mock keyword router. Re-run with SARVAM_API_KEY set for genuine Sarvam-105B accuracy.
 
-Sample mismatches: `[{'id': 'u006', 'expected': 'power_failure', 'predicted': None}, {'id': 'u019', 'expected': 'power_failure', 'predicted': 'billing'}, {'id': 'u021', 'expected': 'power_failure', 'predicted': 'low_voltage'}, {'id': 'u026', 'expected': 'power_failure', 'predicted': 'billing'}, {'id': 'u039', 'expected': 'power_failure', 'predicted': 'transformer_issue'}]`
+Sample mismatches: `[{'id': 'u021', 'expected': 'power_failure', 'predicted': 'low_voltage'}, {'id': 'u039', 'expected': 'power_failure', 'predicted': 'transformer_issue'}, {'id': 'u040', 'expected': 'power_failure', 'predicted': 'fallen_wire'}, {'id': 'u041', 'expected': 'power_failure', 'predicted': 'low_voltage'}, {'id': 'u058', 'expected': 'meter', 'predicted': 'low_voltage'}]`
 
 ## 5. Consent safety — zero-tolerance
 

@@ -49,6 +49,7 @@ from app.core.logging import get_logger
 from app.database import session as _db_session
 from app.models import CallSession, CallStatus, ConversationEvent
 from app.schemas import ToolResult
+from app.services.kseb_lexicon import classify
 from app.services.language import (
     detect_language,
     detect_otp_digits,
@@ -1215,6 +1216,22 @@ class ConversationEngine:
             intent = Intent(raw)
         except ValueError:
             intent = Intent.UNKNOWN
+
+        # SAFETY OVERRIDE. If the caller described a live wire, sparking or
+        # damaged equipment, the emergency warning must be spoken even when the
+        # model classified the turn as something routine. This is checked
+        # against the deterministic lexicon, never the model's own judgement,
+        # because skipping this warning can be fatal.
+        lex = classify(user_text)
+        if lex and lex.emergency and intent not in EMERGENCY_INTENTS:
+            logger.warning(
+                "safety override: model said %s but lexicon detected %s (%s)",
+                intent.value,
+                lex.intent,
+                ",".join(lex.matched[:3]),
+            )
+            intent = Intent(lex.intent)
+
         ctx.intent = intent
         if args.get("location") and not ctx.location:
             ctx.location = args["location"]

@@ -11,6 +11,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from app.services.kseb_lexicon import classify
 from app.services.llm.provider import LLMProvider, LLMResponse, ToolCall
 
 # Bilingual keyword sets. Malayalam terms are matched as substrings of the
@@ -53,39 +54,16 @@ _SAFETY = ("അപകട", "dangerous", "ഷോക്ക്", "shock", "ഉട�
 def route_intent(user_text: str) -> str | None:
     """Return a complaint/billing intent for ``user_text``, or ``None``.
 
-    Deterministic bilingual keyword routing, shared by the mock provider and by
-    the engine's "never get stuck" safety net. It is *not* a language model.
-    Precedence matters: specific and safety intents are checked before the
-    generic power-failure words, otherwise Malayalam power vocabulary would
-    swallow every other category.
+    Delegates to :mod:`app.services.kseb_lexicon`, which understands how KSEB
+    customers actually speak ("line broken", "കമ്പി പൊട്ടി", "current poyi",
+    "ലൈൻ പോയി") and orders categories by danger rather than frequency.
+
+    This is a deterministic classifier, *not* a language model. It is shared by
+    the mock provider and by the engine's "never get stuck" safety net, so a
+    weak or rate-limited chat model still routes correctly.
     """
-    lowered = (user_text or "").lower()
-
-    def has(words: tuple[str, ...]) -> bool:
-        return any(w in lowered for w in words)
-
-    if has(_STATUS):
-        return "complaint_status"
-    if has(_NEW_CONNECTION):
-        return "new_connection"
-    if has(_BILL):
-        return "billing"
-    if has(_METER):
-        # No dedicated meter intent; meter problems are handled as complaints.
-        return "billing"
-    if has(_SPARK):
-        return "sparking"
-    if has(_TRANSFORMER):
-        return "transformer_issue"
-    if has(_WIRE):
-        return "fallen_wire"
-    if has(_POLE):
-        return "pole_damage"
-    if has(_LOW_VOLTAGE):
-        return "low_voltage"
-    if has(_POWER) or has(_SAFETY):
-        return "power_failure"
-    return None
+    hit = classify(user_text or "")
+    return hit.intent if hit else None
 
 
 class MockLLMProvider(LLMProvider):
