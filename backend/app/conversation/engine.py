@@ -395,10 +395,22 @@ class ConversationEngine:
             ConversationState.COLLECT_COMPLAINT_DETAILS,
             ConversationState.PREPARE_COMPLAINT,
         }:
+            previous = (ctx.location, ctx.description, ctx.affects_multiple_households)
             await self._absorb_complaint_details(text)
             if self._details_complete():
                 return await self._prepare_and_confirm()
-            return None
+
+            gained = (ctx.location, ctx.description, ctx.affects_multiple_households) != previous
+            # Ask the specific thing still missing. Falling through to the model
+            # here made it echo the caller's word back ("കൊല്ലം") instead of
+            # continuing the interview.
+            question = self._next_question()
+            if gained:
+                # Acknowledge what we just captured so the caller can tell we
+                # were listening, then ask for the remaining piece.
+                ack = "ശരി. " if ctx.language == "ml" else "Got it. "
+                question = f"{ack}{question}"
+            return self._reply(question, time.perf_counter(), [])
 
         if state == ConversationState.VERIFY_CONSUMER and not ctx.verified:
             otp = detect_otp_digits(text)
@@ -613,11 +625,9 @@ class ConversationEngine:
                     if ml
                     else "Since when is the voltage low? Are the lights dimming?"
                 )
-            return (
-                "എന്താണ് പ്രശ്നം? ഇന്നലെ രാത്രി മുതൽ കറണ്ട് ഇല്ലേ എന്ന് പറയാമോ?"
-                if ml
-                else "Please describe the problem. Has the power been out since last night?"
-            )
+            if ml:
+                return "എന്താണ് പ്രശ്നം എന്ന് ഒന്നുകൂടി പറയാമോ?"
+            return "Could you tell me a little more about the problem?"
         if not ctx.location:
             return (
                 "ഏത് സ്ഥലത്താണ് പ്രശ്നം? വീട്ടുപേരും സ്ഥലവും പറയാമോ?"
@@ -625,11 +635,13 @@ class ConversationEngine:
                 else "Which place is affected? Please tell me your house name and locality."
             )
         if ctx.affects_multiple_households is None:
-            return (
-                "ഈ പ്രശ്നം നിങ്ങളുടെ വീട്ടിൽ മാത്രമാണോ, അതോ അടുത്തുള്ള വീടുകളിലും ഉണ്ടോ?"
-                if ml
-                else "Is this affecting only your house, or nearby houses too?"
-            )
+            if ml:
+                return (
+                    "ഈ പ്രശ്നം നിങ്ങളുടെ വീട്ടിൽ മാത്രമാണോ, "
+                    "അതോ അടുത്തുള്ള വീടുകളിലും ഉണ്ടോ?"
+                )
+            return "Is this affecting only your house, or nearby houses too?"
+        # Everything required is present; do not invent another question.
         return (
             "കൂടുതൽ വിവരങ്ങൾ പറയാമോ?"
             if ml
@@ -883,23 +895,113 @@ class ConversationEngine:
     # ------------------------------------------------------------------
     # LLM turn with tool execution
     # ------------------------------------------------------------------
+    def _context_brief(self) -> str:
+        """The model's memory of this call.
+
+        Without this the model only saw a state name and a verified flag, so it
+        had no idea which facts it had already collected and would happily ask
+        the same question twice. Everything here is stated as "already known"
+        or "still needed", which is what stops the repetition.
+        """
+        ctx = self.context
+        known: list[str] = []
+        if ctx.consumer_number:
+            known.append(f"consumer number {ctx.consumer_number}")
+        if ctx.verified:
+            known.append("consumer is OTP-verified")
+        if ctx.intent:
+            known.append(f"reported problem type: {ctx.intent.value}")
+        if ctx.description:
+            known.append(f'their description: "{ctx.description}"')
+        if ctx.location:
+            known.append(f"location: {ctx.location}")
+        if ctx.affects_multiple_households is not None:
+            known.append(
+                "affects several households"
+                if ctx.affects_multiple_households
+                else "affects only their own house"
+            )
+        for key, value in ctx.facts.items():
+            known.append(f"{key.replace('_', ' ')}: {value}")
+        if ctx.complaint_reference:
+            known.append(f"complaint registered as {ctx.complaint_reference}")
+
+        still_needed: list[str] = []
+        if ctx.state in {
+            ConversationState.COLLECT_CONSUMER_NUMBER,
+            ConversationState.VERIFY_CONSUMER,
+        } and not ctx.verified:
+            still_needed.append("consumer number / OTP")
+        if ctx.state in {
+            ConversationState.COLLECT_COMPLAINT_DETAILS,
+            ConversationState.PREPARE_COMPLAINT,
+        }:
+            if not ctx.description:
+                still_needed.append("what the problem is")
+            if not (ctx.location or ctx.description):
+                still_needed.append("where it is")
+            if ctx.affects_multiple_households is None:
+                still_needed.append("whether neighbours are affected too")
+
+        lines = [
+            "CALL CONTEXT — this is your memory of the conversation so far.",
+            f"Workflow state: {ctx.state.value}",
+            f"Detected language: {ctx.language}",
+            f"Turn number: {ctx.turn_count}",
+            "",
+            "ALREADY KNOWN (never ask for these again):",
+        ]
+        lines.extend(f"  - {item}" for item in known) if known else lines.append(
+            "  - (nothing yet)"
+        )
+        lines.append("")
+        if still_needed:
+            lines.append("STILL NEEDED before you can move on:")
+            lines.extend(f"  - {item}" for item in still_needed)
+        else:
+            lines.append("STILL NEEDED: nothing — do not ask a new question.")
+        lines.extend(
+            [
+                "",
+                "RULES FOR THIS TURN",
+                "- If the customer already answered something, acknowledge it instead",
+                "  of asking again. Repeating a question they answered is a failure.",
+                "- Ask at most ONE question, and only about something in STILL NEEDED.",
+                "- If the customer volunteers several details at once, accept them all.",
+                "- Never call register_complaint; the backend handles confirmation.",
+            ]
+        )
+        return "\n".join(lines)
+
+    def _history_for_prompt(self) -> list[dict[str, Any]]:
+        """Recent turns, trimmed so one long turn cannot evict the context brief.
+
+        History is clipped by characters rather than messages, and only the
+        last few turns are kept: enough to follow the thread, small enough to
+        stay cheap and fast on a free-tier token budget.
+        """
+        ctx = self.context
+        trimmed: list[dict[str, Any]] = []
+        budget = 3000
+        for message in reversed(ctx.history[-12:]):
+            content = str(message.get("content") or "")
+            if len(content) > budget:
+                content = content[:budget]
+            budget -= len(content)
+            trimmed.append({"role": message["role"], "content": content})
+            if budget <= 0:
+                break
+        return list(reversed(trimmed))
+
     async def _llm_turn(self, user_text: str) -> tuple[str, list[dict[str, Any]]]:
         ctx = self.context
         trace: list[dict[str, Any]] = []
 
         messages: list[dict[str, Any]] = [
             {"role": "system", "content": SYSTEM_PROMPT},
-            {
-                "role": "system",
-                "content": (
-                    f"Current workflow state: {ctx.state.value}. "
-                    f"Detected language: {ctx.language}. "
-                    f"Consumer verified: {ctx.verified}. "
-                    "Do not register a complaint yourself; the backend handles confirmation."
-                ),
-            },
+            {"role": "system", "content": self._context_brief()},
         ]
-        messages.extend(ctx.history[-8:])
+        messages.extend(self._history_for_prompt())
 
         for _ in range(_MAX_TOOL_ITERATIONS):
             started = time.perf_counter()
@@ -1028,6 +1130,11 @@ class ConversationEngine:
                             self.machine.transition(ConversationState.COLLECT_COMPLAINT_DETAILS)
                         except IllegalTransitionError:
                             pass
+                        # If the caller already told us everything up front, go
+                        # straight to the readback instead of interrogating them.
+                        if self._details_complete():
+                            spoken = (await self._prepare_and_confirm())["reply"]
+                            return result, spoken
                         question = self._next_question()
                         spoken = f"ഒടിപി ശരിയാണ്. {question}" if ctx.language == "ml" else f"OTP verified. {question}"
                     else:
@@ -1173,6 +1280,11 @@ class ConversationEngine:
             return ToolResult.ok(intent=intent.value), info
 
         if intent in COMPLAINT_INTENTS:
+            # The caller often states problem, place and scope in one breath
+            # ("no power since last night, I'm in Thalassery, just my house").
+            # Capture those now, otherwise we ask for them again later and the
+            # caller hears the same question twice.
+            await self._absorb_complaint_details(user_text)
             try:
                 self.machine.transition(ConversationState.COLLECT_CONSUMER_NUMBER)
             except IllegalTransitionError:

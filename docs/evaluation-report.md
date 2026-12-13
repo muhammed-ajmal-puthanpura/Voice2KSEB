@@ -2,7 +2,7 @@
 
 > Generated automatically by `python -m app.cli.evaluate`.
 > Dataset: `data/eval_dataset.jsonl` (200 hand-authored utterances).
-> Generated: 2026-12-12T15:08:27
+> Generated: 2026-12-13T10:44:36
 
 ## ⚠️ Read this first — what these numbers mean
 

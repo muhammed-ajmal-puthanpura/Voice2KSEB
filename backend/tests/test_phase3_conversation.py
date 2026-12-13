@@ -15,6 +15,7 @@ from app.conversation.state_machine import (
     StateMachine,
 )
 from app.models import Complaint, ComplaintCategory, ComplaintStatus
+from app.services.llm.mock_provider import MockLLMProvider
 
 
 # ---------------------------------------------------------------------------
@@ -444,3 +445,185 @@ def test_route_intent_covers_bilingual_input():
     assert route_intent("my bill is wrong") == "billing"
     assert route_intent("what is the status of my complaint") == "complaint_status"
     assert route_intent("I want a new connection") == "new_connection"
+
+
+# ---------------------------------------------------------------------------
+# Regression: the agent must never re-ask something the caller already said.
+# The original failure was a thin system message (4 fields) plus discarding
+# details volunteered before the complaint stage, so callers heard the same
+# question twice — like an agent with no memory.
+# ---------------------------------------------------------------------------
+
+
+def test_context_brief_states_what_is_known_and_what_is_needed(tool_db):
+    from app.conversation.engine import ConversationEngine
+    from app.conversation.state_machine import ConversationState
+
+    engine = ConversationEngine(session_reference="BRIEF-1", caller_number="+91")
+    engine.start()
+    engine.context.state = ConversationState.COLLECT_COMPLAINT_DETAILS
+    engine.context.verified = True
+    engine.context.location = "കൊല്ലം"
+    engine.context.description = "no power since last night"
+    engine.context.affects_multiple_households = False
+
+    brief = engine._context_brief()
+
+    assert "ALREADY KNOWN" in brief
+    assert "കൊല്ലം" in brief, "the location must be shown to the model"
+    assert "affects only their own house" in brief
+    assert "do not ask a new question" in brief.lower()
+
+
+def test_context_brief_lists_missing_fields_only(tool_db):
+    from app.conversation.engine import ConversationEngine
+    from app.conversation.state_machine import ConversationState
+
+    engine = ConversationEngine(session_reference="BRIEF-2", caller_number="+91")
+    engine.start()
+    engine.context.state = ConversationState.COLLECT_COMPLAINT_DETAILS
+    engine.context.verified = True
+    engine.context.description = "power is out"
+
+    brief = engine._context_brief()
+    assert "whether neighbours are affected" in brief
+    assert "what the problem is" not in brief, "description is already known"
+    # A description can serve as the location ("house near the temple"), so
+    # only the missing scope is outstanding here.
+    assert "where it is" not in brief
+
+
+def test_context_brief_asks_for_place_when_nothing_is_known(tool_db):
+    from app.conversation.engine import ConversationEngine
+    from app.conversation.state_machine import ConversationState
+
+    engine = ConversationEngine(session_reference="BRIEF-3", caller_number="+91")
+    engine.start()
+    engine.context.state = ConversationState.COLLECT_COMPLAINT_DETAILS
+
+    brief = engine._context_brief()
+    assert "what the problem is" in brief
+    assert "where it is" in brief
+    assert "whether neighbours are affected" in brief
+
+
+@pytest.mark.asyncio
+async def test_details_volunteered_up_front_are_not_asked_again(tool_db):
+    """Problem + place + scope in one breath must all be captured."""
+    from app.conversation.engine import ConversationEngine
+
+    engine = ConversationEngine(
+        session_reference="UPFRONT-1",
+        caller_number="+919000000999",
+        llm=MockLLMProvider(),
+    )
+    engine.start()
+    await engine.handle_turn(
+        "എന്റെ വീട്ടിൽ ഇന്നലെ രാത്രി മുതൽ കറണ്ട് ഇല്ല, "
+        "ഞാൻ തലശ്ശേരിയിൽ ആണ്, എന്റെ വീട്ടിൽ മാത്രം"
+    )
+
+    assert engine.context.location == "തലശ്ശേരി"
+    assert engine.context.affects_multiple_households is False
+    assert engine.context.description
+
+
+@pytest.mark.asyncio
+async def test_complete_details_skip_straight_to_confirmation(tool_db, monkeypatch):
+    """When nothing is missing, verifying must not trigger more questions.
+
+    ``tool_db`` leaves ``otp_delivery`` disabled, so a valid consumer verifies
+    without an OTP round trip. The point of the test is that the very next turn
+    is the readback rather than "what is the problem?" all over again.
+    """
+    from app.conversation.engine import ConversationEngine
+    from app.conversation.state_machine import ConversationState
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "otp_delivery", "disabled")
+    engine = ConversationEngine(
+        session_reference="SKIP-1",
+        caller_number="+919000000321",
+        llm=MockLLMProvider(),
+    )
+    engine.start()
+    await engine.handle_turn("കറണ്ട് ഇല്ല, ഞാൻ കൊല്ലത്ത്, എന്റെ വീട്ടിൽ മാത്രം")
+    assert engine._details_complete(), "details should be complete already"
+
+    result = await engine.handle_turn("1150012345678")
+
+    assert result["state"] == ConversationState.WAIT_FOR_CONFIRMATION.value, (
+        "should go to the readback, not ask for details again"
+    )
+    # The readback must not contain a fresh "tell me the problem" request.
+    assert "എന്താണ് പ്രശ്നം" not in result["reply"]
+
+
+def test_history_trimmed_by_characters_not_just_count(tool_db):
+    """One very long turn must not evict the context brief."""
+    from app.conversation.engine import ConversationEngine
+
+    engine = ConversationEngine(session_reference="TRIM-1", caller_number="+91")
+    engine.start()
+    engine.context.history.append({"role": "user", "content": "x" * 10_000})
+    engine.context.history.append({"role": "user", "content": "short"})
+
+    trimmed = engine._history_for_prompt()
+    total = sum(len(m["content"]) for m in trimmed)
+    assert total <= 3200, f"history was not trimmed: {total} chars"
+    assert any("short" in m["content"] for m in trimmed)
+
+
+@pytest.mark.asyncio
+async def test_dribbled_details_advance_without_echoing(tool_db, monkeypatch):
+    """A one-word answer must move the interview on, not be echoed back.
+
+    Previously the details branch returned None and fell through to the model,
+    which repeated the caller's word ("കൊല്ലം") instead of asking the next
+    question.
+    """
+    from app.conversation.engine import ConversationEngine
+    from app.conversation.state_machine import ConversationState
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "otp_delivery", "disabled")
+    engine = ConversationEngine(
+        session_reference="DRIBBLE-1",
+        caller_number="+919000000333",
+        llm=MockLLMProvider(),
+    )
+    engine.start()
+    await engine.handle_turn("കറണ്ട് ഇല്ല")
+    await engine.handle_turn("1140022233344")   # verifies without OTP here
+    reply = await engine.handle_turn("കൊല്ലം")
+
+    assert engine.context.location == "കൊല്ലം"
+    # Must not be a bare echo of the input.
+    assert reply["reply"].strip() != "കൊല്ലം"
+    assert "?" in reply["reply"] or "എന്ന്" in reply["reply"] or "അല്ലേ" in reply["reply"], (
+        "the agent should ask the next question"
+    )
+
+
+@pytest.mark.asyncio
+async def test_all_details_at_once_reaches_readback_in_one_turn(tool_db, monkeypatch):
+    """Volunteering everything must not be punished with extra questions."""
+    from app.conversation.engine import ConversationEngine
+    from app.conversation.state_machine import ConversationState
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "otp_delivery", "disabled")
+    engine = ConversationEngine(
+        session_reference="ATONCE-1",
+        caller_number="+919000000444",
+        llm=MockLLMProvider(),
+    )
+    engine.start()
+    await engine.handle_turn(
+        "ഇന്നലെ രാത്രി മുതൽ കറണ്ട് ഇല്ല, ഞാൻ തലശ്ശേരിയിൽ, എന്റെ വീട്ടിൽ മാത്രം"
+    )
+    result = await engine.handle_turn("1150012345678")
+
+    assert result["state"] == ConversationState.WAIT_FOR_CONFIRMATION.value
+    assert engine.context.location == "തലശ്ശേരി"
+    assert engine.context.affects_multiple_households is False

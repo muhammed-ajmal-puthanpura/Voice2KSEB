@@ -171,6 +171,10 @@ class ConversationContext:
     complaint_reference: str | None = None
     confirmation: Confirmation | None = None
     asked_questions: set[str] = field(default_factory=set)
+    #: Facts the customer or a tool has already established, keyed by a short
+    #: name (``complaint_status``, ``bill_amount``...). Persisted into the
+    #: context so later turns — and the LLM — never re-ask for them.
+    facts: dict[str, str] = field(default_factory=dict)
     turn_count: int = 0
     history: list[dict[str, str]] = field(default_factory=list)
     registration_attempts: int = 0
