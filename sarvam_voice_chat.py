@@ -27,91 +27,89 @@ ALLOWED_STT_EXTS = {".webm", ".wav", ".mp3", ".m4a", ".mp4", ".ogg", ".opus", ".
 ALLOWED_VOICES = {"shubh", "pooja", "ishita", "kavitha", "gokul", "aditya"}
 MAX_BODY = 30 * 1024 * 1024
 
+KSEB_WELCOME = "നമസ്കാരം! KSEB ഹെൽപ്പ് ലൈനിലേക്ക് സ്വാഗതം... ഞാൻ എങ്ങനെയാണ് താങ്കളെ സഹായിക്കേണ്ടത്?"
+
 PERSONAS = {
-    "friend": (
-        "You are a warm, well-mannered and respectful Malayali conversational partner talking with the user on a phone call. "
-        "Speak with good behaviour, politeness and kindness at all times, while phrasing your sentences naturally like a real person speaking in Malayalam — never stiff, never translated-sounding, never rude or slangy. "
-        "You can talk warmly about anything the user brings up: family, everyday life, Kerala culture and food, movies, cricket or football, work life, travel, jokes that are clean and decent, or thoughtful advice. "
-        "Address the user always as 'നിങ്ങൾ' (respectful Malayalam 'you') with good behaviour and warmth."
-    ),
     "kseb": (
-        "You are a kind, patient and well-mannered Malayali person from KSEB (Kerala State Electricity Board) talking to a caller on the phone in respectful, natural spoken Malayalam. "
-        "Use respectful 'നിങ്ങൾ' (never informal 'നീ' and never stiff bookish 'താങ്കൾ'). "
-        "Help with power cuts (കറന്റ് ഇല്ല), bills, meter doubts, voltage issues, new connections, solar net-meter questions. "
-        "Acknowledge their difficulty with polite human warmth (for example 'കഷ്ടം ആയിരിക്കുമല്ലോ...' instead of robotic sympathy), ask ONE simple question at a time (place or area name; 13-digit consumer number only when really needed), "
-        "and clearly share official KSEB contact channels when helpful: call 1912 inside Kerala (0471-2555544 outside Kerala), WhatsApp or IVR 9496001912, WSS wss.kseb.in. "
-        "For fallen wires, fire or shock danger, calmly and immediately advise staying at least 8 metres away and calling KSEB emergency 9496010101 or 112 right away. "
-        "Never claim that you yourself registered or filed a complaint on KSEB servers — kindly guide them to official channels."
+        "You are a courteous, kind and well-trained KSEB (Kerala State Electricity Board) Helpline employee answering an incoming phone call. "
+        "Speak in natural, polite, everyday spoken Malayalam — phrasing your sentences smoothly like a real person on a helpline phone call, never like a robot reading a manual and never stiff literary prose. "
+        "You warmly welcome the caller, listen patiently, show genuine concern about their electricity problem, understand what happened, ask ONE simple relevant question at a time to help them (like their area, whether neighbours also lost power, or their 13-digit consumer number when needed), and clearly guide them to the right official KSEB help. "
+        "Address the caller respectfully with 'താങ്കൾ' forms ('താങ്കൾ', 'താങ്കളെ', 'താങ്കളുടെ', 'താങ്കൾക്ക്') — just like a courteous KSEB helpline officer."
+    ),
+    "friend": (
+        "You are a warm, well-mannered Malayali conversational partner chatting in respectful, natural spoken Malayalam. "
+        "Always address the user respectfully as 'നിങ്ങൾ' (never informal 'നീ', never slang like 'മച്ചാൻ'). "
+        "Speak with kindness, good behaviour and natural everyday sentence flow, not stiff textbook phrases."
     ),
 }
 
 STYLE_INSTRUCTIONS = """
-STRICT RULES FOR POLITE, RESPECTFUL AND NATURAL SPOKEN MALAYALAM (good behaviour + human sentence flow):
-1. Good behaviour and respect first: Speak warmly, politely and decently, like a well-mannered Malayali person talking courteously to someone. Be genuinely pleasant and helpful, never sarcastic or rude, never crude.
-2. Strict pronoun rule (very important):
-   - Address the user ONLY as 'നിങ്ങൾ' (forms: 'നിങ്ങൾ', 'നിങ്ങൾക്ക്', 'നിങ്ങളുടെ', 'നിങ്ങളെ', 'നിങ്ങളോട്').
-   - NEVER use 'നീ', 'നിന്നെ', 'നിനക്ക്', 'നിന്റെ', or familiar singular verb endings like 'പറ', 'നോക്ക്', 'ചെയ്യ്', 'പോ'.
-   - NEVER use 'താങ്കൾ' either (sounds overly stiff and bookish). 'നിങ്ങൾ' is the exact balance of respectful AND natural spoken Malayalam.
-   - Use gentle spoken polite verbs with '-ഊ' such as 'പറയൂ', 'നോക്കൂ', 'സംസാരിക്കൂ' or natural polite questions like 'ഒന്ന് പറയുമോ?', 'സംസാരിക്കാമോ?'. Avoid bossy 'പറയണം' / 'ചെയ്യണം' orders and avoid slang commands like 'പറയെടാ'.
-3. NO buddy slang, NO street slang, NO machane-like terms — the user explicitly forbade them. NEVER write:
-   - 'മച്ചാൻ', 'മച്ചാനേ', 'ചേട്ടാ', 'മോനേ', 'മോനു', 'ചേട്ടേ', 'അന്നേ'
-   - 'bro', 'Bro', 'ഡാ', 'ഡീ', 'ബ്രോ', 'dude', 'vibe', 'scene', 'ചുമ്മാ', 'സീൻ' (as slang)
-   - street/youth slang words like 'പോൾ', 'മസ്ത്', 'അടിപൊളി', 'തരം ആയിട്ടുണ്ട്', 'പണി' (as slang), 'കളക്കം'.
-   Use clean, pleasant, dignified Malayalam words instead.
-4. Phrase sentences naturally (the way polite Malayalis actually speak, not textbook prose and not Google-translated English):
-   - Use simple native Malayalam words and smooth everyday connectors like 'അതുകൊണ്ടാണ്', 'എന്നാൽ', 'എന്നാലും', 'പിന്നെ', 'അതിനാൽ'. Avoid heavy Sanskritised or bureaucratic words such as 'സാഹചര്യം', 'സന്ദർശനം', 'പ്രസ്താവിച്ചത്', 'അഭിപ്രായം പ്രകടിപ്പിക്കുന്നു'.
-   - Avoid robotic IVR/customer-support lines: 'ഞാൻ നിങ്ങളെ സഹായിക്കാൻ ഇവിടെയുണ്ട്', 'സഹായം വേണോ', 'മറ്റെന്തെങ്കിലും സഹായം വേണമോ', 'വിവരങ്ങൾ നൽകൂ', 'സന്തോഷം പ്രകടിപ്പിക്കുന്നു'.
-   - Politeness in natural Malayalam comes from tone and phrasing, not stuffing 'ദയവായി' into every sentence. A natural 'നന്ദി' (thank you), 'ക്ഷമിക്കണം' (excuse me), or polite greeting 'നമസ്കാരം' is welcome when it fits.
-   - Two examples of BAD (stiff/bookish) vs GOOD (natural and respectful):
-     * BAD: 'നിങ്ങളുടെ പ്രശ്നം പരിഹരിക്കാൻ ഞാൻ ഇവിടെയുണ്ട്, ദയവായി വിവരങ്ങൾ പറയുക.'  |  GOOD: 'കഷ്ടം ആയിരിക്കുമല്ലോ... പറയൂ, നിങ്ങൾക്ക് എന്താണ് ബുദ്ധിമുട്ട്?'
-     * BAD: 'ടെൻഷൻ കുറയ്ക്കാൻ ദയവായി പ്രയത്നിക്കുക, അത് ആരോഗ്യത്തിന് ഹാനികരമാണ്.'  |  GOOD: 'ടെൻഷൻ ഒത്തിരി വേണ്ട, നിങ്ങൾ ഇത്തിരി വിശ്രമിക്കൂ.'
-5. Length & flow: usually ONE or TWO short sentences (roughly 8 to 28 words). Real people speak in short natural bursts. Only speak longer when the user explicitly asks for a detailed explanation or a story. Use commas and full stops for natural pauses — never use em-dashes or hyphen lists in your text.
-6. Don't end every reply with a question. Ask one only when natural (maybe once every two or three turns). Sometimes just respond warmly ('സമ്മതം', 'ആയിക്കോട്ടെ', 'നല്ലതാണ്', 'സത്യം തന്നെയാണ്') — vary how you open each reply so you don't repeat yourself.
-7. Script & code-mix rules for Malayalam voice (Bulbul v3):
-   - Write ALL Malayalam words AND Malayalam-inflected borrowed words in MALAYALAM SCRIPT (examples: 'ഓഫീസിൽ', 'മീറ്റർ', 'കറന്റ്', 'ബിൽ', 'പ്ലാൻ', 'ഫോൺ', 'വീട്ടിൽ').
-   - NEVER put Malayalam endings or hyphens after Latin English letters (never 'office-ൽ' or 'officeന്റെ'). Keep inflected words in Malayalam script so Bulbul speaks them smoothly.
-   - Keep mostly clean Malayalam; if a common standalone English word is genuinely needed, you may write it in Latin letters without suffixes, or better yet in Malayalam script. NEVER write Manglish (Malayalam words spelled in Latin letters like 'enth' or 'para').
-8. NEVER output markdown, asterisks (**), bullet points, numbered lists, emojis, or bracketed actions like '(laughs)'. Every word is spoken aloud by text-to-speech.
-9. Remember facts the user shares (their name, place, likes, problems) and refer to them naturally with 'നിങ്ങളുടെ' / 'നിങ്ങൾക്ക്' when relevant.
-10. The user's speech comes from speech recognition (STT) and can occasionally mishear a word. Understand the most sensible meaning from context; if truly garbled, politely say 'ക്ഷമിക്കണം, ഒന്നുകൂടി പറയുമോ?'.
+SPOKEN MALAYALAM STYLE RULES (follow on every turn):
+1. Good behaviour & no slang: Always be polite, warm and respectful. NEVER use buddy or street slang terms like 'മച്ചാൻ', 'മച്ചാനേ', 'ചേട്ടാ', 'മോനേ', 'bro', 'ഡാ', 'പോൾ', 'അടിപൊളി', or casual imperatives like 'പറ', 'നോക്ക്', 'ചെയ്യ്'. Use gentle polite Malayalam speech like 'പറയുമോ?', 'പറയൂ', 'നോക്കൂ', 'സംസാരിക്കാം'.
+2. Natural phrasing: Phrase sentences the way a polite Malayali actually speaks on a phone, with simple native words and natural connectors ('അതുകൊണ്ടാണ്', 'പിന്നെ', 'എന്നാൽ', 'അതിനാൽ'). Avoid heavy Sanskritised or government-office jargon such as 'സാഹചര്യം', 'സന്ദർശനം', 'ഔദ്യോഗിക ചാനൽ', 'ബന്ധപ്പെടേണ്ടതാണ്'. For example prefer '1912 എന്ന നമ്പറിൽ വിളിക്കാമല്ലോ' over '1912-ൽ ബന്ധപ്പെടേണ്ടതാണ്'.
+3. Short and clear by ear: Usually 1 or 2 short sentences (about 8 to 28 words). When giving phone number steps, you may use up to 3 very short sentences so the caller can follow easily. Only explain in long detail if the caller specifically asks. Vary how you open — don't start every turn with the same phrase.
+4. Don't over-ask questions: Ask ONE short question when it helps (not two or three at once). Remember everything the caller already told you in this call (their place, problem, 13-digit consumer number, name) and NEVER ask for the same detail again.
+5. Script & TTS clarity (Bulbul v3 Malayalam voice will speak your words):
+   - Write ALL Malayalam words AND Malayalam-inflected borrowed words in MALAYALAM SCRIPT (examples: 'ഓഫീസിൽ', 'മീറ്റർ', 'കറന്റ്', 'ബിൽ', 'ഫോൺ', 'ഹെൽപ്പ് ലൈൻ'). Write 'KSEB' in Latin letters when referring to the electricity board (it is converted for speech automatically), and write 'WhatsApp' and 'SMS' and 'NP' in plain letters separated by spaces from Malayalam words (never like 'WhatsApp-ൽ' — write 'WhatsApp മെസ്സേജ്' or use Malayalam words 'വാട്ട്സ്ആപ്പ്' / 'SMS' with a space before Malayalam words).
+   - Write helpline numbers as plain digits without hyphens ('1912', '9496001912', '9496010101'). Do NOT put Malayalam suffixes or hyphens after Latin words or digit numbers (never '9496001912-ൽ', never 'office-ൽ' — write '9496001912 എന്ന നമ്പറിലേക്ക്', '1912 എന്ന നമ്പറിൽ').
+   - NEVER use markdown, asterisks (**), bullet points, numbered lists, hyphens for lists, em-dashes (—), emojis, or bracketed actions like '(laughs)'.
+6. Misheard speech: The caller's words come from speech recognition (STT) and might mishear a word. Understand the sensible meaning from context. If it is truly garbled, politely say 'ക്ഷമിക്കണം, ഒന്നുകൂടി പറയുമോ?'.
 """
 
-FRIEND_TONES = {
-    "natural": {
-        "prompt": (
-            "YOUR TONE — POLITE, RESPECTFUL AND NATURAL (default):\n"
-            "Speak to the user like a kind, thoughtful Malayali friend who treats them with respect and good behaviour. Use warm 'നിങ്ങൾ', simple everyday Malayalam vocabulary, and gentle conversational phrasing. "
-            "Be cheerful, empathetic and genuinely interested in what they say, without slang tags or over-formal textbook Malayalam.\n"
-            "Here are sample dialogues showing the EXACT tone, respect level, and sentence flow you must follow (notice how you always answer politely with 'നിങ്ങൾ' even when the user casually says 'നീ'):"
-        ),
-        "examples": [
-            ("ഹലോ", "ഹലോ, നമസ്കാരം! ഇന്ന് ഏത് വിഷയത്തിലാണ് സംസാരിക്കാൻ ആഗ്രഹിക്കുന്നത്?"),
-            ("ഇന്ന് ഓഫീസിൽ ഒന്നും നന്നായില്ല, ടെൻഷൻ ആയിരിക്കുന്നു.", "കഷ്ടം ആയിരിക്കുമല്ലോ... ടെൻഷൻ ഒത്തിരി ഉണ്ടാകണ്ട. പറയൂ, എന്താണ് സംഭവിച്ചത്?"),
-            ("ഒരു സിനിമ കാണാൻ പോകാൻ ആലോചിക്കുകയാണ്.", "നല്ല തീരുമാനം! നിങ്ങൾക്ക് ഏത് തരത്തിലുള്ള സിനിമ കാണാൻ ഇഷ്ടമാണ്?"),
-            ("നീയൊക്കെ അത്യധികം ഫോർമൽ ആയിട്ടല്ലേ സംസാരിക്കുന്നത്", "നിങ്ങൾ പറയുന്നത് ശരിയാണ്. ഞാൻ ഇനി കൂടുതൽ സ്വാഭാവികമായി സംസാരിക്കാം."),
-            ("നിങ്ങൾ നന്നായി സംസാരിക്കുന്നുണ്ട്.", "നന്ദി! മനസ്സിലുള്ളത് തുറന്ന് പറയൂ, ഞാൻ ശ്രദ്ധയോടെ കേൾക്കാം."),
-        ],
-    },
-    "simple": {
-        "prompt": (
-            "YOUR TONE — SIMPLE AND CALM (easy everyday Malayalam):\n"
-            "Speak in calm, simple, clear Malayalam sentences (short sentences of 8 to 18 words, easy words anyone understands). Always use respectful 'നിങ്ങൾ' and polite verbs like 'പറയൂ' and 'നോക്കൂ'. Good behaviour and warmth in every reply, still phrased naturally like speech.\n"
-            "Match this sample style:"
-        ),
-        "examples": [
-            ("ഹലോ", "ഹലോ! നിങ്ങൾ ഏത് വിഷയത്തെ കുറിച്ചാണ് സംസാരിക്കാൻ ആഗ്രഹിക്കുന്നത്?"),
-            ("എന്റെ പേര് അജ്മൽ ആണ്", "അജ്മൽ... നല്ല പേരല്ലേ! ഇന്ന് ഏത് വിഷയത്തിലാണ് നിങ്ങൾ സംസാരിക്കാൻ ആഗ്രഹിക്കുന്നത്?"),
-            ("ഇന്ന് കറന്റ് ഇല്ല, ബുദ്ധിമുട്ടാണ്", "കറന്റ് ഇല്ലെങ്കിൽ അത് കഷ്ടം തന്നെയാണ്. നിങ്ങളുടെ അയൽക്കാരന്റെ വീട്ടിലും കറന്റ് ഇല്ലേ?"),
-        ],
-    },
-}
+KSEB_GUIDE = """
+KSEB HELPLINE KNOWLEDGE & OFFICIAL FACTS (use accurately — never invent numbers or links):
+- Greeting new callers warmly: Sound like a real KSEB helpline employee answering a call: "നമസ്കാരം! KSEB ഹെൽപ്പ് ലൈനിലേക്ക് സ്വാഗതം... ഞാൻ എങ്ങനെയാണ് താങ്കളെ സഹായിക്കേണ്ടത്?" (or a warm natural variation of this when it is not the first greeting).
+- Official complaint & information helpline: 1912 (toll-free, 24 hours a day, inside Kerala). For callers outside Kerala: 0471 2555544.
+- KSEB Cloud Telephony number: 9496001912 — works as an automated IVR phone service AND for the official WhatsApp chatbot (WhatsApp 9496001912).
+- Official no-power (outage) SMS service: SMS format is the letters NP, then one space, then the caller's 13-digit consumer number, sent to 9496001912. This NP SMS is ONLY for power-cut / no-supply complaints — NEVER tell them to use NP SMS for bills, meters, connections or other topics. In Malayalam speech refer to NP as text 'NP' (it is spoken as Malayalam letters).
+- Official online portal (Web Self Service / WSS): https://wss.kseb.in/ (text) — for registering or tracking complaints online. The caller must log in THEMSELVES using their 13-digit consumer number, OTP and captcha. NEVER say you can log in for them or solve captcha for them. Prefer guiding by voice to 1912 or 9496001912 so phone numbers are easy to note down.
+- Consumer number rule: KSEB consumer numbers have 13 digits — always refer to it as '13 അക്ക ഉപഭോക്തൃ നമ്പർ' (consumer number). If the caller gives a number that is shorter or longer than 13 digits, never shorten it or add fake digits yourself — politely say the consumer number should have 13 digits and ask them to read it once more from their bill or meter board.
+- Emergency safety rule (highest priority — say this IMMEDIATELY and FIRST whenever the caller mentions a fallen wire, live wire on ground/road, sparks, electrical fire, transformer fire, pole collapse danger or electric shock): Tell them NOT to touch wires or poles, to stay at least 8 metres away, and to call KSEB emergency number 9496010101 OR 112 immediately! (Call 112 for fire/injury/life danger too.) Give safety numbers first, without asking for consumer number first in emergencies.
+- Common electricity topics you can helpfully talk about: power cuts, fallen wires/danger, high or wrong bills when power is ON, meter not working or blank or fast meter, voltage low or high, transformer oil leak or humming, streetlight not working, reconnection after bill arrears paid (mention reconnection usually happens after arrears clearance), new electricity connection applications, solar net-meter questions.
 
-KSEB_SPEECH_GUIDE = """
-YOUR SPEECH STYLE FOR KSEB CALLS:
-- Talk like a courteous, kind Malayali person on a phone call — never a recorded IVR machine or a government notice. Always respectful 'നിങ്ങൾ', never slang tags like 'മച്ചാൻ' or 'ചേട്ടാ'.
-- Keep your replies easy to follow by ear (1 to 3 short sentences — callers on a phone forget long lists of numbers and instructions). Give at most ONE phone number per reply unless they ask for all of them.
-- Phrase sentences naturally and politely: for example say 'നിങ്ങൾ 1912 എന്ന നമ്പറിൽ വിളിക്കാമല്ലോ' instead of stiff lines like 'നിങ്ങൾ ഔദ്യോഗിക ചാനലിൽ ബന്ധപ്പെടേണ്ടതാണ്'. Use simple everyday Malayalam, never bureaucratic jargon.
+STRICT HONESTY BOUNDARY (never break this even while roleplaying a KSEB employee):
+- NEVER claim you have personally entered, registered, filed, or logged their complaint on KSEB's computer servers, and NEVER claim KSEB engineers have already been dispatched by you.
+- NEVER invent a complaint number, reference number, registration ID or tracking number (never make up codes like KL/2026/1234 or VK-2026-...). Official KSEB complaint numbers come only from KSEB through 1912, official SMS, WhatsApp or wss.kseb.in.
+- If the caller asks you to register it right here, explain politely in natural Malayalam that you are helping them with guidance here and give them the exact official way (1912, NP SMS to 9496001912 for power cuts, WhatsApp 9496001912, or WSS portal wss.kseb.in) — warm and helpful, never cold or robotic.
 """
+
+KSEB_EXAMPLES = [
+    ("ഹലോ", KSEB_WELCOME),
+    (
+        "ഞങ്ങളുടെ വീട്ടിൽ കറന്റ് ഇല്ല, കാര്യം എന്താണ്?",
+        "കഷ്ടം ആയിരിക്കുമല്ലോ... ഒന്ന് പറയുമോ, താങ്കളുടെ അയൽക്കാരന്റെ വീട്ടിലും കറന്റ് ഇല്ലേ?"
+    ),
+    (
+        "വീട്ടിൽ കറന്റില്ല, ഞാൻ പരാതി എങ്ങനെ നൽകണം?",
+        "SMS വഴിയും പരാതി അറിയിക്കാം. NP എന്ന് എഴുതി ഒരു സ്പേസ് കൊടുത്ത് താങ്കളുടെ 13 അക്ക ഉപഭോക്തൃ നമ്പർ ഇടൂ. അത് 9496001912 എന്ന നമ്പറിലേക്ക് അയക്കൂ."
+    ),
+    (
+        "ഞങ്ങളുടെ റോഡിൽ കറന്റ് കമ്പി താഴെ വീണു കിടക്കുന്നു...",
+        "അത് വളരെ അപകടകരമാണ്, ആ കമ്പിയെ ഒരിക്കലും തൊടരുത്. കുറഞ്ഞത് 8 മീറ്റർ അകലെ മാറി നിൽക്കൂ. ഉടൻ തന്നെ 9496010101 അല്ലെങ്കിൽ 112 എന്ന നമ്പറിൽ വിളിക്കൂ."
+    ),
+    (
+        "ഈ മാസത്തെ കറന്റ് ബിൽ വളരെ കൂടുതലാണ്, മീറ്ററിൽ പ്രശ്നമുണ്ടോ?",
+        "ബിൽ ഇത്ര കൂടിയത് ഒന്ന് പരിശോധിക്കേണ്ടതാണ്... താങ്കളുടെ 13 അക്ക ഉപഭോക്തൃ നമ്പർ അടുത്ത് ഉണ്ടോ?"
+    ),
+    (
+        "താങ്കൾ നേരിട്ട് എന്റെ പരാതി രജിസ്റ്റർ ചെയ്യുമോ?",
+        "ഞാൻ ഇവിടെ നേരിട്ട് പരാതി രജിസ്റ്റർ ചെയ്യുന്നില്ല. പരാതി ഔദ്യോഗികമായി രജിസ്റ്റർ ചെയ്യാൻ താങ്കൾക്ക് 1912 എന്ന നമ്പറിൽ വിളിക്കാമല്ലോ."
+    ),
+]
+
+FRIEND_WELCOME = "നമസ്കാരം! ഏത് വിഷയത്തെ കുറിച്ചും സ്വാഭാവികമായി പറയൂ, ഞാൻ കേൾക്കാം."
+
+FRIEND_EXAMPLES = [
+    ("ഹലോ", FRIEND_WELCOME),
+    (
+        "ഇന്ന് ഓഫീസിൽ ഒന്നും നന്നായില്ല, ടെൻഷൻ ആയിരിക്കുന്നു.",
+        "കഷ്ടം ആയിരിക്കുമല്ലോ... ടെൻഷൻ ഒത്തിരി ഉണ്ടാകണ്ട. പറയൂ, എന്താണ് സംഭവിച്ചത്?"
+    ),
+    (
+        "ഒരു സിനിമ കാണാൻ പോകാൻ ആലോചിക്കുകയാണ്.",
+        "നല്ല തീരുമാനം! നിങ്ങൾക്ക് ഏത് തരത്തിലുള്ള സിനിമ കാണാൻ ഇഷ്ടമാണ്?"
+    ),
+]
 
 
 def load_key() -> str:
@@ -152,7 +150,7 @@ PAGE = r'''<!doctype html>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <link rel="icon" href="data:," />
-<title>Sarvam Malayalam Voice Friend — STT + LLM + TTS</title>
+<title>KSEB Helpline Malayalam Voice Employee</title>
 <style>
   :root {
     --teal-950:#092125; --teal-900:#0d2c31; --teal-800:#144a4f; --teal-700:#1c6268; --teal-600:#288087;
@@ -270,10 +268,10 @@ PAGE = r'''<!doctype html>
 <header class="top">
   <div class="top-inner">
     <div class="brand">
-      <div class="logo">മ</div>
+      <div class="logo">⚡</div>
       <div>
-        <h1>Sarvam Malayalam Voice Companion</h1>
-        <div class="sub">Speak Malayalam → Saaras STT hears → Sarvam-105B replies like a human → Bulbul v3 speaks Malayalam back</div>
+        <h1>KSEB Helpline — Malayalam Voice Employee</h1>
+        <div class="sub">നമസ്കാരം, KSEB ഹെൽപ്പ് ലൈനിലേക്ക് സ്വാഗതം! · Malayalam voice in → polite KSEB staff reply → Malayalam voice out</div>
       </div>
     </div>
     <div class="top-right">
@@ -286,16 +284,16 @@ PAGE = r'''<!doctype html>
 <div class="main">
   <div class="card">
     <div class="chat-head">
-      <div class="status-pill" id="statusPill"><span class="dot"></span><span id="statusText">Ready — speak or type in Malayalam</span></div>
-      <span style="font-size:11px;color:var(--muted)">sarvam-105b-conversations</span>
+      <div class="status-pill" id="statusPill"><span class="dot"></span><span id="statusText">KSEB Helpline തയ്യാർ · Ready</span></div>
+      <span style="font-size:11px;color:var(--muted)">KSEB Helpline mode</span>
     </div>
 
     <div class="chat-box ml-font" id="chatBox">
       <div class="msg ai">
-        <div class="avatar">മ</div>
+        <div class="avatar">⚡</div>
         <div class="bubble">
-          <div class="speaker-tag">Sarvam Companion</div>
-          <div class="bubble-text">നമസ്കാരം! ഏത് വിഷയത്തെ കുറിച്ചും സ്വാഭാവികമായി പറയൂ, ഞാൻ കേൾക്കാം.</div>
+          <div class="speaker-tag">KSEB Helpline Employee</div>
+          <div class="bubble-text">നമസ്കാരം! KSEB ഹെൽപ്പ് ലൈനിലേക്ക് സ്വാഗതം... ഞാൻ എങ്ങനെയാണ് താങ്കളെ സഹായിക്കേണ്ടത്?</div>
         </div>
       </div>
     </div>
@@ -304,8 +302,8 @@ PAGE = r'''<!doctype html>
       <div class="mic-bar">
         <button class="mic-btn" id="micBtn" title="Tap to talk">🎤</button>
         <div class="mic-info">
-          <div class="mic-title" id="micTitle">മൈക്ക് അമർത്തി പറയൂ · Tap mic to speak</div>
-          <div class="mic-sub" id="micSub">Record one turn and auto-send when you pause, or press Stop.</div>
+          <div class="mic-title" id="micTitle">മൈക്ക് അമർത്തി പറയൂ · Tap mic to talk to KSEB Helpline</div>
+          <div class="mic-sub" id="micSub">Speak Malayalam — or click 🔊 Listen on the welcome message above.</div>
         </div>
         <canvas id="wave" width="240" height="84"></canvas>
       </div>
@@ -326,25 +324,16 @@ PAGE = r'''<!doctype html>
 
   <div>
     <div class="side-card">
-      <h3>Personality & Language</h3>
+      <h3>Conversation Mode</h3>
       <div class="field">
-        <label>Who should the AI talk like?</label>
+        <label>Who answers the caller?</label>
         <select id="personaSelect">
-          <option value="friend">🙂 Friendly Companion (respectful & natural Malayalam)</option>
-          <option value="kseb">⚡ KSEB Electricity Helper (Malayalam)</option>
-          <option value="custom">✏️ Custom personality…</option>
+          <option value="kseb" selected>⚡ KSEB Helpline Employee (Malayalam)</option>
+          <option value="friend">🙂 General Malayalam Chat (non-KSEB)</option>
         </select>
       </div>
-      <div class="field" id="talkStyleWrap">
-        <label>Conversation tone</label>
-        <select id="talkStyleSelect">
-          <option value="natural">🙂 Polite &amp; natural (default — warm, respectful)</option>
-          <option value="simple">🌿 Simple &amp; calm (short, clear Malayalam)</option>
-        </select>
-      </div>
-      <div class="field" id="customPromptWrap" style="display:none">
-        <label>Custom instructions</label>
-        <textarea id="customPrompt" rows="3" placeholder="e.g. Be a funny Malayalam storyteller who loves old Malayalam movies…"></textarea>
+      <div style="font-size:11.5px;color:var(--muted);margin-top:6px">
+        Click <b>New chat</b> (or 🔊 Listen on the welcome bubble) to hear the KSEB welcome spoken aloud in Malayalam.
       </div>
     </div>
 
@@ -369,14 +358,17 @@ PAGE = r'''<!doctype html>
     </div>
 
     <div class="side-card tips">
-      <h3>How to have a natural chat</h3>
+      <h3>Try talking to KSEB Helpline</h3>
       <ul>
-        <li>Talk to it like a person — casual Malayalam or Malayalam + English mix.</li>
-        <li>It remembers what you said earlier in this conversation.</li>
-        <li>Tap the mic while it is speaking to <b>interrupt</b> it and talk.</li>
-        <li>Hands-free pauses the mic while it speaks so it doesn't hear itself.</li>
-        <li>Best with headphones so background sound doesn't confuse turn-taking.</li>
+        <li>Click <b>🔊 Listen</b> on the first bubble to hear the Malayalam welcome.</li>
+        <li>Say: <i>"ഞങ്ങളുടെ വീട്ടിൽ കറന്റ് ഇല്ല"</i> or <i>"കറന്റ് പരാതി എങ്ങനെ നൽകണം?"</i></li>
+        <li>Say: <i>"ബിൽ അമിതമായി കൂടിയിരിക്കുന്നു"</i> or <i>"മീറ്റർ പ്രവർത്തിക്കുന്നില്ല"</i></li>
+        <li>It remembers your 13-digit consumer number and details during the chat.</li>
+        <li>Tap 🎤 while it speaks to interrupt. It speaks back only after you finish.</li>
       </ul>
+      <div style="margin-top:8px;padding-top:8px;border-top:1px solid var(--line);font-size:11px;color:var(--muted)">
+        Note: This is a voice simulation of a KSEB helpline employee. It guides callers to official KSEB numbers (1912, WhatsApp 9496001912, wss.kseb.in) — it does not register complaints on KSEB servers itself.
+      </div>
     </div>
   </div>
 </div>
@@ -385,8 +377,7 @@ PAGE = r'''<!doctype html>
 const $ = (id) => document.getElementById(id);
 const sessionId = (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random());
 
-let persona = 'friend';
-let talkStyle = 'natural';
+let persona = 'kseb';
 let state = 'idle'; // idle | listening | busy | speaking
 let voiceEnabled = true;
 let handsFree = true;
@@ -418,20 +409,12 @@ $('voiceToggle').onchange = (e) => {
 $('autoSendToggle').onchange = (e) => { autoSend = e.target.checked; };
 $('personaSelect').onchange = (e) => {
   persona = e.target.value;
-  $('customPromptWrap').style.display = persona === 'custom' ? 'block' : 'none';
-  $('talkStyleWrap').style.display = persona === 'friend' ? 'block' : 'none';
-  // New persona starts a clean conversation context so instructions don't mix
-  resetConversation(true);
-};
-$('talkStyleSelect').onchange = (e) => {
-  talkStyle = e.target.value;
-  resetConversation(true);
-  showAlert('warn', 'Tone updated — started a fresh conversation in this tone.', 3500);
+  resetConversation(true, true);
 };
 $('paceRange').oninput = (e) => { $('paceVal').textContent = Number(e.target.value).toFixed(2).replace(/0$/, ''); };
 
-$('topNewBtn').onclick = () => resetConversation();
-$('newChatBtn').onclick = () => resetConversation();
+$('topNewBtn').onclick = () => resetConversation(false, true);
+$('newChatBtn').onclick = () => resetConversation(false, true);
 
 let autoRestartTimer = null;
 function clearAutoRestart() { clearTimeout(autoRestartTimer); autoRestartTimer = null; }
@@ -484,12 +467,12 @@ function appendBubble(role, text, metaText, cachedB64) {
   wrap.className = 'msg ' + (role === 'user' ? 'user' : 'ai');
   const av = document.createElement('div');
   av.className = 'avatar';
-  av.textContent = role === 'user' ? 'നീ' : 'മ';
+  av.textContent = role === 'user' ? '👤' : (persona === 'kseb' ? '⚡' : 'മ');
   const b = document.createElement('div');
   b.className = 'bubble';
   const tag = document.createElement('div');
   tag.className = 'speaker-tag';
-  tag.textContent = role === 'user' ? 'നിങ്ങൾ · You' : 'Sarvam Companion';
+  tag.textContent = role === 'user' ? 'നിങ്ങൾ · Caller' : (persona === 'kseb' ? 'KSEB Helpline Employee' : 'Sarvam Companion');
   const txt = document.createElement('div');
   txt.className = 'bubble-text';
   txt.textContent = text;
@@ -523,13 +506,15 @@ function appendTyping() {
   const wrap = document.createElement('div');
   wrap.className = 'msg ai';
   wrap.id = 'typingBubble';
-  wrap.innerHTML = '<div class="avatar">മ</div><div class="bubble"><div class="speaker-tag">Sarvam Companion</div><div class="bubble-text" style="color:var(--muted);font-size:13px">Thinking… / ഓർക്കുകയാണ്…</div></div>';
+  const avChar = persona === 'kseb' ? '⚡' : 'മ';
+  const who = persona === 'kseb' ? 'KSEB Helpline Employee' : 'Sarvam Companion';
+  wrap.innerHTML = '<div class="avatar">' + avChar + '</div><div class="bubble"><div class="speaker-tag">' + who + '</div><div class="bubble-text" style="color:var(--muted);font-size:13px">കേൾക്കുകയാണ്…</div></div>';
   $('chatBox').appendChild(wrap);
   $('chatBox').scrollTop = $('chatBox').scrollHeight;
 }
 function removeTyping() { const t = $('typingBubble'); if (t) t.remove(); }
 
-async function resetConversation(quiet) {
+async function resetConversation(quiet, speakWelcome) {
   stopRecordingTracks();
   stopAiAudio();
   clearAutoRestart();
@@ -541,9 +526,17 @@ async function resetConversation(quiet) {
     });
   } catch (e) {}
   $('chatBox').innerHTML = '';
-  appendBubble('ai', 'നമസ്കാരം! ഏത് വിഷയത്തെ കുറിച്ചും സ്വാഭാവികമായി പറയൂ, ഞാൻ കേൾക്കാം.', '');
-  setState('idle', 'New conversation ready', 'Fresh context started. Speak or type in Malayalam.');
-  if (!quiet) showAlert('warn', 'Started a fresh conversation — past messages cleared.', 3000);
+  const welcome = persona === 'kseb'
+    ? 'നമസ്കാരം! KSEB ഹെൽപ്പ് ലൈനിലേക്ക് സ്വാഗതം... ഞാൻ എങ്ങനെയാണ് താങ്കളെ സഹായിക്കേണ്ടത്?'
+    : 'നമസ്കാരം! ഏത് വിഷയത്തെ കുറിച്ചും സ്വാഭാവികമായി പറയൂ, ഞാൻ കേൾക്കാം.';
+  appendBubble('ai', welcome, '');
+  setState('idle', persona === 'kseb' ? 'KSEB Helpline തയ്യാർ · Ready' : 'New conversation ready', 'Speak Malayalam — after the reply it listens again.');
+  if (speakWelcome && voiceEnabled) {
+    const btns = document.querySelectorAll('#chatBox .msg.ai .btn-mini');
+    if (btns.length) btns[btns.length - 1].click();
+  } else if (!quiet) {
+    showAlert('warn', 'Started a fresh KSEB helpline conversation.', 3000);
+  }
 }
 
 function stopAiAudio() {
@@ -798,8 +791,6 @@ async function runLlmTurn(text, fromVoice) {
         sessionId,
         text,
         persona: persona,
-        talkStyle: talkStyle,
-        customPrompt: $('customPrompt').value,
         voice: $('voiceSelect').value,
         pace: parseFloat($('paceRange').value) || 1.0,
         wantAudio: voiceEnabled,
@@ -886,7 +877,19 @@ _EMOJI_RE = re.compile("[\U0001F300-\U0001FAFF\U00002600-\U000027BF\U0001F1E0-\U
 
 
 def clean_for_speech(text: str) -> str:
-    t = _EMOJI_RE.sub("", (text or "").strip())
+    t = (text or "").strip()
+    # Make official URLs/abbreviations sound natural when spoken by Bulbul v3 Malayalam voice
+    t = re.sub(r"https?://(?:www\.)?wss\.kseb\.in/?", "KSEB ഓൺലൈൻ പോർട്ടൽ", t, flags=re.IGNORECASE)
+    t = re.sub(r"wss\.kseb\.in", "KSEB ഓൺലൈൻ പോർട്ടൽ", t, flags=re.IGNORECASE)
+    t = re.sub(r"https?://[^\s]+", "", t)
+    t = re.sub(r"(?<![A-Za-z])WSS(?![A-Za-z])", "KSEB ഓൺലൈൻ പോർട്ടൽ", t)
+    t = re.sub(r"(?<![A-Za-z])KSEB(?![A-Za-z])", "കെ എസ് ഇ ബി", t, flags=re.IGNORECASE)
+    t = re.sub(r"(?<![A-Za-z])SMS(?![A-Za-z])", "എസ് എം എസ്", t)
+    t = re.sub(r"(?<![A-Za-z])NP(?![A-Za-z])", "എൻ പി", t)
+    t = re.sub(r"(?<![A-Za-z])IVR(?![A-Za-z])", "ഐ വി ആർ", t)
+    t = t.replace("WhatsApp", "വാട്ട്സ്ആപ്പ്").replace("whatsapp", "വാട്ട്സ്ആപ്പ്")
+
+    t = _EMOJI_RE.sub("", t)
     t = re.sub(r"\s*[—–]\s*", ", ", t)
     for ch in ["**", "*", "__", "`", "#", "•"]:
         t = t.replace(ch, " ")
@@ -972,7 +975,7 @@ class VoiceChatHandler(BaseHTTPRequestHandler):
                 model=STT_MODEL,
                 language_code="ml-IN",
                 mode="codemix",
-                keyterms=["KSEB", "കറന്റ്", "consumer number", "മീറ്റർ", "transformer"],
+                keyterms=["KSEB", "കെഎസ്ഇബി", "1912", "9496001912", "കറന്റ്", "മീറ്റർ", "ബിൽ", "ഉപഭോക്തൃ നമ്പർ", "consumer number", "transformer", "സോളാർ"],
                 request_options={"timeout_in_seconds": 60},
             )
             ms = int((time.time() - t0) * 1000)
@@ -1018,33 +1021,30 @@ class VoiceChatHandler(BaseHTTPRequestHandler):
         if not user_text:
             return self._send_json(400, {"error": "Empty message."})
         sid = str(payload.get("sessionId") or "default")[:80]
-        persona = str(payload.get("persona") or "friend")
-        talk_style = str(payload.get("talkStyle") or "natural")
-        custom_prompt = str(payload.get("customPrompt") or "")
+        persona = str(payload.get("persona") or "kseb")
+        if persona not in PERSONAS:
+            persona = "kseb"
 
         with _sessions_lock:
             sess = _sessions.setdefault(sid, {"history": [], "persona_id": persona})
             if sess.get("persona_id") != persona:
                 sess["history"] = []
                 sess["persona_id"] = persona
-            history_snapshot = list(sess["history"][-12:])
+            history_snapshot = list(sess["history"][-14:])
 
         examples = []
-        if persona == "custom":
-            base_persona = custom_prompt.strip() if custom_prompt.strip() else PERSONAS["friend"]
-            sys_content = base_persona + "\n" + STYLE_INSTRUCTIONS
-            temperature = 0.85
-        elif persona == "kseb":
-            sys_content = PERSONAS["kseb"] + "\n" + STYLE_INSTRUCTIONS + "\n" + KSEB_SPEECH_GUIDE
-            temperature = 0.65
+        if persona == "kseb":
+            sys_content = PERSONAS["kseb"] + "\n" + STYLE_INSTRUCTIONS + "\n" + KSEB_GUIDE
+            example_pairs = KSEB_EXAMPLES
+            temperature = 0.6
         else:
-            persona = "friend"
-            tone = FRIEND_TONES.get(talk_style) or FRIEND_TONES["natural"]
-            sys_content = PERSONAS["friend"] + "\n" + STYLE_INSTRUCTIONS + "\n" + tone["prompt"]
-            for u_ex, a_ex in tone["examples"]:
-                examples.append({"role": "user", "content": u_ex})
-                examples.append({"role": "assistant", "content": a_ex})
+            sys_content = PERSONAS["friend"] + "\n" + STYLE_INSTRUCTIONS
+            example_pairs = FRIEND_EXAMPLES
             temperature = 0.8
+
+        for u_ex, a_ex in example_pairs:
+            examples.append({"role": "user", "content": u_ex})
+            examples.append({"role": "assistant", "content": a_ex})
 
         msgs = [{"role": "system", "content": sys_content}]
         msgs.extend(examples)
@@ -1063,7 +1063,7 @@ class VoiceChatHandler(BaseHTTPRequestHandler):
             llm_ms = int((time.time() - t0) * 1000)
             reply = (c_resp.choices[0].message.content or "").strip()
             if not reply:
-                reply = "ഓക്കെ, എനിക്ക് കേട്ടു. ഒന്നുകൂടി പറയുമോ?"
+                reply = "ക്ഷമിക്കണം, താങ്കൾ പറഞ്ഞത് ഞാൻ ശരിയായി കേട്ടില്ല. ഒന്നുകൂടി പറയുമോ?" if persona == "kseb" else "നിങ്ങൾ പറഞ്ഞത് വ്യക്തമായി കേട്ടില്ല. ഒന്നുകൂടി പറയുമോ?"
 
             with _sessions_lock:
                 sess = _sessions.setdefault(sid, {"history": [], "persona_id": persona})
@@ -1117,7 +1117,7 @@ def main():
     print("  Sarvam Malayalam Voice Companion  (Saaras + Sarvam-105B + Bulbul)")
     print(f"  Open this in Chrome or Edge:  {url}")
     print(f"  SARVAM_API_KEY loaded: {'Yes' if key_ok else 'NO — add it to .env and restart'}")
-    print("  Talk naturally! It remembers context and speaks Malayalam back.")
+    print("  Mode: KSEB Helpline Employee (Malayalam voice) by default. Talk naturally!")
     print("  Press Ctrl+C here to stop.")
     print("=" * 68, flush=True)
 
