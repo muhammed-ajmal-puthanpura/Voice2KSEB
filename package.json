@@ -1,0 +1,35 @@
+{
+  "name": "voice2kseb",
+  "version": "2.0.0",
+  "private": true,
+  "description": "Multilingual voice-first electricity complaint intake, verification and classification companion for KSEB consumers (Malayalam, Manglish, English).",
+  "type": "module",
+  "scripts": {
+    "dev": "node --disable-warning=ExperimentalWarning server/index.mjs --dev",
+    "start": "node --disable-warning=ExperimentalWarning server/index.mjs",
+    "build": "tsc --noEmit && vite build",
+    "preview": "node --disable-warning=ExperimentalWarning server/index.mjs",
+    "test": "node --disable-warning=ExperimentalWarning --test tests/*.test.mjs"
+  },
+  "engines": {
+    "node": ">=22.5.0"
+  },
+  "dependencies": {
+    "@fontsource/jetbrains-mono": "^5.1.0",
+    "@fontsource/noto-sans-malayalam": "^5.1.0",
+    "@fontsource/plus-jakarta-sans": "^5.1.0",
+    "express": "^4.21.2",
+    "lucide-react": "^0.468.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.0",
+    "@types/node": "^22.10.0",
+    "@types/react": "^18.3.12",
+    "@types/react-dom": "^18.3.1",
+    "@vitejs/plugin-react": "^4.3.4",
+    "typescript": "^5.7.2",
+    "vite": "^6.0.5"
+  }
+}
