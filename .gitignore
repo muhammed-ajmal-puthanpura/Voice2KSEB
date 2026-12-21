@@ -1,0 +1,51 @@
+# --- Python ---
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+env/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+coverage.xml
+
+# --- databases (never commit local data) ---
+*.db
+*.sqlite
+*.sqlite3
+*.db-journal
+*.db-wal
+*.db-shm
+
+# --- environment / secrets ---
+.env
+.env.local
+.env.*.local
+!.env.example
+
+# --- logs / runtime ---
+logs/
+*.log
+recordings/
+audio_out/
+data/*.wav
+data/*.mp3
+data/*.jsonl.raw
+
+# --- node / next.js ---
+node_modules/
+.next/
+out/
+dist/
+build/
+*.tsbuildinfo
+npm-debug.log*
+
+# --- tooling ---
+.DS_Store
+.idea/
+.vscode/
+.arena/

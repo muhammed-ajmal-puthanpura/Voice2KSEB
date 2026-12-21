@@ -1,0 +1,75 @@
+# Voice2KSEB — full local stack: PostgreSQL + FastAPI + Next.js + Nginx
+#
+#   cp .env.example .env      # then edit secrets
+#   docker compose -f infrastructure/docker-compose.yml up --build
+#
+# Dashboard:   http://localhost:8080
+# API docs:    http://localhost:8080/api/docs
+# Health:      http://localhost:8080/api/health
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-voice2kseb}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-voice2kseb}
+      POSTGRES_DB: ${POSTGRES_DB:-voice2kseb}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-voice2kseb} -d ${POSTGRES_DB:-voice2kseb}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks: [ksebnet]
+
+  backend:
+    build:
+      context: ../backend
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    env_file: ../.env
+    environment:
+      APP_ENV: ${APP_ENV:-production}
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-voice2kseb}:${POSTGRES_PASSWORD:-voice2kseb}@postgres:5432/${POSTGRES_DB:-voice2kseb}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:8080}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    # Migrate, seed demo data (idempotent), then serve.
+    command: >
+      sh -c "alembic upgrade head &&
+             python -m app.cli.seed &&
+             uvicorn app.main:app --host 0.0.0.0 --port 8000 --proxy-headers --forwarded-allow-ips='*'"
+    expose: ["8000"]
+    networks: [ksebnet]
+
+  frontend:
+    build:
+      context: ../frontend
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    environment:
+      # Server-side rewrite target; never exposed to the browser.
+      BACKEND_INTERNAL_URL: http://backend:8000
+    depends_on: [backend]
+    expose: ["3000"]
+    networks: [ksebnet]
+
+  nginx:
+    image: nginx:1.27-alpine
+    restart: unless-stopped
+    ports:
+      - "${HTTP_PORT:-8080}:80"
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on: [backend, frontend]
+    networks: [ksebnet]
+
+volumes:
+  pgdata:
+
+networks:
+  ksebnet:
+    driver: bridge
