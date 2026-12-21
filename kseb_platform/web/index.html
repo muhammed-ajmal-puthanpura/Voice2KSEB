@@ -1,0 +1,2221 @@
+<!DOCTYPE html>
+<html lang="ml">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Voice2KSEB — മലയാളം വോയ്‌സ് & ടെക്സ്റ്റ് പ്രൊട്ടോടൈപ്പ് (Standalone Demo)</title>
+<style>
+:root{
+  --g900:#07382c; --g800:#0b4d3c; --g700:#0f6b53; --g600:#15856a; --g500:#1f9d7d;
+  --bg:#f2f6f4; --card:#ffffff; --ink:#12261f; --muted:#566b63; --line:#d8e6df;
+  --amber-bg:#fff7e0; --amber-bd:#eab308; --amber-tx:#7a5200;
+  --red:#c81e1e; --red-bg:#fff1f2; --red-bd:#fda4af;
+  --blue-bg:#eef6ff; --blue-bd:#93c5fd; --blue-tx:#1d4ed8;
+  --sh:0 8px 28px rgba(8,60,45,.07);
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;font-family:'Noto Sans Malayalam','Manjari','Nirmala UI','Kartika','Malayalam MN',system-ui,-apple-system,'Segoe UI',sans-serif;background:var(--bg);color:var(--ink);line-height:1.6;font-size:15px}
+button,input,select,textarea{font:inherit}
+button{cursor:pointer}
+a{color:var(--g700);text-decoration:none}
+a:hover{text-decoration:underline}
+.hidden{display:none!important}
+.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+
+/* Top honesty ribbon */
+.ribbon{background:var(--amber-bg);border-bottom:1px solid #f5d774;color:#5c3d00;font-size:12.5px;padding:6px 16px;text-align:center}
+.ribbon b{font-weight:800}
+
+/* Header */
+.topbar{background:linear-gradient(120deg,var(--g900),var(--g700));color:#fff;padding:14px 20px 0;position:sticky;top:0;z-index:40;box-shadow:0 6px 24px rgba(0,40,30,.2)}
+.topbar-inner{max-width:1380px;margin:0 auto;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px}
+.brand{display:flex;align-items:center;gap:12px}
+.brand-logo{width:44px;height:44px;border-radius:12px;background:rgba(255,255,255,.16);display:flex;align-items:center;justify-content:center;flex:0 0 auto}
+.brand h1{margin:0;font-size:22px;letter-spacing:.2px;font-weight:800;line-height:1.2}
+.brand .sub{font-size:12.5px;color:#d5f3e7;margin-top:2px}
+.pills{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.pill{display:inline-flex;align-items:center;gap:6px;padding:4px 11px;border-radius:999px;font-size:12px;font-weight:600;background:rgba(255,255,255,.14);color:#f2fffb;border:1px solid rgba(255,255,255,.22)}
+.pill.light{background:#eef8f3;color:var(--g800);border-color:#b9e6d2}
+.pill.amber{background:var(--amber-bg);color:var(--amber-tx);border-color:#f5d774}
+.pill.red{background:var(--red-bg);color:var(--red);border-color:var(--red-bd)}
+.pill.blue{background:var(--blue-bg);color:var(--blue-tx);border-color:var(--blue-bd)}
+.navtabs{max-width:1380px;margin:12px auto 0;display:flex;gap:4px;overflow-x:auto}
+.navtab{background:transparent;border:0;color:#e2f7ee;padding:10px 16px;border-radius:12px 12px 0 0;font-weight:600;font-size:14px;white-space:nowrap;transition:.15s}
+.navtab:hover{background:rgba(255,255,255,.12)}
+.navtab.active{background:var(--bg);color:var(--g800);font-weight:800}
+
+/* Emergency bar */
+.emergency-bar{background:#fef2f2;border-bottom:1px solid #fecdd3;padding:7px 16px;display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:10px;font-size:13px;color:#7f1d1d}
+.emergency-bar a.call-now{display:inline-flex;align-items:center;gap:4px;background:#dc2626;color:#fff;padding:3px 11px;border-radius:999px;font-weight:800;text-decoration:none;font-size:13px}
+.emergency-bar a.call-now:hover{background:#b91c1c}
+.btn-sos{background:#fff;color:#b91c1c;border:2px solid #dc2626;border-radius:999px;font-weight:800;padding:3px 12px;font-size:12.5px}
+
+/* Layout */
+.wrap{max-width:1380px;margin:0 auto;padding:18px 16px 50px}
+.view{display:none}
+.view.active{display:block}
+.assistant-grid{display:grid;grid-template-columns:minmax(0,1fr) 355px;gap:18px;align-items:start}
+@media(max-width:1020px){.assistant-grid{grid-template-columns:1fr}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:18px;box-shadow:var(--sh);margin-bottom:16px;overflow:hidden}
+.card-h{padding:12px 16px;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;gap:10px;background:#fafdfb}
+.card-h h2,.card-h h3{margin:0;font-size:15px;font-weight:800;color:var(--g900)}
+.card-b{padding:14px 16px}
+
+/* 13-state stepper */
+.state-strip{padding:10px 14px;background:#f8fcfa;border-bottom:1px solid var(--line)}
+.state-strip .lbl{font-size:11.5px;color:var(--muted);font-weight:600;margin-bottom:6px;display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.states-row{display:flex;gap:5px;overflow-x:auto;padding-bottom:3px}
+.st-chip{flex:0 0 auto;font-size:10.5px;padding:3px 8px;border-radius:999px;border:1px solid var(--line);background:#fff;color:#64748b;white-space:nowrap}
+.st-chip.seen{background:#e8f5ef;color:#0f6b53;border-color:#b7e3d0}
+.st-chip.cur{background:var(--g700);color:#fff;border-color:var(--g700);font-weight:700;box-shadow:0 0 0 3px rgba(15,107,83,.14)}
+.cur-state-line{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 16px;background:#fff;border-bottom:1px solid var(--line);font-size:13px}
+.cur-state-badge{background:var(--g800);color:#fff;border-radius:8px;padding:4px 12px;font-weight:700;font-size:13px}
+.code-badge{font-family:ui-monospace,Menlo,monospace;font-size:11px;background:#eef5f1;color:#285445;padding:2px 7px;border-radius:6px;border:1px solid #d5e8de}
+
+/* Chat */
+.chat-log{height:540px;overflow-y:auto;padding:16px;display:flex;flex-direction:column;gap:14px;background:linear-gradient(180deg,#fbfdfc 0%,#f5faf8 100%)}
+@media(max-width:600px){.chat-log{height:440px}}
+.msg{display:flex;gap:10px;max-width:94%;align-items:flex-start}
+.msg.assistant{align-self:flex-start}
+.msg.user{align-self:flex-end;flex-direction:row-reverse}
+.avatar{width:32px;height:32px;border-radius:10px;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:13px;flex:0 0 auto}
+.msg.assistant .avatar{background:var(--g800);color:#fff}
+.msg.user .avatar{background:#cfe9df;color:var(--g900)}
+.bubble{background:#fff;border:1px solid var(--line);border-radius:16px;padding:11px 14px;box-shadow:0 2px 8px rgba(0,50,30,.04);min-width:0;max-width:100%}
+.msg.user .bubble{background:#e4f6ed;border-color:#b8e5ce}
+.bubble-text{white-space:pre-wrap;word-break:break-word;font-size:14.5px;color:#142920}
+.bubble-meta{margin-top:6px;display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:11px;color:var(--muted)}
+.icon-btn{background:#f1f7f4;border:1px solid #d0e7dc;border-radius:8px;padding:2px 9px;font-size:11.5px;color:var(--g800);font-weight:600}
+.icon-btn:hover{background:#e0f2e9}
+
+.chips{display:flex;flex-wrap:wrap;gap:7px;margin-top:10px}
+.chip{background:#f0faf5;color:var(--g800);border:1.5px solid #bfe7d6;border-radius:999px;padding:6px 13px;font-size:13px;font-weight:600;transition:.12s;text-align:left}
+.chip:hover{background:var(--g700);color:#fff;border-color:var(--g700)}
+.chip.small{font-size:12px;padding:4px 10px}
+.chip.warn{background:#fffbeb;color:#92400e;border-color:#fde68a}
+.chip.danger{background:#fff1f2;color:#b91c1c;border-color:#fecdd3;font-weight:700}
+
+/* Subcategory & category cards inside chat */
+.opt-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(235px,1fr));gap:8px;margin-top:10px}
+.opt-btn{text-align:left;background:#fff;border:1.5px solid #d6e8df;border-radius:12px;padding:10px 11px;transition:.12s;color:var(--ink);width:100%}
+.opt-btn:hover{border-color:var(--g600);background:#f4fbf8;transform:translateY(-1px)}
+.opt-btn .ml{font-weight:700;color:var(--g900);font-size:13.5px;display:block}
+.opt-btn .en{font-family:ui-monospace,Menlo,monospace;font-size:10.8px;color:#465e55;display:block;margin-top:3px;word-break:break-word;letter-spacing:.1px}
+.opt-btn .badge{display:inline-block;margin-top:6px;font-size:10.5px;padding:2px 8px;border-radius:6px;font-weight:600}
+.bg-A{background:#dcfce7;color:#166534}
+.bg-B{background:#dbeafe;color:#1e40af}
+.bg-G{background:#f1f5f9;color:#475569;border:1px solid #e2e8f0}
+.bg-E{background:#fee2e2;color:#991b1b}
+.bg-H{background:#fef3c7;color:#92400e}
+.official-note{font-size:11.5px;color:var(--muted);margin-top:8px}
+
+/* Guidance card */
+.g-card{margin-top:10px;border:2px solid #99e2c6;border-radius:14px;background:#fbfffd;padding:12px}
+.g-card h4{margin:0 0 4px;font-size:15px;color:var(--g900)}
+.g-sec{margin-top:10px}
+.g-sec h5{margin:0 0 4px;font-size:12.5px;color:var(--g800);font-weight:800}
+.g-sec p{margin:3px 0;font-size:13px}
+.g-sec ul,.g-sec ol{margin:4px 0 4px 20px;padding:0;font-size:13px}
+.g-sec li{margin-bottom:4px}
+details.doc-item{border:1px solid #d7ece3;background:#fff;border-radius:9px;padding:6px 9px;margin-bottom:5px}
+details.doc-item summary{cursor:pointer;font-size:12.5px;font-weight:600;color:#1f3d31}
+details.doc-item div{font-size:12px;color:#425b50;margin-top:4px}
+.fee-box{border-radius:10px;padding:9px 11px;margin-top:8px;font-size:12.5px;border:1px solid}
+.fee-ok{background:#ecfdf5;border-color:#6ee7b7}
+.fee-un{background:#fffbeb;border-color:#fcd34d}
+.honesty-note{background:#fff7ed;border:1px dashed #fb923c;color:#7c2d12;font-size:12px;border-radius:10px;padding:8px 10px;margin-top:10px}
+
+/* Result & Emergency cards */
+.res-card{margin-top:10px;background:linear-gradient(135deg,#ecfdf5,#f0fdf4);border:2px solid #34d399;border-radius:16px;padding:14px}
+.res-ref{font-size:25px;font-weight:900;letter-spacing:.5px;color:var(--g900);font-family:ui-monospace,Menlo,monospace}
+.kv{display:grid;grid-template-columns:minmax(115px,34%) 1fr;gap:4px 10px;font-size:13px;margin-top:8px}
+.kv div:nth-child(odd){color:#4b6259;font-weight:600}
+.kv div:nth-child(even){color:#142920;font-weight:500;word-break:break-word}
+.sum-item{display:flex;justify-content:space-between;gap:10px;padding:7px 10px;background:#fff;border:1px solid #d7ebe3;border-radius:9px;margin-top:5px;font-size:13px;align-items:center}
+
+.emg-card{margin-top:10px;background:#fff1f2;border:2.5px solid #ef4444;border-radius:16px;padding:14px}
+.emg-card h4{margin:0 0 6px;color:#991b1b;font-size:17px}
+.emg-card ul{margin:6px 0 8px 20px;padding:0;font-size:14px;color:#7f1d1d;font-weight:600}
+.tel-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(155px,1fr));gap:8px;margin-top:10px}
+.tel-btn{display:block;text-align:center;background:#dc2626;color:#fff!important;border-radius:12px;padding:10px;text-decoration:none!important;box-shadow:0 3px 10px rgba(220,38,38,.25)}
+.tel-btn .num{display:block;font-size:22px;font-weight:900;font-family:ui-monospace,Menlo,monospace;line-height:1.2}
+.tel-btn .lbl{display:block;font-size:11.5px;margin-top:2px;font-weight:600}
+.tel-btn.alt{background:#fff;color:#b91c1c!important;border:2px solid #ef4444;box-shadow:none}
+.tel-btn.blue{background:#1d4ed8;color:#fff!important;border:0;box-shadow:none}
+
+/* Input bar */
+.composer{border-top:1px solid var(--line);padding:12px 14px;background:#fff}
+.stt-status{margin-bottom:8px;font-size:12.5px;border-radius:10px;padding:7px 10px;display:none}
+.stt-status.info{display:block;background:#eff6ff;color:#1e3a8a;border:1px solid #bfdbfe}
+.stt-status.warn{display:block;background:#fffbeb;color:#92400e;border:1px solid #fcd34d}
+.stt-status.err{display:block;background:#fff1f2;color:#991b1b;border:1px solid #fecdd3}
+.input-row{display:flex;gap:10px;align-items:flex-end}
+textarea#userInput{flex:1;resize:none;min-height:52px;max-height:150px;border:2px solid #cbe4d8;border-radius:14px;padding:11px 13px;font-size:15px;line-height:1.45;background:#fbfffd;outline:none}
+textarea#userInput:focus{border-color:var(--g600);background:#fff}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;border-radius:12px;padding:10px 15px;font-weight:700;font-size:13.5px;border:1.5px solid transparent;transition:.12s;text-decoration:none}
+.btn-p{background:var(--g700);color:#fff}
+.btn-p:hover{background:var(--g800)}
+.btn-g{background:#eef8f3;color:var(--g800);border-color:#b7e4cf}
+.btn-g:hover{background:#dff3e9}
+.btn-o{background:#fff;color:var(--g800);border-color:#cbe4d8}
+.btn-o:hover{background:#f2faf6}
+.btn-r{background:#dc2626;color:#fff}
+.btn-r:hover{background:#b91c1c}
+.btn-sm{padding:5px 10px;font-size:12px;border-radius:9px}
+.btn:disabled{opacity:.55;cursor:not-allowed}
+.mic-btn{min-width:52px;height:52px;border-radius:14px;padding:0;font-size:20px}
+.mic-btn.recording{background:#dc2626!important;color:#fff!important;animation:pulse 1.2s infinite}
+@keyframes pulse{0%{box-shadow:0 0 0 0 rgba(220,38,38,.45)}70%{box-shadow:0 0 0 11px rgba(220,38,38,0)}100%{box-shadow:0 0 0 0 rgba(220,38,38,0)}}
+.voice-tools{margin-top:10px;border-top:1px dashed var(--line);padding-top:8px}
+.voice-tools summary{cursor:pointer;font-size:12px;color:var(--muted);font-weight:600}
+.mini-note{font-size:11.5px;color:var(--muted);margin-top:7px}
+
+/* Sidebar */
+.scen-list{display:flex;flex-direction:column;gap:8px}
+.scen-btn{text-align:left;background:#f6fbf9;border:1.5px solid #d2ece0;border-radius:12px;padding:10px 11px;color:var(--ink);transition:.12s}
+.scen-btn:hover{background:#e9f8f0;border-color:var(--g500)}
+.scen-btn .t{font-weight:700;color:var(--g900);font-size:13px;display:block}
+.scen-btn .d{font-size:11.5px;color:var(--muted);margin-top:2px;display:block}
+.synth-badge{display:inline-block;background:#fef3c7;color:#78350f;border:1px solid #fcd34d;font-size:10px;font-weight:800;border-radius:5px;padding:1px 5px}
+.fict-badge{display:inline-block;background:#ede9fe;color:#4c1d95;border:1px solid #c4b5fd;font-size:10px;font-weight:800;border-radius:5px;padding:1px 5px}
+.cons-box{border:1px solid var(--line);border-radius:10px;padding:8px;margin-bottom:6px;background:#fcfefd;font-size:12px}
+.cons-box .nm{font-weight:700;font-size:12.5px;color:#1f3d31}
+.tag{font-size:10.5px;font-weight:700;padding:2px 7px;border-radius:6px;background:#eef2f6;color:#334155}
+
+/* Catalog & Track */
+.cat-card{background:#fff;border:1.5px solid var(--line);border-radius:16px;padding:14px;box-shadow:var(--sh);break-inside:avoid}
+.cat-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(370px,1fr));gap:14px}
+@media(max-width:480px){.cat-grid{grid-template-columns:1fr}}
+.filter-bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:14px}
+.f-input{border:1.5px solid #cde3d9;border-radius:10px;padding:8px 11px;font-size:13.5px;background:#fff;color:var(--ink)}
+.proto-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(340px,1fr));gap:14px}
+
+/* Dashboard */
+.stats-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:10px;margin-bottom:14px}
+.stat-box{background:#fff;border:1px solid var(--line);border-top:4px solid var(--g600);border-radius:13px;padding:11px 12px;box-shadow:var(--sh)}
+.stat-box .n{font-size:25px;font-weight:900;color:var(--g900)}
+.stat-box .l{font-size:12px;color:var(--muted);font-weight:600}
+.dash-tabs{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:14px}
+.dtab{background:#fff;border:1.5px solid var(--line);border-radius:10px;padding:7px 12px;font-size:13px;font-weight:600;color:var(--g800)}
+.dtab.active{background:var(--g800);color:#fff;border-color:var(--g800)}
+.tbl-wrap{overflow-x:auto;background:#fff;border:1px solid var(--line);border-radius:14px}
+table.tbl{width:100%;border-collapse:collapse;font-size:12.5px;min-width:720px}
+table.tbl th{background:#f1f7f4;text-align:left;padding:9px 10px;color:var(--g900);font-weight:700;border-bottom:1px solid var(--line);white-space:nowrap}
+table.tbl td{padding:9px 10px;border-bottom:1px solid #eef4f1;vertical-align:top;color:#1f352d}
+table.tbl tr:hover td{background:#fbfefc}
+.st-badge{display:inline-block;padding:3px 8px;border-radius:999px;font-size:11px;font-weight:700}
+.st-Registered{background:#e0f2fe;color:#075985}
+.st-UnderReview{background:#fef3c7;color:#92400e}
+.st-InProgress{background:#ede9fe;color:#5b21b6}
+.st-Resolved{background:#dcfce7;color:#166534}
+.st-Closed{background:#e2e8f0;color:#334155}
+
+/* Modal */
+.modal-back{position:fixed;inset:0;background:rgba(6,35,26,.55);z-index:100;display:flex;align-items:center;justify-content:center;padding:16px}
+.modal{background:#fff;border-radius:18px;max-width:820px;width:100%;max-height:90vh;overflow-y:auto;box-shadow:0 20px 60px rgba(0,0,0,.3);border:1px solid var(--line)}
+.modal .mh{display:flex;justify-content:space-between;align-items:center;padding:14px 18px;border-bottom:1px solid var(--line);position:sticky;top:0;background:#fff;z-index:2}
+.modal .mb{padding:16px 18px}
+.close-x{background:#f1f5f9;border:0;border-radius:9px;width:32px;height:32px;font-size:18px;color:#334155}
+.form-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px}
+.form-field label{display:block;font-size:12px;font-weight:700;color:var(--g900);margin-bottom:3px}
+.form-field input,.form-field select,.form-field textarea{width:100%;border:1.5px solid #cde3d9;border-radius:9px;padding:7px 9px;font-size:13px;background:#fff}
+.timeline{border-left:3px solid #b7e4cf;margin:8px 0 0 8px;padding-left:14px}
+.tl-item{margin-bottom:10px;font-size:12.5px;position:relative}
+.tl-item:before{content:'';width:9px;height:9px;border-radius:50%;background:var(--g600);position:absolute;left:-19.5px;top:6px}
+
+/* Toast */
+#toast{position:fixed;bottom:22px;left:50%;transform:translateX(-50%);background:#0f3d2f;color:#fff;padding:10px 18px;border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,.25);font-size:13.5px;z-index:200;display:none;max-width:92vw;text-align:center}
+.login-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));gap:14px}
+.login-card{border:1.5px solid #cde3d9;border-radius:16px;padding:16px;background:#fff;box-shadow:var(--sh)}
+</style>
+</head>
+<body>
+
+<div class="ribbon">
+  <b>സ്വതന്ത്ര പ്രൊട്ടോടൈപ്പ് (Standalone Prototype)</b> — ഇത് ഔദ്യോഗിക KSEB വെബ്സൈറ്റോ ഔദ്യോഗിക പരാതി സംവിധാനമോ അല്ല.
+  ഉപഭോക്താക്കൾ <b>SYNTHETIC</b>, സെക്ഷൻ ഓഫീസുകൾ <b>FICTIONAL</b> — ഉപഭോക്തൃ പരിശോധന <b>SIMULATED</b> ഡെമോ മാത്രം.
+</div>
+
+<header class="topbar">
+  <div class="topbar-inner">
+    <div class="brand">
+      <div class="brand-logo" aria-hidden="true">
+        <svg width="28" height="28" viewBox="0 0 24 24" fill="none"><path d="M13 2L4 14h7l-1 8 9-12h-7l1-8z" fill="#fff" opacity=".95"/></svg>
+      </div>
+      <div>
+        <h1>Voice2KSEB <span style="font-size:12px;font-weight:600;background:rgba(255,255,255,.18);padding:2px 8px;border-radius:6px;vertical-align:middle">പ്രോട്ടോടൈപ്പ്</span></h1>
+        <div class="sub">മലയാളം വോയ്‌സ് & ടെക്സ്റ്റ് പ്രശ്ന സഹായി — 13-സ്റ്റേറ്റ് ബാക്ക്‌എൻഡ് സംഭാഷണം</div>
+      </div>
+    </div>
+    <div class="pills">
+      <button class="pill" id="aiPill" style="cursor:pointer" onclick="openAiInfo()" title="AI മോഡ് വിശദാംശങ്ങൾ">AI status loading…</button>
+      <a class="pill" href="https://wss.kseb.in/" target="_blank" rel="noopener noreferrer" style="text-decoration:none">WSS ഔദ്യോഗിക പോർട്ടൽ ↗</a>
+    </div>
+  </div>
+  <nav class="navtabs" role="tablist" aria-label="Main sections">
+    <button class="navtab active" data-view="assistant" onclick="switchView('assistant')">🎙️ വോയ്‌സ് അസിസ്റ്റന്റ്</button>
+    <button class="navtab" data-view="catalog" onclick="switchView('catalog')">📋 19 ഔദ്യോഗിക വിഭാഗങ്ങൾ & ഗൈഡൻസ്</button>
+    <button class="navtab" data-view="track" onclick="switchView('track')">🔎 റഫറൻസ് സ്ഥിതി (Track)</button>
+    <button class="navtab" data-view="dashboard" onclick="switchView('dashboard')">🏢 ഓഫീസ് ഡാഷ്ബോർഡ് (3 Roles)</button>
+  </nav>
+</header>
+
+<div class="emergency-bar" role="region" aria-label="Emergency numbers">
+  <span><b>⚡ അടിയന്തര അപകടം? കാത്തിരിക്കരുത് —</b> സ്വന്തം ഫോണിൽ ടാപ്പ് ചെയ്ത് വിളിക്കുക:</span>
+  <a class="call-now" href="tel:9496010101">9496010101</a><span>വൈദ്യുതി അപകടം</span>
+  <a class="call-now" href="tel:112">112</a><span>Fire/Rescue</span>
+  <a class="call-now" href="tel:1912" style="background:#b91c1c">1912</a><span>KSEB ഹെൽപ്പ്</span>
+  <button class="btn-sos" onclick="triggerEmergencyAction()">🚨 ഉടൻ അടിയന്തര സഹായം കാണിക്കുക</button>
+</div>
+
+<div class="wrap">
+
+  <!-- ==================== VIEW 1: ASSISTANT ==================== -->
+  <section id="view-assistant" class="view active">
+    <div class="assistant-grid">
+      <div class="card" style="margin-bottom:0">
+        <div class="state-strip">
+          <div class="lbl">
+            <span>ബാക്ക്‌എൻഡ് 13-സ്റ്റേറ്റ് ഘടന (State transitions backend-ൽ മാത്രം നിയന്ത്രിക്കുന്നു)</span>
+            <span id="stateCountLabel">13 STATES</span>
+          </div>
+          <div class="states-row" id="statesRow"></div>
+        </div>
+        <div class="cur-state-line">
+          <span>നിലവിലെ ഘട്ടം:</span>
+          <span class="cur-state-badge" id="curStateLabel">സ്വാഗതം</span>
+          <span class="code-badge" id="curStateCode">GREETING</span>
+          <span class="pill light hidden" id="verifiedPill">✔ SIMULATED പരിശോധന പൂർത്തിയായി</span>
+          <div style="margin-left:auto;display:flex;flex-wrap:wrap;gap:6px">
+            <button class="btn btn-o btn-sm" onclick="toggleWantAudio(this)" id="btnWantAudio">🔈 ശബ്ദം: ഓഫ്</button>
+            <button class="btn btn-g btn-sm" onclick="sendAction('human_support')">👤 ജീവനക്കാരുടെ സഹായം</button>
+            <button class="btn btn-o btn-sm" onclick="sendAction('new_topic')">↻ പുതിയ വിഷയം</button>
+          </div>
+        </div>
+        <div class="chat-log" id="chatLog" aria-live="polite"></div>
+
+        <div class="composer">
+          <div id="cnBar" class="stt-status info" style="display:none;margin-bottom:8px">
+            🔢 13 അക്ക കൺസ്യൂമർ നമ്പർ ആവശ്യമാണ് (SIMULATED ഡെമോ പരിശോധന) — ഇപ്പോൾ ടൈപ്പ് ചെയ്ത അക്കങ്ങൾ: <b id="cnDigits">0</b>/13
+          </div>
+          <div class="stt-status" id="sttStatus"></div>
+          <div class="chips" id="quickReplies" style="margin:0 0 8px 0"></div>
+          <div class="input-row">
+            <button class="btn btn-g mic-btn" id="btnMic" title="മലയാളത്തിൽ സംസാരിക്കുക (വീണ്ടും അമർത്തി നിർത്തുക)" onclick="toggleMic()" aria-label="മൈക്രോഫോൺ">🎙️</button>
+            <textarea id="userInput" placeholder="പ്രശ്നം മലയാളത്തിൽ പറയൂ അല്ലെങ്കിൽ ടൈപ്പ് ചെയ്യൂ… (ഉദാ: വീട്ടിൽ കറന്റില്ല)" onkeydown="onInputKey(event)" oninput="onInputChange()"></textarea>
+            <button class="btn btn-p" id="btnSend" style="height:52px;padding:0 20px" onclick="sendCurrentInput()" aria-label="അയക്കുക">അയക്കുക ➤</button>
+          </div>
+          <div class="mini-note" id="voiceModeNote">വോയ്‌സ് ഉപയോഗിക്കാൻ മൈക്ക് 🎙️ അമർത്തൂ (ബ്രൗസർ സപ്പോർട്ട് ചെയ്താൽ മലയാളത്തിൽ ട്രാൻസ്ക്രൈബ് ചെയ്യും). Enter അമർത്തി അയക്കാം.</div>
+
+          <details class="voice-tools">
+            <summary>🎧 Sarvam STT / TTS ഡെമോ ടെസ്റ്റ് ഉപകരണങ്ങൾ (Honest Mock Labels)</summary>
+            <div style="margin-top:8px;display:flex;flex-wrap:wrap;gap:6px;align-items:center">
+              <button class="btn btn-o btn-sm" id="btnSarvamStt" onclick="toggleSarvamRecorder()">🎙️ MediaRecorder → Sarvam saaras:v4 STT</button>
+              <span class="mini-note">മൈക്രോഫോൺ ഓഡിയോ റെക്കോർഡ് ചെയ്ത് സർവർ Sarvam STT-ക്ക് അയക്കും. API key ഇല്ലാത്തപ്പോൾ സിസ്റ്റം വ്യാജ ട്രാൻസ്ക്രിപ്റ്റ് കൊടുക്കില്ല.</span>
+            </div>
+            <div style="margin-top:10px;background:#f8fafc;border:1px dashed #cbd5e1;padding:10px;border-radius:10px">
+              <div style="font-size:12px;font-weight:700;color:#334155">🧪 Explicit Test Harness Simulation (സിമുലേറ്റഡ് — യഥാർത്ഥ മൈക്രോഫോൺ വാക്കുകൾ അല്ല):</div>
+              <div style="font-size:11.5px;color:#64748b;margin:2px 0 6px">സർവർ `/api/voice/turn` റൂട്ട് ഉപയോഗിച്ച് `simulate: true` പാസ്സാക്കും; റിപ്പ്ലേയിൽ "Simulated" ലേബൽ വ്യക്തമായി കാണിക്കും.</div>
+              <div style="display:flex;flex-wrap:wrap;gap:6px">
+                <select class="f-input" id="simPhraseSelect" style="flex:1;min-width:230px;font-size:12px">
+                  <option value="ധർമ്മാടം റോഡിൽ തെരുവ് വിളക്ക് കത്തുന്നില്ല">Simulated: ധർമ്മാടം റോഡിൽ തെരുവ് വിളക്ക് കത്തുന്നില്ല</option>
+                  <option value="വീട്ടിൽ പൂർണ്ണമായും കറന്റില്ല">Simulated: വീട്ടിൽ പൂർണ്ണമായും കറന്റില്ല</option>
+                  <option value="ബിൽ പ്രശ്നം ഉണ്ട്">Simulated: ബിൽ പ്രശ്നം ഉണ്ട്</option>
+                  <option value="ഹസാർഡ് റിപ്പോർട്ട് ചെയ്യണം">Simulated: ഹസാർഡ് റിപ്പോർട്ട് ചെയ്യണം</option>
+                  <option value="ഷോക്ക് അടിച്ചു ഒരാൾ വീണുകിടക്കുന്നു">Simulated: ഷോക്ക് അടിച്ചു ഒരാൾ വീണുകിടക്കുന്നു</option>
+                </select>
+                <button class="btn btn-g btn-sm" onclick="sendSimulatedTurn()">Simulated STT അയക്കുക</button>
+              </div>
+            </div>
+          </details>
+        </div>
+      </div>
+
+      <aside>
+        <div class="card">
+          <div class="card-h"><h3>⚡ ഒരു ടാപ്പിൽ പരീക്ഷിക്കൂ (Text ഡെമോ സീനുകൾ)</h3></div>
+          <div class="card-b">
+            <div class="mini-note" style="margin:0 0 8px">നൽകുന്ന ഓരോ വാചകവും സാധാരണ മലയാളം ടെക്സ്റ്റ് മെസ്ജായി അയക്കുന്നു — തുടർന്നുള്ള ചോദ്യങ്ങൾ ബാക്ക്‌എൻഡ് സ്റ്റേറ്റ് മെഷീൻ നിയന്ത്രിക്കും.</div>
+            <div class="scen-list">
+              <button class="scen-btn" onclick="sendText('വീട്ടിൽ കറന്റില്ല')"><span class="t">1. വീട്ടിൽ കറന്റില്ല (Group A — 17 rules)</span><span class="d">13 അക്ക നമ്പർ → പേര്/സ്ഥലം match (SIMULATED) → കണക്ഷൻ സ്ഥിരീകരണം → വിവരങ്ങൾ</span></button>
+              <button class="scen-btn" onclick="sendText('തെരുവ് വിളക്ക് കത്തുന്നില്ല')"><span class="t">2. തെരുവ് വിളക്ക് കത്തുന്നില്ല (Group B — 20 rules)</span><span class="d">കൺസ്യൂമർ നമ്പർ ഇല്ലാതെ ലൊക്കേഷൻ → ഓഫീസ് റൂട്ട് (FICTIONAL)</span></button>
+              <button class="scen-btn" onclick="sendText('ഹസാർഡ് റിപ്പോർട്ട് ചെയ്യണം')"><span class="t">3. സുരക്ഷാ ഹസാർഡ് (#11)</span><span class="d">ആരെയും പരിക്കേറ്റിട്ടില്ല / അപകടത്തിൽ അകപ്പെട്ടില്ലെന്ന് ഉറപ്പിക്കുന്നുവെങ്കിൽ മാത്രം ഹസാർഡ് റിപ്പോർട്ട്</span></button>
+              <button class="scen-btn" onclick="sendText('ബിൽ പ്രശ്നം ഉണ്ട്')"><span class="t">4. ബിൽ പ്രശ്നം (Billing — ഗൈഡൻസ്)</span><span class="d">8 ഔദ്യോഗിക ഉപവിഭാഗങ്ങളിൽ ഏതെന്ന് ചോദിക്കും — ഒരിക്കലും പരാതി ടിക്കറ്റ് അല്ല</span></button>
+              <button class="scen-btn" onclick="sendText('Ownership change cheyyanam application docs')"><span class="t">5. പേര് മാറ്റാൻ രേഖകൾ (SADS OWNERSHIP CHANGE)</span><span class="d">യഥാർത്ഥ WSS സ്രോതസ്സിൽ പരിശോധിച്ച ഫീസ് + രേഖകൾ + steps</span></button>
+              <button class="scen-btn" onclick="sendText('വയറിൽ ഷോക്ക് അടിച്ച് ഒരാൾ വീണുകിടക്കുന്നു')"><span class="t">6. അടിയന്തരം! ഷോക്ക് (#10)</span><span class="d">ഉപഭോക്തൃ പരിശോധന ഒഴിവാക്കി ഉടൻ സുരക്ഷാ നിർദ്ദേശം + 9496010101 / 112 / 1912</span></button>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-h">
+            <h3>🧪 SYNTHETIC ഉപഭോക്തൃ ഡാറ്റ (24)</h3>
+            <span class="synth-badge">SYNTHETIC</span>
+          </div>
+          <div class="card-b">
+            <div class="mini-note" style="margin:0 0 8px">ഇത് ഡെമോ ടെസ്റ്റ് അസിസ്റ്റന്റാണ് — ടെക്സ്റ്റ് ബോക്സിൽ നൽകുന്നത് പോലെ ക്ലിക്ക് ചെയ്താൽ ആ നമ്പർ/പേര് ചാറ്റിൽ അയക്കും (സെർവർ പരിശോധന നിയമങ്ങൾ മാറില്ല!). 13 അക്ക നമ്പർ മാത്രം നൽകിയാൽ പേരോ വിലാസമോ കാണിക്കില്ല.</div>
+            <div id="sidebarConsumers" style="max-height:285px;overflow-y:auto"><div class="mini-note">Loading…</div></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-h">
+            <h3>🏢 FICTIONAL ഓഫീസുകൾ (6)</h3>
+            <span class="fict-badge">FICTIONAL</span>
+          </div>
+          <div class="card-b" id="sidebarOffices"><div class="mini-note">Loading…</div></div>
+        </div>
+
+        <div class="card">
+          <div class="card-h"><h3>📞 ഔദ്യോഗിക KSEB ചാനലുകൾ</h3></div>
+          <div class="card-b" style="font-size:12.5px">
+            <p style="margin:3px 0">• വൈദ്യുതി അപകട സഹായം: <a href="tel:9496010101" class="mono"><b>9496010101</b></a></p>
+            <p style="margin:3px 0">• അഗ്നിശമനം / അടിയന്തരം: <a href="tel:112" class="mono"><b>112</b></a></p>
+            <p style="margin:3px 0">• KSEB 24x7 (കേരളം): <a href="tel:1912" class="mono"><b>1912</b></a> — മലയാളം CRA-യ്ക്ക് റെക്കോർഡ് സന്ദേശത്തിന് ശേഷം <b>19</b> ഡയൽ ചെയ്യുക</p>
+            <p style="margin:3px 0">• കേരളത്തിന് പുറത്ത് നിന്ന്: <span class="mono"><b>0471-2555544</b></span></p>
+            <p style="margin:3px 0">• IVR / WhatsApp (ബിൽ ഡീറ്റെയിൽസ് ഉൾപ്പെടെ): <span class="mono"><b>9496001912</b></span></p>
+            <p style="margin:3px 0">• "No Power" SMS: <span class="mono">NP &lt;13-അക്ക നമ്പർ&gt;</span> → <span class="mono">9496001912</span></p>
+            <p style="margin:3px 0">• ഔദ്യോഗിക WSS: <a href="https://wss.kseb.in/" target="_blank" rel="noopener noreferrer">https://wss.kseb.in/ ↗</a></p>
+            <div class="honesty-note" style="margin-top:8px">ഈ പ്രൊട്ടോടൈപ്പിന് സ്വയം ഫോൺ കോൾ ചെയ്യാനോ വാം ട്രാൻസ്ഫർ ചെയ്യാനോ കഴിയില്ല. മുകളിലെ ഔദ്യോഗിക നമ്പറുകളിൽ നിങ്ങൾ നേരിട്ട് വിളിക്കേണ്ടതാണ്.</div>
+          </div>
+        </div>
+      </aside>
+    </div>
+  </section>
+
+  <!-- ==================== VIEW 2: CATALOG ==================== -->
+  <section id="view-catalog" class="view">
+    <div class="card">
+      <div class="card-h">
+        <h2>📋 ഔദ്യോഗിക WSS പട്ടിക — 19 വിഭാഗങ്ങൾ (Official Names Verbatim)</h2>
+        <span class="tag">Voice2KSEB_Complaint_Mapping.xlsx</span>
+      </div>
+      <div class="card-b">
+        <div id="scopeCounts" class="chips" style="margin-top:0;margin-bottom:12px"></div>
+        <div class="honesty-note" style="margin:0 0 14px">
+          ഓരോ വിഭാഗത്തിലെയും ഔദ്യോഗിക ഇംഗ്ലീഷ് <code>name</code> മാറ്റാതെ അതേപടി കാണിക്കുന്നു (ഉദാ: <b class="mono">FREQUENT INTERRRUPTION</b> — 3 'R's!). ഉപവിഭാഗത്തിന് താഴെ അതിന്റേതായ റൂട്ടിംഗ് നിയമം അടയാളപ്പെടുത്തിയിരിക്കുന്നു: Group A (17 ഉപവിഭാഗ നിയമങ്ങൾ), Group B (20 പൊതു റിപ്പോർട്ട് നിയമങ്ങൾ), ഗൈഡൻസ് മാത്രം (51 ഉപവിഭാഗങ്ങൾ — 4 consent/position ഉൾപ്പെടെ). #10 അടിയന്തരം, #11 ഹസാർഡ് റിപ്പോർട്ട് (പരിക്കില്ലെന്ന് ഉറപ്പിക്കുമ്പോൾ മാത്രം).
+        </div>
+        <div class="filter-bar">
+          <button class="chip" data-catfilter="all" onclick="renderCatalog('all', this)">എല്ലാം (19)</button>
+          <button class="chip" data-catfilter="A" onclick="renderCatalog('A', this)">Group A — ഉപഭോക്തൃ പരാതി</button>
+          <button class="chip" data-catfilter="B" onclick="renderCatalog('B', this)">Group B — പൊതു റിപ്പോർട്ട്</button>
+          <button class="chip" data-catfilter="GUIDE" onclick="renderCatalog('GUIDE', this)">ഗൈഡൻസ് വിഭാഗങ്ങൾ</button>
+          <input class="f-input" id="catSearch" placeholder="വിഭാഗം അല്ലെങ്കിൽ ഉപവിഭാഗം തിരയൂ…" oninput="renderCatalog(currentCatFilter)" style="flex:1;min-width:210px">
+        </div>
+        <div class="cat-grid" id="catGrid"><div class="mini-note">Loading categories…</div></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-h">
+        <h2>📚 ഔദ്യോഗിക നടപടിക്രമ ഗൈഡൻസ് പട്ടിക (58 Procedure References)</h2>
+        <span class="tag">Source & Verification Date Verified</span>
+      </div>
+      <div class="card-b">
+        <div class="honesty-note" style="margin:0 0 12px">58 റഫറൻസുകളിലും <b>processing_time_verified = 0</b> — അതിനാൽ ഇവിടെ ഒരിടത്തും കർശന സമയപരിധി (SLA) പറഞ്ഞുകൊടുക്കുന്നില്ല. ഫീസ് കൊടുക്കുന്നത് ഔദ്യോഗിക <b>https://</b> WSS പേജിൽ നേരിട്ട് പരിശോധിച്ച 6 റഫറൻസുകളിൽ മാത്രം (<code>fee_is_verified = 1</code>); മറ്റുള്ളവിടെ <code>fee_is_verified = 0</code> എന്ന് വ്യക്തമായി കാണിക്കും.</div>
+        <div class="filter-bar">
+          <input class="f-input" id="procSearch" placeholder="OWNERSHIP, NEW CONNECTION, ബിൽ, solar… തിരയൂ" oninput="renderProcedures()" style="flex:1;min-width:240px">
+          <select class="f-input" id="procFeeFilter" onchange="renderProcedures()">
+            <option value="all">എല്ലാ 58 റഫറൻസുകളും</option>
+            <option value="verified">Fee പരിശോധിച്ചത് മാത്രം (6)</option>
+            <option value="unverified">Fee പരിശോധിക്കാത്തവ (52)</option>
+          </select>
+        </div>
+        <div class="proto-grid" id="procGrid"><div class="mini-note">Loading procedures…</div></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== VIEW 3: TRACK ==================== -->
+  <section id="view-track" class="view">
+    <div class="card" style="max-width:840px;margin:0 auto">
+      <div class="card-h"><h2>🔎 Voice-to-KSEB ഡെമോ റഫറൻസ് സ്ഥിതി പരിശോധിക്കുക</h2></div>
+      <div class="card-b">
+        <p style="margin-top:0;font-size:14px">നമ്മുടെ ഡെമോ ഡാറ്റാബേസിൽ നിന്ന് രജിസ്റ്റർ ചെയ്ത <b>VK-</b> പരാതി റഫറൻസുകളുടെയോ, സേവ് ചെയ്ത <b>GD-</b> ഗൈഡൻസ് കുറിപ്പുകളുടെയോ സ്ഥിതി പരിശോധിക്കുക.</p>
+        <div style="display:flex;flex-wrap:wrap;gap:8px">
+          <input class="f-input mono" id="trackInput" placeholder="VK-09-00001 അല്ലെങ്കിൽ GD-13-00001" style="flex:1;min-width:230px;text-transform:uppercase" onkeydown="if(event.key==='Enter')doTrack()">
+          <button class="btn btn-p" onclick="doTrack()">സ്ഥിതി നോക്കുക</button>
+        </div>
+        <div class="honesty-note" style="margin-top:12px"><b>പ്രധാനപ്പെട്ടത്:</b> VK- റഫറൻസുകൾ ഔദ്യോഗിക KSEB WSS പരാതി നമ്പറുകൾ അല്ല (<code>is_official_kseb_ticket = 0</code>). യഥാർത്ഥ KSEB പരാതികൾ ഔദ്യോഗിക പോർട്ടലിലൂടെയോ 1912-ലൂടെയോ കിട്ടുന്ന നമ്പറുകളാണ്. യഥാർത്ഥ പരാതികൾക്ക് <a href="https://wss.kseb.in/" target="_blank" rel="noopener noreferrer">wss.kseb.in ↗</a> അല്ലെങ്കിൽ <a href="tel:1912">1912</a> ഉപയോഗിക്കുക.</div>
+        <div id="trackResult" style="margin-top:14px"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== VIEW 4: ROLE DASHBOARDS ==================== -->
+  <section id="view-dashboard" class="view">
+    <div id="loginArea">
+      <div style="text-align:center;margin-bottom:18px">
+        <h2 style="margin:0 0 4px;color:var(--g900)">🏢 ഓഫീസ് ഡാഷ്ബോർഡ് — 3 റോളുകൾ (Role-Based Access Control)</h2>
+        <p style="margin:0;color:var(--muted);font-size:13.5px">ലോഗിൻ ബാക്ക്‌എൻഡിൽ ഓതന്റിക്കേറ്റുചെയ്യപ്പെടുന്നു. ഓഫീസ് Admin/Staff-ക്ക് അവരുടെ FICTIONAL സെക്ഷൻ ഓഫീസിലെ ഡാറ്റ മാത്രം ലഭിക്കും.</p>
+      </div>
+      <div class="login-grid" id="loginCards">
+        <div class="login-card">
+          <div class="pill amber" style="margin-bottom:8px">Role 1 · Super Admin</div>
+          <h3 style="margin:4px 0;color:var(--g900)">സൂപ്പർ അഡ്മിൻ</h3>
+          <ul style="font-size:12.5px;color:#3c5249;margin:6px 0 12px 18px;padding:0">
+            <li>6 FICTIONAL ഓഫീസുകളുടെയും ആകെ ടിക്കറ്റുകൾ & റിപ്പോർട്ടുകൾ</li>
+            <li>എല്ലാ ഓഫീസുകളിലെ പരാതികൾ, ഗൈഡൻസ് കുറിപ്പുകൾ, അടിയന്തര എസ്കലേഷനുകൾ</li>
+            <li>Status ഫോർവേഡ് ട്രാൻസിഷനുകൾ + ഹിസ്റ്ററി</li>
+            <li>Knowledge Base & Workflow Rule Settings (Group A=17, Group B=20, Guidance=51 പരിധികൾ lock ആയി മാറ്റാൻ പറ്റില്ല)</li>
+            <li>യൂസർമാരും Audit ലോഗും</li>
+          </ul>
+          <button class="btn btn-p" style="width:100%" onclick="quickLogin('super_admin')">സൂപ്പർ അഡ്മിനായി ഡെമോ ലോഗിൻ</button>
+        </div>
+        <div class="login-card">
+          <div class="pill light" style="margin-bottom:8px">Role 2 · Section Office Admin</div>
+          <h3 style="margin:4px 0;color:var(--g900)">സെക്ഷൻ ഓഫീസ് അഡ്മിൻ</h3>
+          <ul style="font-size:12.5px;color:#3c5249;margin:6px 0 12px 18px;padding:0">
+            <li>നിജീവനിലുള്ള FICTIONAL ഓഫീസിന്റെ ടിക്കറ്റുകൾ മാത്രം (FIC-01 അല്ലെങ്കിൽ FIC-02)</li>
+            <li>ആ ഓഫീസിന്റെ പരാതികളുടെ സ്ഥിതി ഫോർവേഡ് ആയി മാറ്റാം + റിമാർക്ക്സ്</li>
+            <li>സ്റ്റാറ്റസ് ചെയ്ഞ് ഹിസ്റ്ററി ഓട്ടോമാറ്റികായി സേവ്</li>
+            <li>മറ്റ് ഓഫീസുകളുടെ ടിക്കറ്റുകളോ റിപ്പോർട്ടുകളോ ആക്സസ് ചെയ്യാൻ ബാക്ക്‌എൻഡ് അനുമതി നൽകില്ല (403)</li>
+          </ul>
+          <div style="display:flex;flex-direction:column;gap:7px">
+            <button class="btn btn-g" onclick="quickLogin('sec1_admin')">ഡെമോ ലോഗിൻ — FIC-01 Office Admin</button>
+            <button class="btn btn-o" onclick="quickLogin('sec2_admin')">ഡെമോ ലോഗിൻ — FIC-02 Office Admin</button>
+          </div>
+        </div>
+        <div class="login-card">
+          <div class="pill light" style="margin-bottom:8px">Role 3 · Section Office Staff</div>
+          <h3 style="margin:4px 0;color:var(--g900)">സെക്ഷൻ ഓഫീസ് സ്റ്റാഫ്</h3>
+          <ul style="font-size:12.5px;color:#3c5249;margin:6px 0 12px 18px;padding:0">
+            <li>സ്വന്തം FICTIONAL ഓഫീസിലെ ടിക്കറ്റുകൾ ട്രാക്ക് ചെയ്യുക & കാണുക</li>
+            <li>സ്ഥിതി അപ്ഡേറ്റ് (Registered → Under Review → In Progress → Resolved → Closed)</li>
+            <li>Knowledge Base / Rule ക്രമീകരണങ്ങൾ മാറ്റാൻ കഴിയില്ല (Server-enforced)</li>
+          </ul>
+          <div style="display:flex;flex-direction:column;gap:7px">
+            <button class="btn btn-g" onclick="quickLogin('sec1_staff')">ഡെമോ ലോഗിൻ — FIC-01 Staff</button>
+            <button class="btn btn-o" onclick="quickLogin('sec2_staff')">ഡെമോ ലോഗിൻ — FIC-02 Staff</button>
+          </div>
+        </div>
+      </div>
+      <div class="card" style="margin-top:18px">
+        <div class="card-b" style="font-size:12.5px">
+          <b>മാനുവൽ ഡെമോ ലോഗിൻ ക്രെഡൻഷ്യലുകൾ (Prototype Demo Accounts ONLY):</b>
+          <div class="kv" style="margin-top:6px">
+            <div>Super Admin</div><div class="mono">username: super_admin · password: KSEB@Admin123</div>
+            <div>Office Admin (6 ഓഫീസുകൾ)</div><div class="mono">username: sec1_admin … sec6_admin · password: KSEB@Office123</div>
+            <div>Office Staff (6 ഓഫീസുകൾ)</div><div class="mono">username: sec1_staff … sec6_staff · password: KSEB@Staff123</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div id="dashArea" class="hidden">
+      <div class="card">
+        <div class="card-b" style="display:flex;flex-wrap:wrap;justify-content:space-between;gap:10px;align-items:center;padding:12px 16px">
+          <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center">
+            <b id="dashUserTitle" style="font-size:16px;color:var(--g900)"></b>
+            <span class="pill light" id="dashRolePill"></span>
+            <span class="pill amber" id="dashScopePill"></span>
+          </div>
+          <div style="display:flex;gap:8px">
+            <button class="btn btn-o btn-sm" onclick="refreshDash()">↻ Refresh</button>
+            <button class="btn btn-g btn-sm" onclick="logoutDash()">Log out</button>
+          </div>
+        </div>
+      </div>
+      <div class="dash-tabs" id="dashTabs"></div>
+      <div id="dashContent"><div class="mini-note">Loading dashboard…</div></div>
+    </div>
+  </section>
+
+</div>
+
+<!-- Modal -->
+<div id="modalRoot" class="modal-back hidden" onclick="if(event.target===this)closeModal()">
+  <div class="modal" role="dialog" aria-modal="true">
+    <div class="mh"><h3 id="modalTitle" style="margin:0;font-size:16px;color:var(--g900)"></h3><button class="close-x" onclick="closeModal()" aria-label="Close">×</button></div>
+    <div class="mb" id="modalBody"></div>
+  </div>
+</div>
+<div id="toast" role="status"></div>
+
+<script>
+/* ==========================================================================
+   Voice2KSEB Standalone Prototype — inline client script (no network CDN assets).
+   Sandbox-safe storage (in-memory fallback), Bearer tokens for dashboard RBAC,
+   relative fetch('/api/...') URLs so browser never targets localhost.
+   ========================================================================== */
+var STATES_13 = ["GREETING","ISSUE_IDENTIFICATION","CLASSIFICATION","FOLLOW_UP","CONSUMER_ID_COLLECTION","CONSUMER_VERIFICATION","INFORMATION_COLLECTION","DOCUMENT_GUIDANCE","FINAL_CONFIRMATION","COMPLAINT_REGISTRATION","REGISTRATION_SUCCESS","HUMAN_ESCALATION","CONVERSATION_COMPLETED"];
+var STATE_LABELS_ML = {
+  GREETING: "സ്വാഗതം",
+  ISSUE_IDENTIFICATION: "പ്രശ്നം തിരിച്ചറിയുന്നു",
+  CLASSIFICATION: "വിഭാഗം വ്യക്തമാക്കുന്നു",
+  FOLLOW_UP: "വ്യക്തീകരണ ചോദ്യങ്ങൾ / ഹസാർഡ് പരിശോധന",
+  CONSUMER_ID_COLLECTION: "13 അക്ക കൺസ്യൂമർ നമ്പർ ഘട്ടം",
+  CONSUMER_VERIFICATION: "പരിശോധന (സിമുലേറ്റഡ്)",
+  INFORMATION_COLLECTION: "പരാതി വിവരങ്ങൾ ശേഖരിക്കുന്നു",
+  DOCUMENT_GUIDANCE: "ഔദ്യോഗിക രേഖ / നടപടിക്രമ മാർഗനിർദ്ദേശം",
+  FINAL_CONFIRMATION: "സ്ഥിരീകരണ ഘട്ടം",
+  COMPLAINT_REGISTRATION: "ഡാറ്റാബേസിൽ രജിസ്റ്റർ ചെയ്യുന്നു",
+  REGISTRATION_SUCCESS: "രജിസ്ട്രേഷൻ പൂർത്തിയായി",
+  HUMAN_ESCALATION: "ഹ്യൂമൻ സഹായം / ഔദ്യോഗിക അടിയന്തര നമ്പറുകൾ",
+  CONVERSATION_COMPLETED: "സംഭാഷണം പൂർത്തിയായി"
+};
+var SLOT_LABELS = {
+  outage_scope: "പവർ പ്രശ്നം ഉള്ള പ്രദേശം",
+  wire_condition: "സർവീസ് വയറിന്റെ അവസ്ഥ",
+  since_when: "എപ്പോൾ മുതലാണ്",
+  neighbours_affected: "അയൽവാസികൾക്കും പ്രശ്നമുണ്ടോ",
+  frequency_pattern: "പവർ കടക്കുന്ന ആവൃത്തി",
+  symptom_details: "മീറ്ററിലെ ലക്ഷണം",
+  location: "സ്ഥലം / വിലാസം",
+  landmark: "അടുത്തുള്ള ലാൻഡ്മാർക്ക്",
+  callback_number: "ബന്ധപ്പെടാവുന്ന മൊബൈൽ നമ്പർ"
+};
+var ALL_EDITABLE_SLOTS = ["outage_scope","wire_condition","since_when","neighbours_affected","frequency_pattern","symptom_details","location","landmark","callback_number"];
+
+var memStore = {};
+function safeGet(k) { try { return window.sessionStorage.getItem(k); } catch (e) { return memStore[k] || null; } }
+function safeSet(k, v) { memStore[k] = v; try { window.sessionStorage.setItem(k, v); } catch (e) {} }
+function safeDel(k) { delete memStore[k]; try { window.sessionStorage.removeItem(k); } catch (e) {} }
+
+var App = {
+  sessionKey: null,
+  state: "GREETING",
+  prevState: "GREETING",
+  visited: { GREETING: true },
+  wantAudio: false,
+  aiMode: "mock",
+  aiHealth: null,
+  taxonomy: [],
+  procedures: [],
+  fixtures: { offices: [], consumers: [] },
+  pendingQuestion: "",
+  lastInputSource: "text",
+  lastAudio: null,
+  user: null,
+  token: null,
+  dashTab: "summary",
+  dashCache: {},
+  currentDetail: null
+};
+App.sessionKey = safeGet("vk_seb_sk") || null;
+App.token = safeGet("vk_seb_tok") || null;
+
+var currentCatFilter = "all";
+
+function esc(s) {
+  return String(s === null || s === undefined ? "" : s)
+    .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+}
+
+function toast(msg, ms) {
+  var t = document.getElementById("toast");
+  t.textContent = msg;
+  t.style.display = "block";
+  clearTimeout(toast._tm);
+  toast._tm = setTimeout(function () { t.style.display = "none"; }, ms || 3600);
+}
+
+function setSttStatus(msg, kind) {
+  var el = document.getElementById("sttStatus");
+  if (!msg) { el.className = "stt-status"; el.textContent = ""; return; }
+  el.className = "stt-status " + (kind || "info");
+  el.textContent = msg;
+}
+
+async function apiFetch(path, method, body, authNeeded) {
+  var headers = { "Accept": "application/json" };
+  if (body !== undefined && body !== null) headers["Content-Type"] = "application/json";
+  if ((authNeeded || App.token) && App.token) headers["Authorization"] = "Bearer " + App.token;
+  var res = await fetch(path, {
+    method: method || "GET",
+    headers: headers,
+    body: body !== undefined && body !== null ? JSON.stringify(body) : undefined,
+    credentials: "same-origin"
+  });
+  var data = null;
+  try { data = await res.json(); } catch (e) { data = { error: "സെർവറിൽ നിന്ന് വായിക്കാനായില്ല (" + res.status + ")" }; }
+  if (!res.ok) {
+    var err = new Error((data && data.error) ? data.error : ("HTTP " + res.status));
+    err.status = res.status;
+    err.data = data;
+    throw err;
+  }
+  return data;
+}
+
+/* ---------------- View switching ---------------- */
+function switchView(name) {
+  var views = document.querySelectorAll(".view");
+  for (var i = 0; i < views.length; i++) views[i].classList.remove("active");
+  document.getElementById("view-" + name).classList.add("active");
+  var tabs = document.querySelectorAll(".navtab");
+  for (var j = 0; j < tabs.length; j++) tabs[j].classList.toggle("active", tabs[j].getAttribute("data-view") === name);
+  if (name === "catalog") loadCatalogOnce();
+  if (name === "dashboard") loadDash();
+}
+
+/* ---------------- Bootstrap & Health ---------------- */
+async function boot() {
+  renderStates();
+  try {
+    var h = await apiFetch("/api/health");
+    App.aiHealth = h;
+    App.aiMode = h.ai.mode;
+    var pill = document.getElementById("aiPill");
+    if (h.ai.mode === "mock") {
+      pill.textContent = "⚪ Mock AI Mode (SARVAM_API_KEY ഇല്ല — ക്ലിക്ക് ചെയ്ത് കാണൂ)";
+    } else {
+      pill.textContent = "🟢 Sarvam Live Mode (saaras:v4 · bulbul:v3 · sarvam-105b)";
+    }
+    if (h.workflow_states && h.workflow_states.length === 13) {
+      STATES_13 = h.workflow_states.slice();
+    }
+  } catch (e) {
+    document.getElementById("aiPill").textContent = "സെർവർ ഹെൽത്ത് ലഭ്യമല്ല";
+  }
+  renderStates();
+
+  // Taxonomy & fixtures load in parallel
+  apiFetch("/api/taxonomy").then(function (t) {
+    App.taxonomy = t.categories || [];
+  }).catch(function () {});
+
+  apiFetch("/api/demo/fixtures").then(function (f) {
+    App.fixtures.offices = f.offices || [];
+    App.fixtures.consumers = f.consumers || [];
+    renderSidebarFixtures();
+  }).catch(function () {});
+
+  // Start session (or reuse stored sessionKey — always fetch session info or start fresh cleanly)
+  try {
+    await startNewSession(false);
+  } catch (e) {
+    appendBubble("assistant", "സെർവറുമായി ബന്ധപ്പെടാൻ കഴിഞ്ഞില്ല. പേജ് refresh ചെയ്ത് നോക്കൂ.");
+  }
+  loadCatalogOnce();
+}
+
+function openAiInfo() {
+  var h = App.aiHealth;
+  var modeTxt = h ? (h.ai.mode === "mock" ? "MOCK MODE (ഡെമോ മോഡ്)" : "LIVE SARVAM MODE") : "Unknown";
+  var html = '<div style="font-size:13.5px;line-height:1.7">' +
+    '<p><b>നിലവിലെ AI മോഡ്:</b> ' + esc(modeTxt) + '</p>' +
+    '<ul>' +
+    '<li><b>STT:</b> saaras:v4 (ml-IN, codemix) — Mock മോഡിൽ മൈക്രോഫോൺ ഓഡിയോയിൽ നിന്ന് സ്വയം വ്യാജ ട്രാൻസ്ക്രിപ്റ്റ് ഉണ്ടാക്കുന്നില്ല. അത് ടെസ്റ്റ് ചെയ്യാൻ മാത്രം വ്യക്തമായി "Simulated" ലേബൽ നൽകുന്ന ടെസ്റ്റ് ഉപകരണം ഉണ്ട്.</li>' +
+    '<li><b>TTS:</b> bulbul:v3 — Mock മോഡിൽ സർവർ fake <code>audio_b64</code> നൽകുന്നില്ല. നിങ്ങൾ ഓൺ ചെയ്താൽ മാത്രം ബ്രൗസറിന്റെ യഥാർത്ഥ speechSynthesis (ലഭ്യമായാൽ) ഉപയോഗിക്കും — അപ്പോഴും ലേബൽ കൃത്യമായി പറയും.</li>' +
+    '<li><b>LLM:</b> sarvam-105b-conversations — LLM ഫലം വ്യാഖ്യാനം മാത്രം; റൂട്ടിംഗ്, Group A/B പരിധികൾ, പരിശോധന, പരാതി രജിസ്ട്രേഷൻ എന്നിവ എല്ലാം ബാക്ക്‌എൻഡ് ഡെറ്റർമിനിസ്റ്റിക് 13-സ്റ്റേറ്റ് മെഷീൻ & Master Mapping Excel നിയമങ്ങൾ പ്രകാരം നടക്കും.</li>' +
+    '<li><b>Database:</b> പുതിയ സ്വതന്ത്ര SQLite ഡെമോ ഡാറ്റാബേസ് — പഴയ <code>data/voice2kseb.db</code> ഉപയോഗിക്കുന്നില്ല.</li>' +
+    '<li><b>Honesty:</b> VK- റഫറൻസുകൾ ഔദ്യോഗിക WSS ടിക്കറ്റല്ല; priority ലേബൽ PROPOSED; ഉപഭോക്തൃ പരിശോധന SIMULATED.</li>' +
+    '</ul></div>';
+  showModal("AI മോഡ് & സുതാര്യത (Honesty)", html);
+}
+
+/* ---------------- Chat & State Machine UI ---------------- */
+function renderStates() {
+  var row = document.getElementById("statesRow");
+  var html = "";
+  for (var i = 0; i < STATES_13.length; i++) {
+    var st = STATES_13[i];
+    var cls = "st-chip" + (st === App.state ? " cur" : (App.visited[st] ? " seen" : ""));
+    html += '<span class="' + cls + '" title="' + esc(STATE_LABELS_ML[st] || st) + ' (' + esc(st) + ')">' + esc(STATE_LABELS_ML[st] || st) + '</span>';
+  }
+  row.innerHTML = html;
+  document.getElementById("curStateLabel").textContent = STATE_LABELS_ML[App.state] || App.state;
+  document.getElementById("curStateCode").textContent = App.state;
+  document.getElementById("verifiedPill").classList.toggle("hidden", !(App.state === "INFORMATION_COLLECTION" || App.state === "FINAL_CONFIRMATION" || App.state === "REGISTRATION_SUCCESS"));
+}
+
+async function startNewSession(logWelcome) {
+  var s = await apiFetch("/api/session/start", "POST", { wantAudio: App.wantAudio });
+  App.sessionKey = s.session_key;
+  safeSet("vk_seb_sk", App.sessionKey);
+  App.state = "GREETING";
+  App.visited = { GREETING: true };
+  App.pendingQuestion = "";
+  renderStates();
+  document.getElementById("quickReplies").innerHTML = "";
+  renderQuickReplies(s.quick_replies || ["വീട്ടിൽ കറന്റില്ല", "തെരുവ് വിളക്ക് കത്തുന്നില്ല", "ബിൽ പ്രശ്നം ഉണ്ട്"]);
+  if (logWelcome !== false) {
+    appendBubble("assistant", s.reply_ml || "നമസ്കാരം! നിങ്ങളുടെ വൈദ്യുതി പ്രശ്നമോ ഔദ്യോഗിക സേവന സംശയമോ മലയാളത്തിൽ പറയൂ.", { state: "GREETING" });
+    renderScenarioHintsInChat();
+  } else {
+    renderWelcomeHero();
+  }
+}
+
+function renderWelcomeHero() {
+  appendBubble("assistant", "നമസ്കാരം! 🙏 Voice2KSEB മലയാളം സഹായി ക്കേക്ക് സ്വാഗതം.\n\nനിങ്ങളുടെ വൈദ്യുതി പ്രശ്നം അല്ലെങ്കിൽ ഔദ്യോഗിക നടപടിക്രമ സംശയം മലയാളത്തിൽ സംസാരിച്ചോ ടൈപ്പ് ചെയ്തോ അറിയിക്കൂ.\n• Group A (17 ഉപവിഭാഗങ്ങൾ) — ഉപഭോക്തൃ പരാതി; 13 അക്ക നമ്പർ + SIMULATED പരിശോധന ആവശ്യം\n• Group B (20 പൊതു റിപ്പോർട്ടുകൾ) — കൺസ്യൂമർ നമ്പർ ആവശ്യമില്ല\n• 51 ഉപവിഭാഗങ്ങൾ — നടപടിക്രമ / രേഖ ഗൈഡൻസ് മാത്രം (പരാതി ടിക്കറ്റ് അല്ല)\n• അടിയന്തര ഷോക്ക്/അപകടം — എപ്പോൾ പറഞ്ഞാലും ഉടൻ സഹായം!", { state: "GREETING" });
+  renderScenarioHintsInChat();
+}
+
+function renderScenarioHintsInChat() {
+  var html = '<div style="margin-top:10px;font-size:12px;font-weight:700;color:var(--g800)">പരീക്ഷിക്കാനുള്ള ചില ഉദാഹരണങ്ങൾ (ക്ലിക്ക് ചെയ്താൽ ടെക്സ്റ്റ് അയക്കും):</div>' +
+    '<div class="chips">' +
+    '<button class="chip small" onclick="sendText(\'വീട്ടിൽ കറന്റില്ല\')">വീട്ടിൽ കറന്റില്ല</button>' +
+    '<button class="chip small" onclick="sendText(\'ധർമ്മാടം റോഡിൽ തെരുവ് വിളക്ക് കത്തുന്നില്ല\')">ധർമ്മാടം റോഡിൽ തെരുവ് വിളക്ക് കത്തുന്നില്ല</button>' +
+    '<button class="chip small" onclick="sendText(\'ഹസാർഡ് റിപ്പോർട്ട് ചെയ്യണം\')">ഹസാർഡ് റിപ്പോർട്ട് ചെയ്യണം</button>' +
+    '<button class="chip small" onclick="sendText(\'ബിൽ പ്രശ്നം ഉണ്ട്\')">ബിൽ പ്രശ്നം ഉണ്ട്</button>' +
+    '</div>';
+  var div = document.createElement("div");
+  div.innerHTML = html;
+  document.getElementById("chatLog").appendChild(div);
+  scrollChat();
+}
+
+function appendBubble(role, text, opts) {
+  opts = opts || {};
+  var log = document.getElementById("chatLog");
+  var wrap = document.createElement("div");
+  wrap.className = "msg " + (role === "user" ? "user" : "assistant");
+  var av = document.createElement("div");
+  av.className = "avatar";
+  av.textContent = role === "user" ? "നിങ്ങൾ" : "⚡";
+  if (role === "user") av.style.fontSize = "10px";
+
+  var bub = document.createElement("div");
+  bub.className = "bubble";
+  if (opts.wide || opts.extraHtml || role !== "user") bub.style.minWidth = opts.wide ? "min(560px, 82vw)" : "";
+
+  var txt = document.createElement("div");
+  txt.className = "bubble-text";
+  txt.textContent = text || "";
+  bub.appendChild(txt);
+
+  if (opts.extraHtml) {
+    var ex = document.createElement("div");
+    ex.innerHTML = opts.extraHtml;
+    bub.appendChild(ex);
+  }
+
+  var meta = document.createElement("div");
+  meta.className = "bubble-meta";
+  var tagHtml = "";
+  if (opts.sttSimulated) {
+    tagHtml += '<span class="pill amber" style="font-size:10px;padding:1px 7px">🧪 Simulated STT ടെസ്റ്റ്</span>';
+  } else if (opts.inputSource === "browser_stt") {
+    tagHtml += '<span class="pill blue" style="font-size:10px;padding:1px 7px">🎙️ ബ്രൗസർ ml-IN ട്രാൻസ്ക്രിപ്റ്റ്</span>';
+  } else if (opts.inputSource === "sarvam_stt") {
+    tagHtml += '<span class="pill blue" style="font-size:10px;padding:1px 7px">Sarvam saaras:v4 STT</span>';
+  }
+  if (role !== "user") {
+    meta.innerHTML = tagHtml;
+    var spkBtn = document.createElement("button");
+    spkBtn.className = "icon-btn";
+    spkBtn.textContent = opts.realAudio ? "▶️ Sarvam TTS കേൾക്കുക" : "🔊 വായിക്കുക (ശബ്ദം)";
+    spkBtn.onclick = function () {
+      if (opts.realAudio && opts.realAudio.audio_b64) {
+        playB64Audio(opts.realAudio.audio_b64, opts.realAudio.audio_mime);
+      } else {
+        speakBrowser(text);
+      }
+    };
+    meta.appendChild(spkBtn);
+    if (opts.stateLabel) {
+      var stSp = document.createElement("span");
+      stSp.style.fontSize = "10.5px";
+      stSp.textContent = "• " + opts.stateLabel;
+      meta.appendChild(stSp);
+    }
+  } else {
+    meta.innerHTML = tagHtml;
+  }
+  bub.appendChild(meta);
+  wrap.appendChild(av);
+  wrap.appendChild(bub);
+  log.appendChild(wrap);
+  scrollChat();
+}
+
+function scrollChat() {
+  var log = document.getElementById("chatLog");
+  setTimeout(function () { log.scrollTop = log.scrollHeight; }, 30);
+}
+
+function playB64Audio(b64, mime) {
+  try {
+    var audio = new Audio("data:" + (mime || "audio/wav") + ";base64," + b64);
+    audio.play().catch(function () { toast("ഓഡിയോ പ്ലേ ചെയ്യാൻ ബ്രൗസർ അനുമതി നൽകിയില്ല — വീണ്ടും ക്ലിക്ക് ചെയ്യൂ."); });
+  } catch (e) { toast("Audio playback error"); }
+}
+
+function speakBrowser(text) {
+  if (!("speechSynthesis" in window)) {
+    toast("ഈ ബ്രൗസറിൽ ശബ്ദം പറയുന്ന ഫീച്ചർ ഇല്ല — വാചകം വായിക്കൂ.");
+    return;
+  }
+  try {
+    window.speechSynthesis.cancel();
+    var u = new SpeechSynthesisUtterance(text);
+    u.lang = "ml-IN";
+    var voices = window.speechSynthesis.getVoices() || [];
+    var mlVoice = null;
+    for (var i = 0; i < voices.length; i++) {
+      if (voices[i].lang && voices[i].lang.toLowerCase().indexOf("ml") === 0) { mlVoice = voices[i]; break; }
+    }
+    if (mlVoice) u.voice = mlVoice;
+    toast(mlVoice ? "🔊 ബ്രൗസറിന്റെ മലയാളം ശബ്ദം കേൾക്കൂ (Sarvam TTS അല്ല, Browser ml-IN)" : "ℹ️ ബ്രൗസറിൽ Malayalam ഫോൺട്/വോയ്‌സ് ക്രമീകരിച്ചിട്ടില്ല; ഉള്ള വോയ്‌സ് ഉപയോഗിക്കുന്നു (Sarvam TTS അല്ല).", 4500);
+    window.speechSynthesis.speak(u);
+  } catch (e) { toast("ശബ്ദം പ്ലേ ചെയ്യാനായില്ല."); }
+}
+
+function toggleWantAudio(btn) {
+  App.wantAudio = !App.wantAudio;
+  btn.textContent = App.wantAudio ? "🔊 ശബ്ദം: ഓൺ" : "🔈 ശബ്ദം: ഓഫ്";
+  btn.className = App.wantAudio ? "btn btn-p btn-sm" : "btn btn-o btn-sm";
+  if (!App.wantAudio && "speechSynthesis" in window) { try { window.speechSynthesis.cancel(); } catch (e) {} }
+}
+
+/* ---------------- Turn processing ---------------- */
+function renderQuickReplies(list) {
+  var el = document.getElementById("quickReplies");
+  var html = "";
+  var arr = (list || []).slice(0, 10);
+  App.lastQuick = arr;
+  for (var i = 0; i < arr.length; i++) {
+    html += '<button class="chip small" onclick="sendQuickIdx(' + i + ')">' + esc(arr[i]) + "</button>";
+  }
+  el.innerHTML = html;
+}
+function sendQuickIdx(i) {
+  var arr = App.lastQuick || [];
+  if (arr[i] !== undefined) sendText(String(arr[i]));
+}
+
+function updateStateFrom(o) {
+  if (o.state) {
+    App.prevState = o.previous_state || App.state;
+    App.state = o.state;
+    App.visited[App.state] = true;
+  }
+  App.pendingQuestion = o.pending_question || "";
+  renderStates();
+  // Consumer number helper bar
+  var showCn = App.state === "CONSUMER_ID_COLLECTION" || App.pendingQuestion === "consumer_number" || (App.state === "CONSUMER_VERIFICATION" && App.pendingQuestion === "consumer_id");
+  document.getElementById("cnBar").style.display = showCn ? "block" : "none";
+  onInputChange();
+}
+
+function onInputChange() {
+  var v = document.getElementById("userInput").value || "";
+  var m = v.match(/[0-9]/g);
+  document.getElementById("cnDigits").textContent = m ? m.length : 0;
+}
+
+function onInputKey(e) {
+  if (e.key === "Enter" && !e.shiftKey) {
+    e.preventDefault();
+    sendCurrentInput();
+  }
+}
+
+function sendCurrentInput() {
+  var el = document.getElementById("userInput");
+  var t = el.value.trim();
+  if (!t) { toast("ദയവായി ഒരു മെസ്ജ് എഴുതൂ അല്ലെങ്കിൽ മൈക്ക് ഉപയോഗിക്കൂ."); return; }
+  el.value = "";
+  var src = App.lastInputSource || "text";
+  App.lastInputSource = "text";
+  sendText(t, src);
+}
+
+async function sendText(text, src) {
+  src = src || "text";
+  if (!App.sessionKey) await startNewSession(false);
+  appendBubble("user", text, { inputSource: src === "browser_stt" ? "browser_stt" : (src === "sarvam_stt" ? "sarvam_stt" : null) });
+  setBusy(true);
+  try {
+    var o = await apiFetch("/api/session/message", "POST", {
+      session_key: App.sessionKey,
+      text: text,
+      input_mode: src === "text" ? "text" : "voice",
+      wantAudio: App.wantAudio
+    });
+    handleTurnResult(o);
+  } catch (e) {
+    appendBubble("assistant", "സങ്കടപ്പെടുന്നു, മെസ്ജ് പ്രോസസ് ചെയ്യാൻ സാധിച്ചില്ല: " + e.message + " (വീണ്ടും ശ്രമിക്കുക അല്ലെങ്കിൽ പുതിയ വിഷയം തുടങ്ങുക).");
+  } finally {
+    setBusy(false);
+  }
+}
+
+async function sendAction(action, value, extra) {
+  if (!App.sessionKey) await startNewSession(false);
+  setBusy(true);
+  try {
+    var payload = { session_key: App.sessionKey, action: action, wantAudio: App.wantAudio };
+    if (value !== undefined) payload.value = value;
+    if (extra) {
+      for (var k in extra) { if (extra.hasOwnProperty(k)) payload[k] = extra[k]; }
+      payload.extra = extra;
+    }
+    var o = await apiFetch("/api/session/action", "POST", payload);
+    handleTurnResult(o);
+  } catch (e) {
+    toast("Action error: " + e.message);
+    appendBubble("assistant", "ആ പ്രവർത്തനം അതین്റെ ആവശ്യമായ ഘട്ടത്തിലല്ല അല്ലെങ്കിൽ അംഗീകാരമില്ല: " + e.message);
+  } finally {
+    setBusy(false);
+  }
+}
+
+function setBusy(b) {
+  document.getElementById("btnSend").disabled = b;
+}
+
+function handleTurnResult(o) {
+  updateStateFrom(o);
+  var uiHtml = renderUiCard(o) + (o.guidance ? renderGuidanceBundle(o.guidance, o.state === "DOCUMENT_GUIDANCE") : "") + renderExtraContextHtml(o);
+  var opts = {
+    stateLabel: o.state_label_ml || STATE_LABELS_ML[o.state],
+    extraHtml: uiHtml,
+    wide: !!(uiHtml && uiHtml.length > 80),
+    realAudio: (o.audio_b64 ? { audio_b64: o.audio_b64, audio_mime: o.audio_mime } : null)
+  };
+  appendBubble("assistant", o.reply_ml || o.reply_text || "", opts);
+  if (App.wantAudio) {
+    if (o.audio_b64) playB64Audio(o.audio_b64, o.audio_mime);
+    else speakBrowser(o.reply_ml || o.reply_text || "");
+  }
+  renderQuickReplies(o.quick_replies || []);
+}
+
+function renderExtraContextHtml(o) {
+  var h = "";
+  // Consumer match card (ONLY when backend included consumer info after identity match)
+  if (o.consumer && o.consumer.synthetic_label) {
+    h += '<div class="cons-box" style="margin-top:10px;border-color:#6ee7b7;background:#f0fdf4">' +
+      '<div><span class="synth-badge">SYNTHETIC</span> <span class="tag">SIMULATED ഡെമോ പരിശോധന</span></div>' +
+      '<div class="nm" style="margin-top:4px">' + esc(o.consumer.name_ml || o.consumer.name) + ' (' + esc(o.consumer.name) + ')</div>' +
+      '<div style="font-size:12px;color:#3b554b">കൺസ്യൂമർ നമ്പർ: <b class="mono">' + esc(o.consumer.consumer_number) + '</b> · ' + esc(o.consumer.connection_type) + '</div>' +
+      '<div style="font-size:12px;color:#3b554b">വിലാസം: ' + esc(o.consumer.registered_address) + '</div>' +
+      '<div style="font-size:12px;color:#3b554b">സെക്ഷൻ ഓഫീസ്: <span class="fict-badge">FICTIONAL</span> ' + esc(o.consumer.office_name) + '</div>' +
+      '</div>';
+  }
+  if (o.rule && o.rule.priority_label) {
+    h += '<div class="mini-note" style="margin-top:8px">Priority ലേബൽ: <b>' + esc(o.rule.priority_label) + '</b> <span class="tag">PROPOSED · priority_is_proposed=1</span></div>';
+  }
+  // Hazard prompt info card when risk check pending
+  if (o.pending_question === "hazard_risk_check") {
+    h += '<div class="chips"><button class="chip" onclick="sendText(\'ആരും പരിക്കില്ല, ഇപ്പോൾ ആരെയും അപകടത്തിൽ അകപ്പെട്ടിട്ടില്ല\')">✔ ആരും പരിക്കില്ല (Non-immediate)</button>' +
+      '<button class="chip danger" onclick="sendText(\'ഒരാൾക്ക് ഷോക്ക് അടിച്ചു, പരിക്കുണ്ട്\')">🚨 ഷോക്ക്/പരിക്കുണ്ട് — അടിയന്തരം!</button></div>';
+  }
+  if (o.pending_question === "confirm_connection" || o.pending_question === "identity_match") {
+    h += '<div class="chips" style="margin-top:8px">' +
+      '<button class="chip" onclick="sendText(\'അതെ ശരിയാണ്\')">✔ അതെ, ഇത് ഞങ്ങളുടെ കണക്ഷനാണ് (SIMULATED സ്ഥിരീകരണം)</button>' +
+      '<button class="chip warn" onclick="sendText(\'മറ്റൊരു നമ്പറാണ്\')">മറ്റൊരു ഉപഭോക്തൃ നമ്പർ നൽകുക</button>' +
+      '</div>';
+  }
+  if (o.pending_question === "guidance_after") {
+    h += '<div class="chips">' +
+      '<button class="chip" onclick="sendAction(\'save_guidance\')">💾 ഗൈഡൻസ് കുറിപ്പ് സേവ് ചെയ്യുക (GD- റഫറൻസ്)</button>' +
+      '<button class="chip warn" onclick="sendAction(\'skip_guidance\')">സേവ് വേണ്ട / അടുത്ത വിഷയം</button>' +
+      '</div>' +
+      '<div class="mini-note" style="margin-top:6px">GD- റഫറൻസ് നമ്മുടെ ഡെമോ ഡാറ്റാബേസിലെ ഗൈഡൻസ് കുറിപ്പ് മാത്രം — ഔദ്യോഗിക അപേക്ഷയോ പരാതിയോ സമർപ്പിച്ചതല്ല (<code>official_application_submitted=0</code>).</div>';
+  }
+  return h;
+}
+
+function renderUiCard(o) {
+  var card = o.ui_card;
+  if (!card) {
+    // Candidate chips from cat_candidates or sub_candidates if present without ui_card
+    if (o.cat_candidates && o.cat_candidates.length) return renderCategoryButtonsHtml(o.cat_candidates);
+    if (o.sub_candidates && o.sub_candidates.length) return renderSubButtonsHtml(o.sub_candidates);
+    return "";
+  }
+  var t = card.type;
+  if (t === "choose_category" || t === "category_browser") {
+    var cats = (card.categories && card.categories.length) ? card.categories : App.taxonomy;
+    return '<div class="official-note">19 ഔദ്യോഗിക WSS വിഭാഗങ്ങൾ — കോശികയിലെ ചെറിയ അക്ഷരം ഔദ്യോഗിക <code>name</code> ആണ് (മാറ്റാതെ):</div>' + renderCategoryButtonsHtml(cats);
+  }
+  if (t === "choose_subcategory") {
+    var subs = card.subcategories || [];
+    return '<div style="margin-top:10px;font-size:12.5px;font-weight:700;color:var(--g800)">ഔദ്യോഗിക ഉപവിഭാഗങ്ങൾ (' + esc(card.category_name_official || "") + '):</div>' + renderSubButtonsHtml(subs);
+  }
+  if (t === "final_confirmation") {
+    var h = '<div class="res-card" style="background:#f8fcfa;border-color:#6ee7b7"><h4 style="margin:0 0 4px;font-size:15px">📝 സ്ഥിരീകരിക്കാൻ മുമ്പ് ഒരിക്കൽ പരിശോധിക്കൂ</h4>';
+    h += '<div class="kv" style="margin-top:6px"><div>ഔദ്യോഗിക വിഭാഗം</div><div class="mono" style="font-size:12px">' + esc(card.category_name_official) + '</div>';
+    if (card.subcategory_en) h += '<div>ഉപവിഭാഗം</div><div>' + esc(card.subcategory_ml || "") + (card.subcategory_ml !== card.subcategory_en ? ' (<span class="mono" style="font-size:11.5px">' + esc(card.subcategory_en) + '</span>)' : '') + '</div>';
+    if (card.consumer_number) h += '<div>കൺസ്യൂമർ നമ്പർ</div><div class="mono">' + esc(card.consumer_number) + ' <span class="tag">SIMULATED</span></div>';
+    h += '</div>';
+    var items = card.summary_items || [];
+    for (var i = 0; i < items.length; i++) {
+      h += '<div class="sum-item"><div><b>' + esc(items[i].label_ml) + ':</b> ' + esc(items[i].value) + '</div>' +
+        (items[i].slot_key ? '<button class="icon-btn" onclick="editSlotAction(\'' + esc(items[i].slot_key) + '\')">മാറ്റുക</button>' : '') + '</div>';
+    }
+    if (card.destination_office) {
+      h += '<div class="sum-item"><div><b>റൂട്ട് ചെയ്യുന്ന ഓഫീസ്:</b> ' + (card.destination_office.is_fictional ? '<span class="fict-badge">FICTIONAL</span> ' : '') + esc(card.destination_office.name) + '</div></div>';
+    }
+    if (card.priority_label) {
+      h += '<div class="sum-item"><div><b>Priority:</b> ' + esc(card.priority_label) + ' <span class="tag">PROPOSED</span></div></div>';
+    }
+    h += '<div class="chips"><button class="chip" onclick="sendAction(\'confirm_final\', true)">✅ ശരി, രജിസ്റ്റർ ചെയ്യുക</button>' +
+      '<button class="chip warn" onclick="sendAction(\'confirm_final\', false)">✏️ മാറ്റം വേണം</button></div>' +
+      '<div class="mini-note">' + esc(card.honest_note_ml || "") + '</div></div>';
+    return h;
+  }
+  if (t === "complaint_success") {
+    return renderComplaintSuccessCard(card);
+  }
+  if (t === "emergency") {
+    return renderEmergencyCard(card);
+  }
+  if (t === "hazard_safety_check") {
+    return '<div class="emg-card"><h4>⚠️ സുരക്ഷാ നിർദ്ദേശം</h4><div>' + esc(card.safety_ml || "") + '</div>' + telButtonsHtml() + '</div>';
+  }
+  if (t === "human_support") {
+    var nums = card.numbers || [];
+    var th = '<div class="g-card" style="border-color:#93c5fd;background:#eff6ff"><h4>👤 ' + esc(card.title_ml || "ജീവനക്കാരുമായുള്ള സഹായം") + '</h4>';
+    th += '<div class="tel-row">';
+    for (var j = 0; j < nums.length; j++) {
+      th += '<a class="tel-btn blue" href="tel:' + esc(String(nums[j].number).replace(/[^0-9]/g, "")) + '"><span class="num">' + esc(nums[j].number) + '</span><span class="lbl">' + esc(nums[j].label_ml) + '</span></a>';
+    }
+    th += '</div><div class="mini-note" style="margin-top:8px">1912 — കേരളത്തിനുള്ളിൽ; മലയാളം CRA-യ്ക്ക് റെക്കോർഡ് സന്ദേശത്തിന് ശേഷം <b>19</b> ഡയൽ ചെയ്യുക.</div>' +
+      (card.honest_note_ml ? '<div class="honesty-note">' + esc(card.honest_note_ml) + '</div>' : '') +
+      (card.reference ? '<div class="mini-note">ഡെമോ റെക്കോർഡ് റഫറൻസ്: <b class="mono">' + esc(card.reference) + '</b> (ഔദ്യോഗിക ടിക്കറ്റല്ല)</div>' : '') + '</div>';
+    return th;
+  }
+  if (t === "guidance_saved") {
+    return '<div class="res-card" style="background:#eff6ff;border-color:#93c5fd"><h4 style="margin:0">📘 ഗൈഡൻസ് കുറിപ്പ് ഡെമോ ഡാറ്റാബേസിൽ സേവ് ചെയ്തു</h4>' +
+      '<div class="res-ref" style="color:#1e40af;margin-top:4px">' + esc(card.reference_number) + '</div>' +
+      '<div style="font-size:13px;margin-top:4px"><b>official_application_submitted = 0</b> · ഔദ്യോഗിക അപേക്ഷ അല്ലെങ്കിൽ പരാതി ടിക്കറ്റല്ല.</div>' +
+      (card.fee_text ? '<div class="fee-box ' + (card.fee_is_verified ? "fee-ok" : "fee-un") + '"><b>ഫീസ് വിവരം (' + (card.fee_is_verified ? "പരിശോധിച്ചത്" : "പരിശോധിക്കാത്തത്") + '):</b><br>' + esc(card.fee_text) + '</div>' : '') +
+      (card.honest_message_ml ? '<div class="honesty-note">' + esc(card.honest_message_ml) + '</div>' : '') +
+      '<div class="chips"><button class="chip" onclick="trackRefQuick(\'' + esc(card.reference_number) + '\')">🔎 ഈ കുറിപ്പിന്റെ റീക്കോർഡ് കാണുക</button><button class="chip" onclick="sendAction(\'new_topic\')">പുതിയ വിഷയം</button></div></div>';
+  }
+  if (t === "duplicate_prevented") {
+    return '<div class="g-card" style="border-color:#fbbf24;background:#fffbeb"><h4 style="margin:0;color:#92400e">⚠️ ഡുപ്ലിക്കേറ്റ് പരാതി കണ്ടെത്തി</h4>' +
+      '<div class="kv" style="margin-top:8px">' +
+      '<div>നിലവിലെ റഫറൻസ്</div><div class="mono" style="font-weight:800">' + esc(card.existing_reference_number || "") + '</div>' +
+      '<div>നിലവിലെ സ്ഥിതി</div><div>' + esc(card.existing_status || "") + '</div>' +
+      '<div>ഓഫീസ്</div><div>' + esc(card.existing_office_name || "") + '</div>' +
+      '</div><div class="mini-note" style="margin-top:6px">അതേ കണക്ഷനിൽ/സ്ഥലത്ത് 24 മണിക്കൂറിനുള്ളിൽ ഒരേ വിഭാഗത്തിന്റെ പുതിയ ടിക്കറ്റ് തടയുകയാണ് (duplicate prevention).</div></div>';
+  }
+  if (t === "office_choice") {
+    var ofs = card.offices || App.fixtures.offices || [];
+    var oh = '<div style="margin-top:10px;font-size:12.5px;font-weight:700;color:var(--g800)">ഏത് FICTIONAL ഡെമോ ഓഫീസ് ആണെന്ന് നിങ്ങൾ തിരഞ്ഞെടുക്കൂ (തത്സമയം റാൻഡം ആയി റൂട്ട് ചെയ്യുന്നില്ല):</div><div class="opt-grid">';
+    for (var k = 0; k < ofs.length; k++) {
+      var o = ofs[k];
+      oh += '<button class="opt-btn" onclick="sendAction(\'select_office\', ' + o.id + ')">' +
+        '<span class="ml"><span class="fict-badge">FICTIONAL</span> ' + esc(o.code) + '</span>' +
+        '<span class="en">' + esc(o.official_display_name || o.name || "") + '</span></button>';
+    }
+    return oh + '</div>';
+  }
+  if (t === "edit_info_prompt") {
+    var eh = '<div class="chips" style="margin-top:8px">';
+    for (var sk in SLOT_LABELS) {
+      if (SLOT_LABELS.hasOwnProperty(sk)) {
+        eh += '<button class="chip small" onclick="editSlotAction(\'' + sk + '\')">' + esc(SLOT_LABELS[sk]) + '</button>';
+      }
+    }
+    return eh + '</div>';
+  }
+  if (t === "consumer_number_prompt") {
+    var nums = card.demo_consumer_numbers || [];
+    var nh = '<div class="mini-note" style="margin-top:8px"><span class="synth-badge">SYNTHETIC</span> ഡെമോ നമ്പർ ടെസ്റ്റ് ചെയ്യാൻ (ഒരു നമ്പർ ടാപ്പ് ചെയ്യൂ — പിന്നെ പേര് പറയാൻ ചോദിക്കും, പേര് നമ്പറിൽ നിന്ന് സ്വയം പ്രദർശിപ്പിക്കില്ല):</div><div class="chips">';
+    for (var n = 0; n < nums.length; n++) {
+      nh += '<button class="chip small mono" onclick="sendText(\'' + esc(nums[n]) + '\')">' + esc(nums[n]) + '</button>';
+    }
+    return nh + '</div>';
+  }
+  if (t === "reference_reminder") {
+    var rref = card.reference_number || "";
+    if (!rref) return "";
+    return '<div class="mini-note" style="margin-top:8px"><button class="chip small" onclick="trackRefQuick(\'' + esc(rref) + '\')">🔎 ' + esc(rref) + ' സ്ഥിതി കാണുക</button></div>';
+  }
+  if (t === "registration_blocked") {
+    var mf = card.missing_fields || [];
+    if (!mf.length) return "";
+    var labels = [];
+    for (var m = 0; m < mf.length; m++) labels.push(SLOT_LABELS[mf[m]] || mf[m]);
+    return '<div class="mini-note" style="margin-top:8px">നൽകാനാവശ്യമുള്ള വിവരങ്ങൾ: <b>' + esc(labels.join(", ")) + '</b></div>';
+  }
+  if (t === "location_prompt") {
+    return '<div class="chips" style="margin-top:8px">' +
+      '<button class="chip small" onclick="sendText(\'ധർമ്മാടം റോഡിൽ\')">📍 ഉദാ: ധർമ്മാടം റോഡിൽ</button>' +
+      '<button class="chip small" onclick="sendText(\'തലശ്ശേരി ബീച്ച് റോഡിൽ\')">📍 ഉദാ: തലശ്ശേരി ബീച്ച് റോഡിൽ</button></div>';
+  }
+  return "";
+}
+
+function renderCategoryButtonsHtml(cats) {
+  var html = '<div class="opt-grid">';
+  for (var i = 0; i < cats.length; i++) {
+    var c = cats[i];
+    var group = c.routing_group || inferGroup(c);
+    var bCls = group === "A" ? "bg-A" : (group === "B" ? "bg-B" : (group === "EMG" ? "bg-E" : (group === "HAZ" ? "bg-H" : "bg-G")));
+    var bTxt = group === "A" ? "Group A" : (group === "B" ? "Group B" : (group === "EMG" ? "#10 അടിയന്തരം" : (group === "HAZ" ? "#11 ഹസാർഡ്" : "ഗൈഡൻസ്")));
+    html += '<button class="opt-btn" onclick="chooseCategoryById(' + c.id + ')">' +
+      '<span class="ml">' + (c.ordinal ? esc(c.ordinal) + '. ' : "") + esc(c.display_name_ml || c.name) + '</span>' +
+      '<span class="en">' + esc(c.name) + '</span>' +
+      '<span class="badge ' + bCls + '">' + bTxt + '</span>' +
+      '</button>';
+  }
+  return html + '</div>';
+}
+
+function inferGroup(c) {
+  var o = Number(c.ordinal || 0);
+  if (o === 1 || o === 5 || o === 6 || o === 7 || o === 8) return "A";
+  if (o === 2 || o === 3 || o === 4 || o === 9) return "B";
+  if (o === 10) return "EMG";
+  if (o === 11) return "HAZ";
+  return "GUIDE";
+}
+
+function chooseCategoryById(id) {
+  sendAction("choose_category", id);
+}
+
+function renderSubButtonsHtml(subs) {
+  var html = '<div class="opt-grid">';
+  for (var i = 0; i < subs.length; i++) {
+    var s = subs[i];
+    var bg = "bg-G";
+    var label = s.badge_ml || "ഗൈഡൻസ് മാത്രം";
+    if (label.indexOf("Group A") !== -1 || s.handler_type === "direct") bg = (label.indexOf("ഗൈഡൻസ്") !== -1 ? "bg-G" : "bg-A");
+    else if (label.indexOf("Group B") !== -1 || s.handler_type === "public_report") bg = (label.indexOf("ഗൈഡൻസ്") !== -1 ? "bg-G" : "bg-B");
+    if (label.indexOf("ഗൈഡൻസ്") !== -1) bg = "bg-G";
+    var mlExtra = (s.display_label_ml || (s.name_ml && s.name_ml !== s.display_name_en ? s.name_ml : ""));
+    html += '<button class="opt-btn" onclick="sendAction(\'choose_subcategory\', ' + s.id + ')">' +
+      '<span class="en" style="font-size:12px;color:#0b3d2e;font-weight:700">' + esc(s.display_name_en || s.name_en) + '</span>' +
+      (mlExtra ? '<span class="ml" style="font-size:12.5px;font-weight:600;margin-top:2px">' + esc(mlExtra) + '</span>' : "") +
+      '<span class="badge ' + bg + '">' + esc(label) + '</span>' +
+      '</button>';
+  }
+  return html + '</div>';
+}
+
+function editSlotAction(slot) {
+  sendAction("edit_slot", slot, { slot: slot });
+}
+
+function telButtonsHtml() {
+  return '<div class="tel-row">' +
+    '<a class="tel-btn" href="tel:9496010101"><span class="num">9496010101</span><span class="lbl">KSEB വൈദ്യുതി അപകട സഹായം</span></a>' +
+    '<a class="tel-btn" href="tel:112"><span class="num">112</span><span class="lbl">Fire / Rescue / Emergency</span></a>' +
+    '<a class="tel-btn alt" href="tel:1912"><span class="num">1912</span><span class="lbl">KSEB 24x7 ഹെൽപ്പ്</span></a>' +
+    '</div>';
+}
+
+function renderEmergencyCard(card) {
+  var h = '<div class="emg-card"><h4>🚨 ' + esc(card.title_ml || "അടിയന്തര അപകടം — ഉടൻ സഹായം വിളിക്കുക!") + '</h4>';
+  var bullets = card.safety_bullets_ml || [];
+  if (bullets.length) {
+    h += "<ul>";
+    for (var i = 0; i < bullets.length; i++) h += "<li>" + esc(bullets[i]) + "</li>";
+    h += "</ul>";
+  }
+  if (card.safety_ml) h += '<div style="font-size:13.5px;color:#7f1d1d;margin:6px 0">' + esc(card.safety_ml) + "</div>";
+  if (card.numbers && card.numbers.length) {
+    h += '<div class="tel-row">';
+    for (var j = 0; j < card.numbers.length; j++) {
+      var n = card.numbers[j];
+      h += '<a class="tel-btn' + (n.primary ? "" : " alt") + '" href="tel:' + esc(String(n.number).replace(/[^0-9]/g, "")) + '"><span class="num">' + esc(n.number) + '</span><span class="lbl">' + esc(n.label_ml) + '</span></a>';
+    }
+    h += "</div>";
+  } else {
+    h += telButtonsHtml();
+  }
+  if (card.escalation_record && card.escalation_record.reference_number) {
+    h += '<div class="mini-note" style="margin-top:8px">ഡെമോ എസ്കലേഷൻ റിക്കോർഡ്: <b class="mono">' + esc(card.escalation_record.reference_number) + '</b> (Severity: ' + esc(card.escalation_record.severity || "Emergency") + ' — പരാതി ടിക്കറ്റ് അല്ല)</div>';
+  }
+  if (card.honest_note_ml) h += '<div class="honesty-note" style="background:#fff;border-color:#fca5a5;color:#7f1d1d;font-weight:700">' + esc(card.honest_note_ml) + '</div>';
+  h += '</div>';
+  return h;
+}
+
+function renderComplaintSuccessCard(card) {
+  return '<div class="res-card"><div style="font-size:12px;font-weight:700;color:var(--g800)">✅ നമ്മുടെ സ്വതന്ത്ര ഡെമോ ഡാറ്റാബേസിൽ രേഖപ്പെടുത്തി</div>' +
+    '<div class="res-ref">' + esc(card.reference_number) + '</div>' +
+    '<div style="margin-top:6px;display:flex;flex-wrap:wrap;gap:6px"><span class="st-badge st-Registered">' + esc(card.status) + '</span><span class="tag">is_official_kseb_ticket = 0</span></div>' +
+    '<div class="kv">' +
+    '<div>പരാതി തരം</div><div>' + esc(card.kind_label_ml || card.kind) + '</div>' +
+    '<div>ഔദ്യോഗിക വിഭാഗം</div><div class="mono" style="font-size:12px">' + esc(card.category_official) + '</div>' +
+    (card.subcategory ? '<div>ഉപവിഭാഗം</div><div>' + esc(card.subcategory) + '</div>' : "") +
+    '<div>റൂട്ട് ചെയ്ത ഓഫീസ്</div><div><span class="fict-badge">FICTIONAL</span> ' + esc(card.office_name) + '</div>' +
+    (card.consumer_number ? '<div>കൺസ്യൂമർ നമ്പർ</div><div class="mono">' + esc(card.consumer_number) + ' (SYNTHETIC)</div>' : '<div>കൺസ്യൂമർ നമ്പർ</div><div>ആവശ്യമില്ല (Group B / ഹസാർഡ് പൊതു റിപ്പോർട്ട്)</div>') +
+    (card.priority_label ? '<div>Priority</div><div>' + esc(card.priority_label) + ' <span class="tag">PROPOSED</span></div>' : '') +
+    '</div>' +
+    '<div class="honesty-note" style="margin-top:10px"><b>⚠️ ഔദ്യോഗിക ടിക്കറ്റല്ല:</b> ' + esc(card.standalone_notice_ml || "") + '<br><span style="font-size:11px">പരാതി സ്റ്റാറ്റസ് പിന്നീട് മാറ്റുന്നത് ഡാഷ്ബോർഡിൽ ലോഗിൻ ചെയ്ത ഉദ്യോഗസ്ഥരാണ് — സ്വയം Resolved ആകില്ല.</span></div>' +
+    '<div class="chips">' +
+    '<button class="chip small" onclick="trackRefQuick(\'' + esc(card.reference_number) + '\')">🔎 ടിക്കറ്റ് ട്രാക്ക് ചെയ്യുക</button>' +
+    '<button class="chip small" onclick="copyText(\'' + esc(card.reference_number) + '\')">📋 നമ്പർ കോപ്പി</button>' +
+    '<button class="chip small" onclick="sendAction(\'new_topic\')">➕ പുതിയ വിഷയം</button>' +
+    '</div></div>';
+}
+
+function renderGuidanceBundle(g) {
+  if (!g) return "";
+  var h = '<div class="g-card"><h4>📘 ' + esc(g.service_name_ml || g.service_name || "") + '</h4>' +
+    '<div class="chips" style="margin-top:6px"><span class="tag" style="background:#dcfce7;color:#166534">ℹ️ ഗൈഡൻസ് മാത്രം — ടിക്കറ്റ് റജിസ്റ്റർ ചെയ്യില്ല</span><span class="tag">official_application_submitted = 0</span></div>';
+  if (g.service_name) h += '<div class="mini-note">ഔദ്യോഗിക സേവന/വിഭാഗ റഫറൻസ്: <b class="mono">' + esc(g.service_name) + '</b></div>';
+  if (g.description_ml) h += '<div class="g-sec"><h5>വിവരം</h5><p>' + esc(g.description_ml) + '</p></div>';
+  if (g.eligibility_text) h += '<div class="g-sec"><h5>അർഹത</h5><p>' + esc(g.eligibility_text) + '</p></div>';
+  if (g.consumer_number_rule_note_ml) {
+    h += '<div class="mini-note" style="background:#f8fafc;padding:6px 8px;border-radius:8px;margin-top:8px">📌 ഔദ്യോഗിക WSS ഫോമിന്റെ നിയമം (consumer_number_required_on_official_form): ' + esc(g.consumer_number_rule_note_ml) + '<br><i>ശ്രദ്ധിക്കുക: നമ്മുടെ ഡെമോ ഗൈഡൻസ് കാണാൻ ആ കൺസ്യൂമർ നമ്പർ ആവശ്യമില്ല — ഗൈഡൻസിനായി ഈ സംവിധാനം കൺസ്യൂമർ നമ്പർ ചോദിക്കുന്നില്ല.</i></div>';
+  }
+  if (g.requirements_text) h += '<div class="g-sec"><h5>ശ്രദ്ധിക്കേണ്ട കാര്യങ്ങൾ / ആവശ്യങ്ങൾ</h5><p>' + esc(g.requirements_text) + '</p></div>';
+
+  var docs = g.documents || [];
+  if (docs.length) {
+    h += '<div class="g-sec"><h5>വേണ്ട രേഖകൾ (' + docs.length + ')</h5>';
+    for (var i = 0; i < docs.length; i++) {
+      var d = docs[i];
+      if (typeof d === "string") {
+        h += '<div class="doc-item" style="padding:6px 9px;margin-bottom:4px;font-size:12.5px">' + esc(d) + '</div>';
+      } else {
+        var main = d.name_ml || d.name || "";
+        h += '<details class="doc-item"><summary>' + (i + 1) + '. ' + esc(main) + '</summary>' +
+          (d.name && d.name !== main ? '<div><b>Official:</b> ' + esc(d.name) + '</div>' : '') +
+          (d.purpose_ml ? '<div>' + esc(d.purpose_ml) + '</div>' : '') +
+          (d.how_ml ? '<div><b>എങ്ങനെ:</b> ' + esc(d.how_ml) + '</div>' : '') +
+          (d.where_ml ? '<div><b>എവിടെ:</b> ' + esc(d.where_ml) + '</div>' : '') + '</details>';
+      }
+    }
+    h += '</div>';
+  }
+
+  var steps = g.steps || [];
+  if (steps.length) {
+    h += '<div class="g-sec"><h5>ചെയ്യേണ്ട ഘട്ടങ്ങൾ</h5><ol>';
+    for (var j = 0; j < steps.length; j++) h += "<li>" + esc(steps[j]) + "</li>";
+    h += "</ol></div>";
+  }
+
+  h += '<div class="fee-box ' + (g.fee_is_verified ? "fee-ok" : "fee-un") + '">' +
+    '<b>💰 ഫീസ് (' + (g.fee_is_verified ? "✔ ഔദ്യോഗിക സ്രോതസ്സിൽ പരിശോധിച്ചത് · fee_is_verified=1" : "⚠ പരിശോധിക്കാത്തത് · fee_is_verified=0") + '):</b><br>' +
+    esc(g.fee_text || "ഫീസ് ഔദ്യോഗിക ഓഫീസിൽ പരിശോധിക്കുക.") + '</div>';
+
+  h += '<div class="mini-note" style="margin-top:6px">⏱️ കർശന സമയപരിധി (SLA): <b>processing_time_verified = 0</b> — ഈ പ്രൊട്ടോടൈപ്പ് ഒരു സമയപരിധിയും ഉറപ്പുനൽകുന്നില്ല.</div>';
+
+  var linkUrl = g.source_url || g.portal_url || "https://wss.kseb.in/";
+  h += '<div class="g-sec"><h5>സ്രോതസ് & ഔദ്യോഗിക ലിങ്കുകൾ</h5>' +
+    '<div style="font-size:12px;color:#465e55">സ്രോതസ് പരിശോധിച്ച തീയതി: <b>' + esc(g.last_verified_date || "—") + '</b>' + (g.source_label ? " · " + esc(g.source_label) : "") + '</div>' +
+    '<div style="margin-top:6px;display:flex;flex-wrap:wrap;gap:8px">' +
+    (linkUrl.indexOf("https://") === 0 ? '<a class="chip small" href="' + esc(linkUrl) + '" target="_blank" rel="noopener noreferrer">🔍 ഔദ്യോഗിക സ്രോതസ് തുറക്കുക ↗</a>' : "") +
+    ((g.portal_url || "https://wss.kseb.in/").indexOf("https://") === 0 ? '<a class="chip small" href="' + esc(g.portal_url || "https://wss.kseb.in/") + '" target="_blank" rel="noopener noreferrer">🌐 KSEB WSS പോർട്ടൽ ↗</a>' : "") +
+    '</div></div>';
+
+  if (g.office_contact_info) h += '<div class="mini-note" style="margin-top:8px">📞 ബന്ധപ്പെടേണ്ടത്: ' + esc(g.office_contact_info) + '</div>';
+  if (g.honesty_footer_ml) h += '<div class="honesty-note">' + esc(g.honesty_footer_ml) + '</div>';
+  h += '</div>';
+  return h;
+}
+
+function triggerEmergencyAction() {
+  switchView("assistant");
+  sendAction("emergency", undefined, { text: "UI emergency button pressed by caller" });
+}
+
+function renderSidebarFixtures() {
+  var cs = App.fixtures.consumers || [];
+  var cHtml = "";
+  for (var i = 0; i < cs.length; i++) {
+    var c = cs[i];
+    cHtml += '<div class="cons-box">' +
+      '<div><span class="synth-badge">SYNTHETIC</span> <span class="tag mono">FIC-0' + esc(c.section_office_id || i % 6 + 1) + '</span></div>' +
+      '<div class="nm" style="margin-top:3px">' + esc(c.name_ml || c.name) + '</div>' +
+      '<div class="mono" style="font-size:11.5px;color:#3c554a">' + esc(c.consumer_number) + '</div>' +
+      '<div style="margin-top:4px;display:flex;flex-wrap:wrap;gap:4px">' +
+      '<button class="icon-btn" onclick="sendText(\'' + esc(c.consumer_number) + '\')" title="ഈ 13 അക്ക നമ്പർ മാത്രം ചാറ്റിൽ ടൈപ്പ് ചെയ്ത് അയക്കുന്നു">നമ്പർ അയക്കൂ</button>' +
+      '<button class="icon-btn" onclick="sendText(\'' + esc(String(c.name_ml || c.name).replace(/'/g, "")) + '\')" title="പരിശോധന ഘട്ടത്തിൽ ഈ പേര് അയക്കാം">പേര് അയക്കൂ</button>' +
+      '</div></div>';
+  }
+  document.getElementById("sidebarConsumers").innerHTML = cHtml || '<div class="mini-note">SYNTHETIC ഉപഭോക്താക്കൾ ലോഡ് ആയില്ല.</div>';
+
+  var ofs = App.fixtures.offices || [];
+  var oHtml = "";
+  for (var j = 0; j < ofs.length; j++) {
+    var o = ofs[j];
+    oHtml += '<div class="cons-box"><div><span class="fict-badge">FICTIONAL</span> <b class="mono">' + esc(o.code) + '</b></div>' +
+      '<div style="font-size:12px;font-weight:600;margin-top:3px">' + esc(o.name) + '</div>' +
+      '<div class="mini-note">' + esc(o.official_display_name || "") + '</div></div>';
+  }
+  document.getElementById("sidebarOffices").innerHTML = oHtml;
+}
+
+/* ---------------- Catalog & Procedures ---------------- */
+function loadCatalogOnce() {
+  if (App.taxonomy.length === 19) { renderCatalog(currentCatFilter); renderScopeCounts(); }
+  else apiFetch("/api/taxonomy").then(function (t) { App.taxonomy = t.categories || []; renderCatalog(currentCatFilter); renderScopeCounts(); });
+  if (!App.procedures.length) {
+    apiFetch("/api/procedures").then(function (p) { App.procedures = p.procedures || []; renderProcedures(); });
+  } else { renderProcedures(); }
+}
+
+function renderScopeCounts() {
+  var a = 0, b = 0, g = 0;
+  for (var i = 0; i < App.taxonomy.length; i++) {
+    var subs = App.taxonomy[i].subcategories || [];
+    for (var j = 0; j < subs.length; j++) {
+      var rm = subs[j].routing_mode;
+      if (rm === "group_a") a++;
+      else if (rm === "public_report") b++;
+      else if (rm === "guidance") g++;
+    }
+  }
+  document.getElementById("scopeCounts").innerHTML =
+    '<span class="pill light">Group A direct: <b>' + a + '</b> rules (5 categories)</span>' +
+    '<span class="pill blue">Group B public report: <b>' + b + '</b> rules (4 categories)</span>' +
+    '<span class="pill amber">Guidance only: <b>' + g + '</b> subcategories (never complaints)</span>' +
+    '<span class="pill red">#10 Emergency: hand-off only</span>' +
+    '<span class="pill" style="background:#fef3c7;color:#78350f;border-color:#fcd34d">#11 Non-immediate Hazard: safety confirm + location</span>';
+  if (a !== 17 || b !== 20 || g !== 51) renderScopeCountsCountRetry();
+}
+function renderScopeCountsCountRetry() { /* silent guard if taxonomy still loading */ }
+
+function renderCatalog(filter, btnEl) {
+  currentCatFilter = filter || currentCatFilter;
+  var q = (document.getElementById("catSearch").value || "").trim().toLowerCase();
+  var grid = document.getElementById("catGrid");
+  var html = "";
+  var shown = 0;
+  for (var i = 0; i < App.taxonomy.length; i++) {
+    var c = App.taxonomy[i];
+    var g = c.routing_group || inferGroup(c);
+    if (currentCatFilter !== "all") {
+      if (currentCatFilter === "GUIDE") {
+        if (g !== "GUIDE") continue;
+      } else if (g !== currentCatFilter) continue;
+    }
+    var subs = c.subcategories || [];
+    var cMatch = q && (c.name.toLowerCase().indexOf(q) !== -1 || (c.display_name_ml || "").indexOf(q) !== -1);
+    var filteredSubs = [];
+    for (var j = 0; j < subs.length; j++) {
+      var s = subs[j];
+      var sm = !q || cMatch || (s.display_name_en || "").toLowerCase().indexOf(q) !== -1 || (s.display_label_ml || s.name_ml || "").indexOf(q) !== -1;
+      if (sm) filteredSubs.push(s);
+    }
+    if (q && !cMatch && !filteredSubs.length) continue;
+    shown++;
+    var bCls = g === "A" ? "bg-A" : (g === "B" ? "bg-B" : (g === "EMG" ? "bg-E" : (g === "HAZ" ? "bg-H" : "bg-G")));
+    var bTxt = g === "A" ? "Group A · ഉപഭോക്തൃ പരാതി" : (g === "B" ? "Group B · പൊതു റിപ്പോർട്ട്" : (g === "EMG" ? "#10 അടിയന്തര എസ്കലേഷൻ" : (g === "HAZ" ? "#11 ഹസാർഡ് റിപ്പോർട്ട്" : "ഗൈഡൻസ് വിഭാഗം")));
+    html += '<div class="cat-card">' +
+      '<div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start;flex-wrap:wrap">' +
+      '<div><span class="tag mono">#' + c.ordinal + '</span></div>' +
+      '<span class="badge ' + bCls + '" style="padding:3px 8px;border-radius:6px;font-size:11px;font-weight:700">' + bTxt + '</span></div>' +
+      '<div class="mono" style="font-size:13.5px;font-weight:800;color:#0b3d2e;margin-top:8px;word-break:break-word">' + esc(c.name) + '</div>' +
+      '<div style="font-size:14px;font-weight:600;color:#2b4a3e;margin-top:3px">' + esc(c.display_name_ml || "") + '</div>' +
+      '<div style="margin-top:10px;border-top:1px dashed #e2e8f0;padding-top:8px">';
+    for (var k = 0; k < filteredSubs.length; k++) {
+      var sub = filteredSubs[k];
+      html += '<div style="padding:6px 8px;background:#f8fcfa;border-radius:8px;margin-bottom:5px;font-size:12px">' +
+        (sub.is_placeholder ? '<i style="color:#64748b">' + esc(sub.display_label_ml || "WSS-ൽ പ്രത്യേക ഉപവിഭാഗമില്ല") + '</i>' :
+          '<b class="mono" style="font-size:11.5px;color:#1e3a2f">' + esc(sub.display_name_en) + '</b>' +
+          (sub.display_label_ml ? '<div style="color:#3d574c;font-size:12px">' + esc(sub.display_label_ml) + '</div>' : "")) +
+        '<div style="margin-top:3px;color:#4b6359;font-size:11px">🏷️ ' + esc(sub.badge_ml || "") + '</div>' +
+        '</div>';
+    }
+    html += '</div><div style="margin-top:8px;display:flex;flex-wrap:wrap;gap:6px">' +
+      '<button class="btn btn-g btn-sm" onclick="tryCategoryFromCatalog(' + c.id + ')">ഈ വിഭാഗത്തിൽ തുടങ്ങുക</button>' +
+      '<button class="btn btn-o btn-sm" onclick="showCategoryProcedures(' + c.ordinal + ', \'' + esc(c.name).replace(/'/g, "") + '\')">സേവന ഗൈഡൻസ് പട്ടിക</button>' +
+      '</div></div>';
+  }
+  if (!App.taxonomy.length) html = '<div class="mini-note">വിഭാഗങ്ങൾ ലോഡ് ആകുന്നു…</div>';
+  else if (!shown) html = '<div class="mini-note">ഈ ഫിൽട്ടറിൽ വിഭാഗം കിട്ടിയില്ല.</div>';
+  grid.innerHTML = html;
+}
+
+function tryCategoryFromCatalog(catId) {
+  switchView("assistant");
+  if (App.state !== "GREETING" && App.state !== "ISSUE_IDENTIFICATION" && App.state !== "CLASSIFICATION") {
+    sendAction("new_topic");
+    setTimeout(function () { sendAction("choose_category", catId); }, 450);
+  } else {
+    sendAction("choose_category", catId);
+  }
+}
+
+function showCategoryProcedures(ordn, name) {
+  var list = [];
+  for (var i = 0; i < App.procedures.length; i++) {
+    var p = App.procedures[i];
+    if (p.category_id) {
+      var cat = findCatById(p.category_id);
+      if (cat && cat.ordinal === ordn) list.push(p);
+    }
+  }
+  var h = '<p style="font-size:13px;color:#465e55">Category <b class="mono">' + esc(name) + '</b> ബന്ധമുള്ള ഔദ്യോഗിക Procedure റഫറൻസുകൾ:</p>';
+  if (!list.length) h += '<div class="mini-note">ഈ വിഭാഗത്തിന് പ്രത്യേക subcategory procedure ref ഇല്ല (ഉദാ: group ലെ ടിക്കറ്റ് വിഭാഗങ്ങൾ).</div>';
+  for (var j = 0; j < list.length; j++) {
+    var pr = list[j];
+    h += '<div class="cons-box"><div><b>' + esc(pr.service_name_ml || pr.service_name) + '</b></div>' +
+      '<div class="mono" style="font-size:11px;color:#475569">' + esc(pr.service_name) + '</div>' +
+      '<div class="fee-box ' + (pr.fee_is_verified ? "fee-ok" : "fee-un") + '" style="margin-top:5px;font-size:12px">' + esc(pr.fee_text || "") + '</div></div>';
+  }
+  showModal("Procedure References — #" + ordn, h);
+}
+
+function findCatById(id) {
+  for (var i = 0; i < App.taxonomy.length; i++) if (App.taxonomy[i].id === id) return App.taxonomy[i];
+  return null;
+}
+
+function renderProcedures() {
+  var grid = document.getElementById("procGrid");
+  if (!grid) return;
+  var q = (document.getElementById("procSearch").value || "").trim().toLowerCase();
+  var ff = document.getElementById("procFeeFilter").value || "all";
+  var list = [];
+  for (var i = 0; i < App.procedures.length; i++) {
+    var p = App.procedures[i];
+    if (ff === "verified" && !p.fee_is_verified) continue;
+    if (ff === "unverified" && p.fee_is_verified) continue;
+    var hay = ((p.service_name || "") + " " + (p.service_name_ml || "") + " " + (p.description_ml || "")).toLowerCase();
+    if (q && hay.indexOf(q) === -1) continue;
+    list.push(p);
+  }
+  var html = "";
+  for (var j = 0; j < list.length; j++) {
+    var p = list[j];
+    html += '<div class="cat-card">' +
+      '<div style="font-weight:800;color:var(--g900);font-size:13.5px">' + esc(p.service_name_ml || p.service_name) + '</div>' +
+      '<div class="mono" style="font-size:10.8px;color:#566b63;margin-top:2px">' + esc(p.service_name) + '</div>' +
+      '<div style="font-size:12px;color:#374d43;margin-top:6px">' + esc((p.description_ml || "").slice(0, 220)) + ((p.description_ml || "").length > 220 ? "…" : "") + '</div>' +
+      '<div class="fee-box ' + (p.fee_is_verified ? "fee-ok" : "fee-un") + '" style="font-size:11.5px">' + esc(p.fee_text || "") + '</div>' +
+      '<div class="mini-note" style="margin-top:6px">source verified: <b>' + esc(p.last_verified_date) + '</b> · fee_is_verified=' + (p.fee_is_verified ? 1 : 0) + ' · processing_time_verified=' + (p.processing_time_verified ? 1 : 0) + '</div>' +
+      '<div style="margin-top:8px;display:flex;flex-wrap:wrap;gap:6px">' +
+      (p.source_url ? '<a class="btn btn-o btn-sm" href="' + esc(p.source_url) + '" target="_blank" rel="noopener noreferrer">സ്രോതസ് ↗</a>' : "") +
+      '<button class="btn btn-g btn-sm" onclick="showProcedureDetail(' + p.id + ')">വിശദാംശങ്ങൾ</button>' +
+      '</div></div>';
+  }
+  grid.innerHTML = html || '<div class="mini-note">പൊരുത്തപ്പെടുന്ന റഫറൻസ് ഇല്ല.</div>';
+}
+
+function showProcedureDetail(id) {
+  var p = null;
+  for (var i = 0; i < App.procedures.length; i++) if (App.procedures[i].id === id) p = App.procedures[i];
+  if (!p) return;
+  var h = '<div style="font-size:13.5px;line-height:1.65">' +
+    '<h4 style="margin:0;color:var(--g900)">' + esc(p.service_name_ml || p.service_name) + '</h4>' +
+    '<div class="mono" style="font-size:12px;color:#566b63;margin-bottom:10px">' + esc(p.service_name) + '</div>' +
+    '<p><b>വിവരം:</b> ' + esc(p.description_ml || "—") + '</p>' +
+    '<p><b>അർഹത:</b> ' + esc(p.eligibility_text || "—") + '</p>' +
+    '<p><b>ആവശ്യങ്ങൾ:</b> ' + esc(p.application_requirements_text || "—") + '</p>';
+  var docs = p.documents || [];
+  if (docs.length) {
+    h += "<h4 style='margin:10px 0 4px;font-size:14px'>രേഖകൾ (" + docs.length + ")</h4><ul>";
+    for (var j = 0; j < docs.length; j++) {
+      var d = docs[j];
+      h += "<li>" + esc(typeof d === "string" ? d : (d.name_ml || d.name)) + "</li>";
+    }
+    h += "</ul>";
+  }
+  var st = p.steps || [];
+  if (st.length) {
+    h += "<h4 style='margin:10px 0 4px;font-size:14px'>ഘട്ടങ്ങൾ</h4><ol>";
+    for (var k = 0; k < st.length; k++) h += "<li>" + esc(st[k]) + "</li>";
+    h += "</ol>";
+  }
+  h += '<div class="fee-box ' + (p.fee_is_verified ? "fee-ok" : "fee-un") + '"><b>fee_is_verified=' + (p.fee_is_verified ? 1 : 0) + '</b><br>' + esc(p.fee_text) + '</div>' +
+    '<div class="mini-note" style="margin-top:8px">Source verified date: <b>' + esc(p.last_verified_date) + '</b> · processing_time_verified = 0</div>';
+  if (p.source_url) h += '<div style="margin-top:8px"><a class="btn btn-p btn-sm" href="' + esc(p.source_url) + '" target="_blank" rel="noopener noreferrer">ഔദ്യോഗിക സ്രോതസ് തുറക്കുക ↗</a></div>';
+  h += "</div>";
+  showModal("ഔദ്യോഗിക Procedure റഫറൻസ് #" + p.id, h);
+}
+
+/* ---------------- Track View ---------------- */
+function trackRefQuick(ref) {
+  switchView("track");
+  document.getElementById("trackInput").value = ref;
+  doTrack();
+}
+
+function doTrack() {
+  var ref = (document.getElementById("trackInput").value || "").trim();
+  var out = document.getElementById("trackResult");
+  if (!ref) { toast("റഫറൻസ് നമ്പർ നൽകൂ."); return; }
+  var isGd = ref.toUpperCase().indexOf("GD") === 0;
+  out.innerHTML = '<div class="mini-note">നോക്കുന്നു…</div>';
+  apiFetch(isGd ? "/api/guidance/track?ref=" + encodeURIComponent(ref) : "/api/complaints/track?ref=" + encodeURIComponent(ref)).then(function (res) {
+    var r = res.result || {};
+    if (isGd) {
+      out.innerHTML = '<div class="g-card" style="margin-top:0"><h4>📘 ' + esc(r.reference_number) + '</h4>' +
+        '<div class="kv">' +
+        '<div>സംബന്ധിച്ച വിഷയം</div><div>' + esc(r.requested_topic || r.subcategory_text || "—") + '</div>' +
+        '<div>തീയതി</div><div>' + esc(r.created_at || "") + '</div>' +
+        '<div>ഔദ്യോഗിക അപേക്ഷ സമർപ്പിച്ചോ</div><div><b>ഇല്ല</b> (official_application_submitted=' + esc(r.official_application_submitted) + ')</div>' +
+        '</div><div class="fee-box ' + (r.fee_is_verified ? "fee-ok" : "fee-un") + '">' + esc(r.fee_text || "") + '</div>' +
+        '<div class="honesty-note">' + esc(res.note_ml || "") + '</div></div>';
+    } else {
+      var hist = r.history || [];
+      var hHtml = "";
+      for (var i = 0; i < hist.length; i++) {
+        hHtml += '<div class="tl-item"><b>' + esc(hist[i].old_status || "പുതിയ രജിസ്ട്രേഷൻ") + ' → ' + esc(hist[i].new_status) + '</b><div class="mini-note">' + esc(hist[i].changed_at) + '</div></div>';
+      }
+      out.innerHTML = '<div class="res-card" style="margin-top:0"><h4 style="margin:0">' + esc(r.reference_number) + '</h4>' +
+        '<div style="margin:6px 0"><span class="st-badge st-' + esc(String(r.status).replace(/ /g, "")) + '">' + esc(r.status) + '</span> <span class="tag">is_official_kseb_ticket = 0</span></div>' +
+        '<div class="kv">' +
+        '<div>വിഭാഗം</div><div>' + esc(r.category_ml || "") + ' (<b class="mono" style="font-size:12px">' + esc(r.category_name) + '</b>)</div>' +
+        '<div>റൂട്ട് ചെയ്ത ഓഫീസ്</div><div><span class="fict-badge">FICTIONAL</span> ' + esc(r.office_name || "") + '</div>' +
+        '<div>സ്ഥിതി അവസാനം മാറ്റിയത്</div><div>' + esc(r.updated_at || "") + '</div>' +
+        '</div><div class="honesty-note">' + esc(r.standalone_notice_ml || "") + '</div>' +
+        '<h5 style="margin:10px 0 4px">സ്റ്റാറ്റസ് ചരിത്രം (History)</h5><div class="timeline">' + (hHtml || '<div class="mini-note">No history</div>') + '</div></div>';
+    }
+  }).catch(function (e) {
+    out.innerHTML = '<div class="emg-card" style="padding:10px"><b>കണ്ടെത്താനായില്ല:</b> ' + esc(e.message) + '</div>';
+  });
+}
+
+function copyText(t) {
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(t).then(function () { toast("കോപ്പി ചെയ്തു: " + t); }).catch(function () { fallbackCopy(t); });
+  } else fallbackCopy(t);
+}
+function fallbackCopy(t) {
+  try {
+    var ta = document.createElement("textarea");
+    ta.value = t; document.body.appendChild(ta); ta.select();
+    document.execCommand("copy"); document.body.removeChild(ta);
+    toast("കോപ്പി ചെയ്തു: " + t);
+  } catch (e) { toast(t); }
+}
+
+/* ---------------- Modal ---------------- */
+function showModal(title, html) {
+  document.getElementById("modalTitle").textContent = title;
+  document.getElementById("modalBody").innerHTML = html;
+  document.getElementById("modalRoot").classList.remove("hidden");
+}
+function closeModal() { document.getElementById("modalRoot").classList.add("hidden"); }
+
+/* ---------------- Voice Input: Browser ml-IN SpeechRecognition & MediaRecorder -> Sarvam STT ---------------- */
+var activeRec = null;
+var mediaRec = null;
+var mediaStream = null;
+var recChunks = [];
+var micSourceType = null; // 'browser_stt' or 'sarvam_stt'
+
+function toggleMic() {
+  var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (activeRec) { try { activeRec.stop(); } catch (e) {} return; }
+  if (SR) {
+    startBrowserSpeech(SR);
+  } else {
+    toast("ഈ ബ്രൗസറിൽ ബ്രൗസർ സ്പീച്ച് റെക്കഗ്നിഷൻ ഇല്ല — MediaRecorder → Sarvam STT ഉപയോഗിക്കുന്നു.");
+    startSarvamMediaRecorder("sarvam_stt");
+  }
+}
+
+function startBrowserSpeech(SR) {
+  try {
+    var rec = new SR();
+    activeRec = rec;
+    micSourceType = "browser_stt";
+    rec.lang = "ml-IN";
+    rec.interimResults = true;
+    rec.continuous = false;
+    var finalText = "";
+    document.getElementById("btnMic").classList.add("recording");
+    document.getElementById("btnMic").textContent = "⏹";
+    setSttStatus("🎙️ ബ്രൗസർ ml-IN റെക്കഗ്നിഷൻ കേൾക്കുന്നു… മലയാളത്തിൽ സംസാരിക്കൂ. നിർത്താൻ മൈക്കിൽ ടാപ്പ് ചെയ്യൂ.", "info");
+    rec.onresult = function (ev) {
+      var interim = "";
+      for (var i = ev.resultIndex; i < ev.results.length; i++) {
+        var r = ev.results[i];
+        if (r.isFinal) finalText += r[0].transcript + " ";
+        else interim += r[0].transcript;
+      }
+      document.getElementById("userInput").value = (finalText + interim).trim();
+      onInputChange();
+    };
+    rec.onerror = function (ev) {
+      setSttStatus("ബ്രൗസർ മൈക്രോഫോൺ റെക്കഗ്നിഷൻ പിശക്: " + (ev.error || "unknown") + ". ടെക്സ്റ്റ് ടൈപ്പ് ചെയ്യുക അല്ലെങ്കിൽ Sarvam STT ടെസ്റ്റ് ബട്ടൺ ഉപയോഗിക്കൂ.", "err");
+    };
+    rec.onend = function () {
+      activeRec = null;
+      document.getElementById("btnMic").classList.remove("recording");
+      document.getElementById("btnMic").textContent = "🎙️";
+      var t = document.getElementById("userInput").value.trim();
+      if (t) {
+        App.lastInputSource = "browser_stt";
+        setSttStatus("ബ്രൗസറിന്റെ ml-IN ട്രാൻസ്ക്രിപ്റ്റ് ഇപ്പോൾ ടെക്സ്റ്റ് ബോക്സിലുണ്ട് (Sarvam STT അല്ല — ബ്രൗസർ ഫീച്ചർ ആണ്). വാക്കുകൾ ശരിയാണോ എന്ന് പരിശോധിച്ച് 'അയക്കുക' അമർത്തൂ.", "warn");
+      } else {
+        setSttStatus("ശബ്ദം റെക്കഗ്നൈസ് ചെയ്യാനായില്ല — വീണ്ടും ശ്രമിക്കുക അല്ലെങ്കിൽ ടൈപ്പ് ചെയ്യൂ.", "warn");
+      }
+    };
+    rec.start();
+  } catch (e) {
+    activeRec = null;
+    document.getElementById("btnMic").classList.remove("recording");
+    document.getElementById("btnMic").textContent = "🎙️";
+    setSttStatus("മൈക്രോഫോൺ തുടങ്ങാനായില്ല (" + e.message + ") — ടെക്സ്റ്റ് ഉപയോഗിക്കൂ.", "err");
+  }
+}
+
+function toggleSarvamRecorder() {
+  if (mediaRec && mediaRec.state !== "inactive") {
+    try { mediaRec.stop(); } catch (e) {}
+    return;
+  }
+  startSarvamMediaRecorder("sarvam_stt");
+}
+
+function startSarvamMediaRecorder(src) {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    setSttStatus("ബ്രൗസർ മൈക്രോഫോൺ API (getUserMedia) സപ്പോർട്ട് ചെയ്യുന്നില്ല (secure context ആവശ്യമാണ്) — ടെക്സ്റ്റ് ഉപയോഗിക്കൂ.", "err");
+    return;
+  }
+  navigator.mediaDevices.getUserMedia({ audio: true }).then(function (stream) {
+    mediaStream = stream;
+    micSourceType = src || "sarvam_stt";
+    recChunks = [];
+    var mime = "";
+    if (window.MediaRecorder && MediaRecorder.isTypeSupported("audio/webm;codecs=opus")) mime = "audio/webm;codecs=opus";
+    else if (window.MediaRecorder && MediaRecorder.isTypeSupported("audio/webm")) mime = "audio/webm";
+    else if (window.MediaRecorder && MediaRecorder.isTypeSupported("audio/mp4")) mime = "audio/mp4";
+    try {
+      mediaRec = mime ? new MediaRecorder(stream, { mimeType: mime }) : new MediaRecorder(stream);
+    } catch (e) {
+      mediaRec = new MediaRecorder(stream);
+    }
+    document.getElementById("btnMic").classList.add("recording");
+    document.getElementById("btnSarvamStt").classList.add("btn-r");
+    document.getElementById("btnSarvamStt").textContent = "⏹ റെക്കോർഡിംഗ് നിർത്തുക";
+    setSttStatus("🔴 മൈക്രോഫോൺ ഓഡിയോ റെക്കോർഡുചെയ്യുന്നു… വീണ്ടും അമർത്തി നിർത്തുക.", "warn");
+    mediaRec.ondataavailable = function (e) { if (e.data && e.data.size) recChunks.push(e.data); };
+    mediaRec.onstop = function () {
+      cleanupMediaStream();
+      var blob = new Blob(recChunks, { type: mediaRec.mimeType || "audio/webm" });
+      blobToBase64(blob).then(function (b64) {
+        setSttStatus("സർവർ Sarvam STT (saaras:v4)-ക്ക് ഓഡിയോ അയക്കുന്നു…", "info");
+        return apiFetch("/api/voice/stt", "POST", { audio_b64: b64, filename: "voice.webm", mimeType: blob.type || "audio/webm" });
+      }).then(function (res) {
+        if (res.transcript && String(res.transcript).trim()) {
+          document.getElementById("userInput").value = String(res.transcript).trim();
+          onInputChange();
+          App.lastInputSource = "sarvam_stt";
+          setSttStatus("✔ Sarvam saaras:v4 ട്രാൻസ്ക്രിപ്റ്റ് ടെക്സ്റ്റ് ബോക്സിലുണ്ട് — പരിശോധിച്ച് 'അയക്കുക' അമർത്തൂ.", "info");
+        } else {
+          setSttStatus("ℹ️ " + (res.error_ml || "SARVAM_API_KEY ക്രമീകരിച്ചിട്ടില്ല (Mock Mode) — മൈക്രോഫോൺ ഓഡിയോയിൽ നിന്ന് ട്രാൻസ്ക്രിപ്റ്റ് സൃഷ്ടിച്ചില്ല. വ്യാജ വാക്കുകൾ ടൈപ്പ് ചെയ്യുന്നില്ല; ദയവായി ടെക്സ്റ്റ് ടൈപ്പ് ചെയ്യൂ അല്ലെങ്കിൽ ഡെമോ ബട്ടണുകൾ ഉപയോഗിക്കൂ."), "warn");
+        }
+      }).catch(function (e) {
+        setSttStatus("STT ആവശ്യം പൂർത്തിയാകില്ല: " + e.message, "err");
+      });
+    };
+    mediaRec.start();
+    setTimeout(function () {
+      if (mediaRec && mediaRec.state !== "inactive") { try { mediaRec.stop(); } catch (e) {} }
+    }, 45000);
+  }).catch(function (e) {
+    setSttStatus("മൈക്രോഫോൺ അനുമതി ലഭിച്ചില്ല: " + e.message + ". ടെക്സ്റ്റ് ടൈപ്പ് ചെയ്യൂ.", "err");
+  });
+}
+
+function cleanupMediaStream() {
+  if (mediaStream) {
+    try { mediaStream.getTracks().forEach(function (t) { t.stop(); }); } catch (e) {}
+    mediaStream = null;
+  }
+  document.getElementById("btnMic").classList.remove("recording");
+  document.getElementById("btnSarvamStt").classList.remove("btn-r");
+  document.getElementById("btnSarvamStt").textContent = "🎙️ MediaRecorder → Sarvam saaras:v4 STT";
+}
+
+function blobToBase64(blob) {
+  return new Promise(function (resolve, reject) {
+    var r = new FileReader();
+    r.onloadend = function () {
+      var s = String(r.result || "");
+      var idx = s.indexOf(",");
+      resolve(idx >= 0 ? s.slice(idx + 1) : s);
+    };
+    r.onerror = reject;
+    r.readAsDataURL(blob);
+  });
+}
+
+async function sendSimulatedTurn() {
+  if (!App.sessionKey) await startNewSession(false);
+  var phrase = document.getElementById("simPhraseSelect").value || "വീട്ടിൽ കറന്റില്ല";
+  appendBubble("user", phrase, { sttSimulated: true });
+  setBusy(true);
+  try {
+    var o = await apiFetch("/api/voice/turn", "POST", {
+      session_key: App.sessionKey,
+      simulate: true,
+      mock_transcript: phrase,
+      wantAudio: App.wantAudio
+    });
+    if (o.session_key) { App.sessionKey = o.session_key; safeSet("vk_seb_sk", o.session_key); }
+    handleTurnResult(o);
+  } catch (e) {
+    toast("Simulated turn error: " + e.message);
+  } finally { setBusy(false); }
+}
+
+/* ---------------- 3-Role Dashboards ---------------- */
+function quickLogin(username) {
+  var password = "";
+  if (username === "super_admin") password = "KSEB@Admin123";
+  else if (username.indexOf("_admin") !== -1) password = "KSEB@Office123";
+  else password = "KSEB@Staff123";
+  apiFetch("/api/auth/login", "POST", { username: username, password: password }).then(function (res) {
+    App.user = res.user;
+    App.token = res.token;
+    safeSet("vk_seb_tok", App.token);
+    App.dashTab = "summary";
+    toast("ലോഗിൻ വിജയിച്ചു — " + App.user.role);
+    renderDashShell();
+    loadDashTab();
+  }).catch(function (e) {
+    toast("Login പരാജയപ്പെട്ടു: " + e.message);
+  });
+}
+
+function logoutDash() {
+  apiFetch("/api/auth/logout", "POST", {}).catch(function () {});
+  App.user = null; App.token = null;
+  safeDel("vk_seb_tok");
+  document.getElementById("dashArea").classList.add("hidden");
+  document.getElementById("loginArea").classList.remove("hidden");
+  toast("ഡാഷ്ബോർഡിൽ നിന്ന് ലോഗ് ഔട്ട് ചെയ്തു.");
+}
+
+function refreshDash() {
+  loadDashTab();
+}
+
+function loadDash() {
+  if (App.user && App.token) {
+    apiFetch("/api/auth/me", "GET").then(function (m) {
+      App.user = m.user;
+      renderDashShell();
+      loadDashTab();
+    }).catch(function () {
+      App.user = null;
+      document.getElementById("dashArea").classList.add("hidden");
+      document.getElementById("loginArea").classList.remove("hidden");
+    });
+  } else {
+    document.getElementById("dashArea").classList.add("hidden");
+    document.getElementById("loginArea").classList.remove("hidden");
+  }
+}
+
+function renderDashShell() {
+  document.getElementById("loginArea").classList.add("hidden");
+  document.getElementById("dashArea").classList.remove("hidden");
+  document.getElementById("dashUserTitle").textContent = App.user.display_name || App.user.username;
+  document.getElementById("dashRolePill").textContent = App.user.role;
+  document.getElementById("dashScopePill").textContent = App.user.role === "Super Admin" ? "Scope: എല്ലാ 6 FICTIONAL ഓഫീസുകളും" : ("Scope: മാത്രം ഓഫീസ് #" + App.user.section_office_id + " (FICTIONAL)");
+  var tabs = [
+    ["summary", "📊 സംഗ്രഹം (Summary)"],
+    ["complaints", "📁 പരാതികൾ (Complaints)"],
+    ["guidance", "📘 ഗൈഡൻസ് കുറിപ്പുകൾ"],
+    ["escalations", "🚨 അടിയന്തര എസ്കലേഷനുകൾ"],
+    ["consumers", "👥 SYNTHETIC ഉപഭോക്താക്കൾ"]
+  ];
+  if (App.user.role === "Super Admin") {
+    tabs.push(["rules", "⚙️ Workflow Rules (90)"]);
+    tabs.push(["kb", "📚 Knowledge Base (58)"]);
+    tabs.push(["users", "🔐 യൂസർമാർ & Audit"]);
+  }
+  var h = "";
+  for (var i = 0; i < tabs.length; i++) {
+    h += '<button class="dtab' + (App.dashTab === tabs[i][0] ? " active" : "") + '" onclick="setDashTab(\'' + tabs[i][0] + '\')">' + tabs[i][1] + '</button>';
+  }
+  document.getElementById("dashTabs").innerHTML = h;
+}
+
+function setDashTab(t) {
+  App.dashTab = t;
+  renderDashShell();
+  loadDashTab();
+}
+
+function stBadgeHtml(status) {
+  var cls = "st-Registered";
+  if (status === "Under Review") cls = "st-UnderReview";
+  else if (status === "In Progress") cls = "st-InProgress";
+  else if (status === "Resolved") cls = "st-Resolved";
+  else if (status === "Closed") cls = "st-Closed";
+  return '<span class="st-badge ' + cls + '">' + esc(status) + "</span>";
+}
+
+function loadDashTab() {
+  var el = document.getElementById("dashContent");
+  el.innerHTML = '<div class="card"><div class="card-b mini-note">ലോഡ് ആകുന്നു…</div></div>';
+  var p = App.user.role === "Super Admin" ? "/api/dashboard/" : "/api/dashboard/";
+
+  if (App.dashTab === "summary") {
+    apiFetch(p + "summary", "GET").then(function (s) {
+      var stOrder = s.statuses || ["Registered", "Under Review", "In Progress", "Resolved", "Closed"];
+      var boxes = "";
+      for (var i = 0; i < stOrder.length; i++) {
+        boxes += '<div class="stat-box"><div class="n">' + (s.by_status[stOrder[i]] || 0) + '</div><div class="l">' + esc(stOrder[i]) + '</div></div>';
+      }
+      boxes += '<div class="stat-box" style="border-top-color:#2563eb"><div class="n">' + (s.guidance_total || 0) + '</div><div class="l">Guidance കുറിപ്പുകൾ (GD-)</div></div>' +
+        '<div class="stat-box" style="border-top-color:#dc2626"><div class="n">' + (s.escalations_total || 0) + '</div><div class="l">അടിയന്തര എസ്കലേഷനുകൾ</div></div>';
+      var kindHtml = "";
+      var kinds = s.by_kind || {};
+      for (var k in kinds) {
+        if (kinds.hasOwnProperty(k)) kindHtml += '<span class="chip small">' + esc(k) + ": <b>" + kinds[k] + "</b></span>";
+      }
+      var catRows = "";
+      var cats = s.by_category || [];
+      for (var j = 0; j < cats.length; j++) {
+        catRows += "<tr><td>" + esc(cats[j].ordinal) + "</td><td class='mono'>" + esc(cats[j].name) + "</td><td>" + esc(cats[j].display_name_ml || "") + "</td><td><b>" + cats[j].n + "</b></td></tr>";
+      }
+      var offHtml = "";
+      if (s.per_office) {
+        offHtml = '<div class="card" style="margin-top:14px"><div class="card-h"><h3>ഓഫീസ് തിരിച്ചുള്ള റിപ്പോർട്ട് (എല്ലാം FICTIONAL ഡെമോ ഓഫീസുകൾ)</h3></div><div class="card-b tbl-wrap"><table class="tbl"><thead><tr><th>Code</th><th>FICTIONAL ഓഫീസ്</th><th>മൊത്തം പരാതികൾ</th><th>സജീവ (Active)</th></tr></thead><tbody>';
+        for (var m = 0; m < s.per_office.length; m++) {
+          var o = s.per_office[m];
+          offHtml += "<tr><td class='mono'>" + esc(o.code) + "</td><td>" + esc(o.name || o.official_display_name) + "</td><td>" + o.total_complaints + "</td><td>" + o.active_complaints + "</td></tr>";
+        }
+        offHtml += "</tbody></table></div></div>";
+      }
+      el.innerHTML =
+        '<div class="honesty-note" style="margin-bottom:12px">ഈ റിപ്പോർട്ടുകൾ നമ്മുടെ സ്വതന്ത്ര പ്രൊട്ടോടൈപ്പ് ഡാറ്റാബേസിൽ ലോഗിൻ റോളിന് അനുമതിയുള്ള ഡാറ്റ മാത്രം നിന്നാണ്. കണ്ണടച്ച് (auto) ടിക്കറ്റുകൾ <b>Resolved</b> ആകില്ല — ഉദ്യോഗസ്ഥന്റെ മാനുവൽ അപ്ഡേറ്റാണ് ഏത് സ്റ്റാറ്റസ് മാറ്റവും നടത്തുന്നത്. കുറഞ്ഞത് ഒന്നും പെർഫോം ചെയ്തിട്ടില്ല.</div>' +
+        '<div class="stats-grid">' + boxes + '</div>' +
+        '<div class="card"><div class="card-h"><h3>പരാതി തരം തിരിച്ച് (Kind)</h3></div><div class="card-b"><div class="chips">' + (kindHtml || '<span class="mini-note">ഇതുവരെ ടിക്കറ്റുകളൊന്നുമില്ല — ഡെമോ ടിക്കറ്റ് ഉണ്ടാക്കാൻ "വോയ്‌സ് അസിസ്റ്റന്റ്" ടാബ് ഉപയോഗിക്കൂ.</span>') + '</div></div></div>' +
+        '<div class="card"><div class="card-h"><h3>വിഭാഗം തിരിച്ചുള്ള എണ്ണം</h3></div><div class="card-b tbl-wrap"><table class="tbl"><thead><tr><th>#</th><th>Official Category (verbatim)</th><th>Malayalam</th><th>എണ്ണം</th></tr></thead><tbody>' + (catRows || "<tr><td colspan='4' class='mini-note'>ഡാറ്റ ഇല്ല</td></tr>") + '</tbody></table></div></div>' +
+        offHtml;
+    }).catch(function (e) { el.innerHTML = '<div class="emg-card">' + esc(e.message) + '</div>'; });
+  }
+
+  else if (App.dashTab === "complaints") {
+    apiFetch("/api/dashboard/complaints", "GET").then(function (d) {
+      var stSel = '<select class="f-input" id="fltSt" onchange="filterDashRows()"><option value="">എല്ലാ സ്റ്റാറ്റസും</option>' +
+        '<option>Registered</option><option>Under Review</option><option>In Progress</option><option>Resolved</option><option>Closed</option></select>';
+      var offSel = "";
+      if (App.user.role === "Super Admin") {
+        offSel = '<select class="f-input" id="fltOff" onchange="filterDashRows()"><option value="">എല്ലാ FICTIONAL ഓഫീസുകളും</option>';
+        for (var oi = 1; oi <= 6; oi++) offSel += '<option value="' + oi + '">FIC-0' + oi + ' (office ' + oi + ')</option>';
+        offSel += "</select>";
+      }
+      App.dashCache.complaints = d.complaints || [];
+      var rowsHtml = renderDashComplaintRows(d.complaints || []);
+      el.innerHTML = '<div class="card"><div class="card-h"><h3>പരാതികൾ (' + (d.complaints || []).length + ') — ' + (App.user.role === "Super Admin" ? "എല്ലാ ഓഫീസുകൾ" : "സ്വന്തം ഓഫീസ് മാത്രം") + '</h3></div>' +
+        '<div class="card-b"><div class="filter-bar">' + stSel + offSel + '</div><div class="tbl-wrap"><table class="tbl"><thead><tr><th>Ref</th><th>Category (official)</th><th>Kind</th><th>Office</th><th>പ്രശ്നം / സ്ഥലം</th><th>Status</th><th>തീയതി</th><th>Action</th></tr></thead><tbody id="dashComplaintBody">' + rowsHtml + '</tbody></table></div></div></div>';
+    }).catch(function (e) { el.innerHTML = '<div class="emg-card">' + esc(e.message) + '</div>'; });
+  }
+
+  else if (App.dashTab === "guidance") {
+    apiFetch("/api/dashboard/guidance", "GET").then(function (d) {
+      var list = d.guidance || [];
+      var h = "";
+      for (var i = 0; i < list.length; i++) {
+        var g = list[i];
+        h += '<div class="cons-box" style="padding:12px"><div style="display:flex;flex-wrap:wrap;gap:8px;justify-content:space-between">' +
+          '<b class="mono" style="color:var(--g900);font-size:15px">' + esc(g.reference_number) + '</b>' +
+          '<span class="tag">official_application_submitted = ' + esc(g.official_application_submitted) + '</span></div>' +
+          '<div style="margin-top:4px;font-size:13px"><b>' + esc(g.subcategory_text) + '</b> · ' + esc(g.category_official_name) + '</div>' +
+          '<div class="mini-note">' + (g.office_name ? "ലിങ്ക് ഉള്ള FICTIONAL ഓഫീസ്: " + esc(g.office_name) : "ഉപഭോക്തൃ നമ്പർ കൊടുത്തിട്ടില്ലാത്ത ഗൈഡൻസ് — ഓഫീസ് ലിങ്ക് ഇല്ല") + ' · തീയതി: ' + esc(g.created_at || "") + '</div>' +
+          '<div class="fee-box ' + (g.fee_is_verified ? "fee-ok" : "fee-un") + '" style="font-size:12px">' + esc(g.fee_text || "") + '</div>' +
+          (g.source_url ? '<div style="margin-top:6px"><a href="' + esc(g.source_url) + '" target="_blank" rel="noopener noreferrer">സ്രോതസ് പരിശോധിച്ചത്: ' + esc(g.last_verified_date) + ' ↗</a></div>' : "") +
+          '</div>';
+      }
+      el.innerHTML = '<div class="card"><div class="card-h"><h3>ഗൈഡൻസ് കുറിപ്പുകൾ (Guidance Records)</h3></div><div class="card-b">' +
+        '<div class="mini-note" style="margin-bottom:10px">ഗൈഡൻസ് കുറിപ്പുകൾ എല്ലാം <b>official_application_submitted = 0</b> ആണ് — അവ ഔദ്യോഗിക അപേക്ഷകളോ പരാതികളോ അല്ല. ഓഫീസ് ഉദ്യോഗസ്ഥർക്ക് തങ്ങളുടെ ഓഫീസിന്റെ ഉപഭോക്താക്കളുമായി ബന്ധമുള്ള കുറിപ്പുകൾ മാത്രം കാണാം.</div>' +
+        (h || '<div class="mini-note">ഗൈഡൻസ് കുറിപ്പുകളൊന്നും ഇല്ല.</div>') + '</div></div>';
+    }).catch(function (e) { el.innerHTML = '<div class="emg-card">' + esc(e.message) + '</div>'; });
+  }
+
+  else if (App.dashTab === "escalations") {
+    apiFetch("/api/dashboard/escalations", "GET").then(function (d) {
+      var list = d.escalations || [];
+      var h = "";
+      for (var i = 0; i < list.length; i++) {
+        var e = list[i];
+        h += '<div class="cons-box" style="padding:12px;border-color:#fca5a5;background:#fffbfb">' +
+          '<div style="display:flex;flex-wrap:wrap;gap:8px;justify-content:space-between"><b class="mono">' + esc(e.reference_number) + '</b><span class="pill red" style="font-size:11px">' + esc(e.severity) + '</span></div>' +
+          '<div style="font-size:12.5px;margin-top:4px"><b>ഉണ്ടാക്കിയ കാരണം:</b> ' + esc(e.reason || "") + '</div>' +
+          '<div class="mini-note" style="margin-top:4px">സ്ഥല വിവരം: ' + esc(e.location_text || "—") + ' · ഔദ്യോഗിക നമ്പറുകൾ നൽകി: ' + esc(e.official_emergency_numbers || "") + '</div>' +
+          '<div class="honesty-note" style="font-size:11.5px">' + esc(e.routing_note || d.note_ml) + '</div>' +
+          '</div>';
+      }
+      el.innerHTML = '<div class="card"><div class="card-h"><h3>🚨 അടിയന്തര എസ്കലേഷൻ റെക്കോർഡുകൾ (Cat #10 / Emergency override)</h3></div><div class="card-b">' +
+        '<div class="mini-note" style="margin-bottom:10px">അടിയന്തര എസ്കലേഷനുകൾ ഇവിടെയാണ് സൂക്ഷിക്കുന്നത് (<b>escalation_records</b>) — പരാതി ടിക്കറ്റ് (<code>complaints</code>) ആയി കണ്ടെത്തില്ല. <b>0 ടിക്കറ്റുകൾ</b> എസ്‌ക്ലേഷനിൽ നിന്ന് ഉണ്ടാകും.</div>' +
+        (h || '<div class="mini-note">എസ്കലേഷൻ റെക്കോർഡുകളൊന്നും ഇല്ല.</div>') + '</div></div>';
+    }).catch(function (e) { el.innerHTML = '<div class="emg-card">' + esc(e.message) + '</div>'; });
+  }
+
+  else if (App.dashTab === "consumers") {
+    apiFetch("/api/dashboard/consumers", "GET").then(function (d) {
+      var cs = d.consumers || [];
+      var rows = "";
+      for (var i = 0; i < cs.length; i++) {
+        var c = cs[i];
+        rows += '<tr><td><span class="synth-badge">SYNTHETIC</span></td><td class="mono">' + esc(c.consumer_number) + '</td><td>' + esc(c.name_ml || "") + '</td><td>' + esc(c.connection_type || "") + '</td><td class="mono">FIC-0' + esc(c.section_office_id) + '</td></tr>';
+      }
+      el.innerHTML = '<div class="card"><div class="card-h"><h3>SYNTHETIC ഡെമോ ഉപഭോക്താക്കൾ (' + cs.length + ')</h3></div><div class="card-b"><div class="mini-note" style="margin-bottom:8px">' + esc(d.synthetic_notice || "") + '</div>' +
+        '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Label</th><th>Consumer No</th><th>Name (ML)</th><th>Connection Type</th><th>Office</th></tr></thead><tbody>' + rows + '</tbody></table></div></div></div>';
+    }).catch(function (e) { el.innerHTML = '<div class="emg-card">' + esc(e.message) + '</div>'; });
+  }
+
+  else if (App.dashTab === "rules" && App.user.role === "Super Admin") {
+    apiFetch("/api/admin/rules", "GET").then(function (d) {
+      var rs = d.rules || [];
+      App.dashCache.rules = rs;
+      renderRulesTable();
+    }).catch(function (e) { el.innerHTML = '<div class="emg-card">' + esc(e.message) + '</div>'; });
+  }
+
+  else if (App.dashTab === "kb" && App.user.role === "Super Admin") {
+    apiFetch("/api/procedures", "GET").then(function (p) {
+      App.procedures = p.procedures || [];
+      var h = "";
+      var arr = App.procedures;
+      for (var i = 0; i < arr.length; i++) {
+        var r = arr[i];
+        h += '<div class="cons-box" style="padding:10px"><div style="display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px"><b>' + esc(r.service_name_ml || r.service_name) + '</b>' +
+          '<span class="tag">fee_is_verified=' + (r.fee_is_verified ? 1 : 0) + '</span></div>' +
+          '<div class="mini-note">സ്രോതസ് verified: ' + esc(r.last_verified_date) + ' · Source URL: <span class="mono" style="font-size:11px">' + esc(r.source_url) + '</span></div>' +
+          '<div style="margin-top:6px"><button class="btn btn-g btn-sm" onclick="editProcedureModal(' + r.id + ')">✏️ Procedure വിശദാംശങ്ങൾ എഡിറ്റ് ചെയ്യുക</button></div></div>';
+      }
+      el.innerHTML = '<div class="card"><div class="card-h"><h3>Knowledge Base — 58 ഔദ്യോഗിക Procedure റഫറൻസുകൾ</h3></div><div class="card-b">' +
+        '<div class="honesty-note" style="margin-top:0"><b>സുരക്ഷാ നിയമം (Server-enforced):</b> <code>fee_is_verified</code> ടിക്ക് ചെയ്യാൻ <b>https://</b> ഔദ്യോഗിക സ്രോതസ് URL ഉണ്ടായിരിക്കണം. Processing time <code>processing_time_verified</code> എല്ലായ്പ്പോഴും 0 ആയി കാത്തുസൂക്ഷിക്കുക. എഡിറ്റ് ചെയ്യുമ്പോൾ ഓട്ടോമാറ്റികായി പുതിയ <code>last_verified_date</code> സേവ് ചെയ്യും.</div>' +
+        h + '</div></div>';
+    }).catch(function (e) { el.innerHTML = '<div class="emg-card">' + esc(e.message) + '</div>'; });
+  }
+
+  else if (App.dashTab === "users" && App.user.role === "Super Admin") {
+    Promise.all([apiFetch("/api/admin/users"), apiFetch("/api/admin/audit")]).then(function (arr) {
+      var u = arr[0].users || [], a = arr[1].audit || [];
+      var ur = "";
+      for (var i = 0; i < u.length; i++) {
+        ur += "<tr><td class='mono'>" + esc(u[i].username) + "</td><td>" + esc(u[i].display_name) + "</td><td>" + esc(u[i].role) + "</td><td>" + (u[i].section_office_id ? "FICTIONAL Office #" + u[i].section_office_id : "എല്ലാ ഓഫീസുകൾ (Central)") + "</td></tr>";
+      }
+      var ar = "";
+      for (var j = 0; j < a.length; j++) {
+        ar += "<tr><td class='mono' style='font-size:11px'>" + esc(a[j].created_at) + "</td><td>" + esc(a[j].actor_username) + " (" + esc(a[j].actor_role) + ")</td><td class='mono'>" + esc(a[j].action) + "</td><td style='font-size:11px;max-width:320px;word-break:break-all'>" + esc((a[j].details_json || "").slice(0, 160)) + "</td></tr>";
+      }
+      el.innerHTML = '<div class="card"><div class="card-h"><h3>ലോഗിൻ യൂസർമാർ (' + u.length + ')</h3></div><div class="card-b tbl-wrap"><table class="tbl"><thead><tr><th>Username</th><th>Display Name</th><th>Role</th><th>Office Scope</th></tr></thead><tbody>' + ur + '</tbody></table></div></div>' +
+        '<div class="card"><div class="card-h"><h3>Audit Log (അവസാന 200 നടപടികൾ)</h3></div><div class="card-b tbl-wrap"><table class="tbl"><thead><tr><th>സമയം</th><th>User & Role</th><th>Action</th><th>Details</th></tr></thead><tbody>' + ar + '</tbody></table></div></div>';
+    }).catch(function (e) { el.innerHTML = '<div class="emg-card">' + esc(e.message) + '</div>'; });
+  }
+}
+
+function filterDashRows() {
+  var st = (document.getElementById("fltSt") || {}).value || "";
+  var off = (document.getElementById("fltOff") || {}).value || "";
+  var all = App.dashCache.complaints || [];
+  var out = [];
+  for (var i = 0; i < all.length; i++) {
+    var c = all[i];
+    if (st && c.status !== st) continue;
+    if (off && String(c.section_office_id) !== String(off)) continue;
+    out.push(c);
+  }
+  document.getElementById("dashComplaintBody").innerHTML = renderDashComplaintRows(out);
+}
+
+function renderDashComplaintRows(list) {
+  if (!list.length) return '<tr><td colspan="8" class="mini-note">പരാതികളൊന്നുമില്ല. മുകളിൽ "വോയ്‌സ് അസിസ്റ്റന്റ്" ടാബിൽ നിന്ന് പുതിയ പരാതികൾ രജിസ്റ്റർ ചെയ്യൂ.</td></tr>';
+  var h = "";
+  for (var i = 0; i < list.length; i++) {
+    var c = list[i];
+    var desc = (c.location_text || c.description || c.subcategory_text || "").slice(0, 70);
+    h += '<tr><td class="mono" style="font-weight:700">' + esc(c.reference_number) + '</td>' +
+      '<td><b class="mono" style="font-size:11px">' + esc(c.category_name) + '</b><div class="mini-note">' + esc(c.category_ml || "") + '</div></td>' +
+      '<td style="font-size:11px">' + esc(c.kind) + '</td>' +
+      '<td><span class="fict-badge">FICTIONAL</span> ' + esc(c.office_code || ("#" + c.section_office_id)) + '</td>' +
+      '<td style="font-size:12px">' + esc(desc) + '</td>' +
+      '<td>' + stBadgeHtml(c.status) + '</td>' +
+      '<td style="font-size:11px">' + esc((c.created_at || "").slice(0, 16)) + '</td>' +
+      '<td><button class="btn btn-p btn-sm" onclick="openComplaintDetail(' + c.id + ')">വിവരം</button></td></tr>';
+  }
+  return h;
+}
+
+function openComplaintDetail(cid) {
+  apiFetch("/api/dashboard/complaints/" + cid, "GET", undefined, true).then(function (res) {
+    var c = res.complaint || {};
+    App.currentDetail = c;
+    var hist = c.history || [];
+    var hHtml = "";
+    for (var i = 0; i < hist.length; i++) {
+      hHtml += '<div class="tl-item"><b>' + esc(hist[i].old_status || "Start") + ' → ' + esc(hist[i].new_status) + '</b> · <span class="mono">' + esc(hist[i].changed_by) + '</span>' +
+        (hist[i].remarks ? '<div style="color:#3f564c">' + esc(hist[i].remarks) + '</div>' : '') +
+        '<div class="mini-note">' + esc(hist[i].changed_at) + '</div></div>';
+    }
+    var curIdx = ["Registered", "Under Review", "In Progress", "Resolved", "Closed"].indexOf(c.status);
+    var opts = "";
+    var sts = ["Registered", "Under Review", "In Progress", "Resolved", "Closed"];
+    for (var j = curIdx; j < sts.length; j++) {
+      opts += '<option value="' + sts[j] + '">' + sts[j] + (j === curIdx ? " (നിലവിലെ)" : "") + '</option>';
+    }
+    var h = '<div class="kv">' +
+      '<div>റഫറൻസ്</div><div class="mono" style="font-size:16px;font-weight:800">' + esc(c.reference_number) + '</div>' +
+      '<div>Status</div><div>' + stBadgeHtml(c.status) + '</div>' +
+      '<div>വിഭാഗം</div><div class="mono">' + esc(c.category_name) + '</div>' +
+      '<div>ഉപവിഭാഗം</div><div>' + esc(c.subcategory_display_en || c.subcategory_text || "") + '</div>' +
+      '<div>Office</div><div><span class="fict-badge">FICTIONAL</span> ' + esc(c.office_code || "") + ' — ' + esc(c.office_name) + '</div>' +
+      (c.consumer_number ? '<div>Consumer No</div><div class="mono">' + esc(c.consumer_number) + '</div>' : '<div>Consumer No</div><div>ആവശ്യമില്ല (Group B/ഹസാർഡ്)</div>') +
+      '<div>സ്ഥലം</div><div>' + esc(c.location_text || "—") + '</div>' +
+      '<div>പരാതി വിവരം</div><div>' + esc(c.description || "—") + '</div>' +
+      '<div>പരിശോധന രീതി</div><div>' + esc(c.verification_mode || "") + '</div>' +
+      '</div>';
+    if (c.consumer) {
+      h += '<div class="cons-box" style="margin-top:8px"><span class="synth-badge">SYNTHETIC</span> <b>' + esc(c.consumer.name_ml || "") + '</b> (' + esc(c.consumer.name) + ') — ' + esc(c.consumer.registered_address) + '</div>';
+    }
+    h += '<div class="honesty-note">' + esc(c.standalone_notice_ml || "") + '</div>';
+    h += '<h4 style="margin:12px 0 4px;font-size:14px">മാനുവൽ Status മാറ്റം (Forward-only)</h4>' +
+      '<div class="form-grid">' +
+      '<div class="form-field"><label>പുതിയ സ്റ്റാറ്റസ് (പഴയ സ്റ്റാറ്റസിലേക്ക് തിരികെ പോകാൻ കഴിയില്ല — Server 409 നൽകും)</label><select id="updStatusSel">' + opts + '</select></div>' +
+      '<div class="form-field" style="grid-column:1/-1"><label>Remarks (നോട്ട്സ് — ഉദ്യോഗസ്ഥന്റെ പേര് ഓട്ടോമാറ്റികം ലോഗ് ചെയ്യും)</label><textarea id="updRemarks" rows="2" placeholder="പരിശോധനയ്ക്ക് അയച്ചു…"></textarea></div>' +
+      '</div><div style="margin-top:8px"><button class="btn btn-p btn-sm" onclick="submitStatusUpdate(' + c.id + ')">💾 സ്റ്റാറ്റസ് സേവ് ചെയ്യുക</button>' +
+      (curIdx === 4 ? '<span class="mini-note" style="margin-left:8px">Closed ആണ് — ഇനി മറ്റൊരു സ്റ്റാറ്റസിലേക്കും മാറ്റാനാവില്ല.</span>' : "") + '</div>';
+    h += '<h4 style="margin:14px 0 4px;font-size:14px">സ്റ്റാറ്റസ് ചരിത്രം (complaint_status_history)</h4><div class="timeline">' + (hHtml || '<div class="mini-note">No rows</div>') + '</div>';
+    showModal("ടിക്കറ്റ് വിവരം — " + (c.reference_number || ""), h);
+  }).catch(function (e) {
+    toast("ആക്സസ് നിരസിച്ചു / പിശക്: " + e.message);
+  });
+}
+
+function submitStatusUpdate(cid) {
+  var newStatus = document.getElementById("updStatusSel").value;
+  var remarks = document.getElementById("updRemarks").value || "";
+  apiFetch("/api/dashboard/complaints/" + cid + "/status", "POST", { status: newStatus, remarks: remarks }, true).then(function (res) {
+    toast("സ്റ്റാറ്റസ് അപ്ഡേറ്റ് ചെയ്തു: " + newStatus);
+    openComplaintDetail(cid);
+    if (App.dashTab === "complaints") loadDashTab();
+  }).catch(function (e) {
+    toast("സ്റ്റാറ്റസ് മാറ്റം നിരസിച്ചു (" + e.status + "): " + e.message, 5500);
+  });
+}
+
+function renderRulesTable() {
+  var rs = App.dashCache.rules || [];
+  var el = document.getElementById("dashContent");
+  var rows = "";
+  for (var i = 0; i < rs.length; i++) {
+    var r = rs[i];
+    var mode = r.direct_registration_allowed ? "group_a" : (r.allow_public_report ? "public_report" : "guidance");
+    var badge = mode === "group_a" ? '<span class="pill light" style="font-size:11px">Group A direct</span>' : (mode === "public_report" ? '<span class="pill blue" style="font-size:11px">Group B public</span>' : '<span class="pill amber" style="font-size:11px">Guidance only</span>');
+    if (r.category_ordinal === 10 || r.category_ordinal === 11) badge = '<span class="pill red" style="font-size:11px">#' + r.category_ordinal + ' special</span>';
+    rows += '<tr><td>' + esc(r.category_ordinal) + '</td><td><b class="mono" style="font-size:11px">' + esc(r.category_name) + '</b></td>' +
+      '<td style="font-size:12px">' + (r.subcategory_en ? esc(r.subcategory_en) : '<i>WSS placeholder</i>') + '</td>' +
+      '<td>' + badge + '</td><td style="font-size:11.5px">' + esc(r.priority_label || "") + '<div class="mini-note">priority_is_proposed=1</div></td>' +
+      '<td class="mono" style="font-size:10.5px">' + esc(r.required_slots_json || "[]") + '</td>' +
+      '<td><button class="btn btn-p btn-sm" onclick="editRuleModal(' + r.id + ')">എഡിറ്റ്</button></td></tr>';
+  }
+  el.innerHTML = '<div class="card"><div class="card-h"><h3>⚙️ Workflow Rules — 90 Active Rules (Super Admin)</h3></div><div class="card-b">' +
+    '<div class="honesty-note" style="margin-top:0">🔒 Group A (17 direct), Group B (20 public report), 51 guidance-only നിയമങ്ങളുടെ അടിസ്ഥാന routing ഘടന (<code>direct_registration_allowed</code>, <code>allow_public_report</code>, <code>guidance_only</code>, <code>handler_type</code>, <code>consumer_number_required</code>) Excel Master Mapping-ൽ പൂട്ടിയതാണ്. ഡെമോ Settings-ൽ അവ മാറ്റാൻ സാധിക്കില്ല (403). എഡിറ്റ് ചെയ്യാൻ പറ്റുന്നത് <code>required_slots</code>, <code>optional_slots</code>, <code>priority_label</code>, <code>priority_rank</code>, <code>doc_guidance</code> എന്നിവ മാത്രം.</div>' +
+    '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Ord</th><th>Category (official)</th><th>Subcategory</th><th>Routing (Fixed)</th><th>Priority (PROPOSED)</th><th>Required Slots</th><th>Action</th></tr></thead><tbody>' + rows + '</tbody></table></div></div></div>';
+}
+
+function editRuleModal(rid) {
+  var r = null;
+  var rs = App.dashCache.rules || [];
+  for (var i = 0; i < rs.length; i++) if (rs[i].id === rid) r = rs[i];
+  if (!r) return;
+  var reqArr = [];
+  var optArr = [];
+  var docsArr = [];
+  try { reqArr = JSON.parse(r.required_slots_json || "[]"); } catch (e) {}
+  try { optArr = JSON.parse(r.optional_slots_json || "[]"); } catch (e) {}
+  try { docsArr = JSON.parse(r.doc_guidance_json || "[]"); } catch (e) {}
+
+  function mkChecks(cls, current) {
+    var h = "";
+    for (var j = 0; j < ALL_EDITABLE_SLOTS.length; j++) {
+      var sk = ALL_EDITABLE_SLOTS[j];
+      var chk = current.indexOf(sk) !== -1 ? " checked" : "";
+      h += '<label style="font-weight:500;font-size:12px;margin-right:10px;display:inline-block"><input type="checkbox" class="' + cls + '" value="' + sk + '"' + chk + '> ' + esc(SLOT_LABELS[sk] || sk) + '</label>';
+    }
+    return h;
+  }
+
+  var h = '<div style="font-size:13px">' +
+    '<div class="mono" style="font-weight:800">' + esc(r.category_name) + '</div>' +
+    '<div style="color:#465e55;margin-bottom:8px">' + esc(r.subcategory_en || "(WSS placeholder)") + '</div>' +
+    '<div class="honesty-note">Routing mode (🔒 Locked by Excel Mapping): <b>' + esc(r.rule_key) + '</b> · Consumer number required on rule: <b>' + (r.consumer_number_required ? "Yes" : "No") + '</b></div>' +
+    '<div class="form-grid" style="margin-top:10px">' +
+    '<div class="form-field"><label>Priority Label (PROPOSED)</label><input id="rlPrLabel" value="' + esc(r.priority_label || "") + '"></div>' +
+    '<div class="form-field"><label>Priority Rank (1–4, priority_is_proposed=1)</label><input type="number" min="1" max="4" id="rlPrRank" value="' + esc(r.priority_rank || 3) + '"></div>' +
+    '</div>' +
+    '<div class="form-field" style="margin-top:10px"><label>Required Slots (പൂരിപ്പിക്കേണ്ട ഘട്ടങ്ങൾ)</label><div style="border:1px solid #dbe7e1;padding:7px;border-radius:8px">' + mkChecks("reqChk", reqArr) + '</div></div>' +
+    '<div class="form-field" style="margin-top:10px"><label>Optional Slots</label><div style="border:1px solid #dbe7e1;padding:7px;border-radius:8px">' + mkChecks("optChk", optArr) + '</div></div>' +
+    '<div class="form-field" style="margin-top:10px"><label>Doc Guidance (രേഖ നിർദ്ദേശങ്ങൾ — ഒരാൾക്ക് ഒരു വരി)</label><textarea id="rlDocs" rows="3">' + esc(docsArr.join("\n")) + '</textarea></div>' +
+    '<div style="margin-top:12px"><button class="btn btn-p" onclick="saveRuleEdit(' + r.id + ')">💾 Rule സേവ് ചെയ്യുക</button></div></div>';
+  showModal("Workflow Rule എഡിറ്റ് — Rule #" + r.id, h);
+}
+
+function saveRuleEdit(rid) {
+  function sel(cls) {
+    var out = [], els = document.querySelectorAll("." + cls);
+    for (var i = 0; i < els.length; i++) if (els[i].checked) out.push(els[i].value);
+    return out;
+  }
+  var docs = (document.getElementById("rlDocs").value || "").split("\n").map(function (s) { return s.trim(); }).filter(Boolean);
+  var body = {
+    priority_label: document.getElementById("rlPrLabel").value,
+    priority_rank: parseInt(document.getElementById("rlPrRank").value || "3", 10),
+    required_slots: sel("reqChk"),
+    optional_slots: sel("optChk"),
+    doc_guidance: docs
+  };
+  apiFetch("/api/admin/rules/" + rid, "PUT", body, true).then(function () {
+    toast("Workflow rule അപ്ഡേറ്റ് ചെയ്തു — പുതിയ സെഷനുകൾക്ക് ഈ ക്രമീകരണം പ്രാബല്യം!");
+    closeModal();
+    loadDashTab();
+  }).catch(function (e) {
+    toast("നിരസിച്ചു (" + e.status + "): " + e.message, 5000);
+  });
+}
+
+function editProcedureModal(pid) {
+  var p = null;
+  var ps = App.procedures || [];
+  for (var i = 0; i < ps.length; i++) if (ps[i].id === pid) p = ps[i];
+  if (!p) return;
+  var docLines = [];
+  var docs = p.documents || [];
+  for (var j = 0; j < docs.length; j++) docLines.push(typeof docs[j] === "string" ? docs[j] : (docs[j].name_ml || docs[j].name));
+  var steps = (p.steps || []).join("\n");
+
+  var h = '<div class="form-field" style="margin-bottom:8px"><label>Malayalam Service Name</label><input id="kpTitle" value="' + esc(p.service_name_ml || "") + '"></div>' +
+    '<div class="form-field" style="margin-bottom:8px"><label>Malayalam Description</label><textarea id="kpDesc" rows="2">' + esc(p.description_ml || "") + '</textarea></div>' +
+    '<div class="form-field" style="margin-bottom:8px"><label>Documents (ഒരു വരിയിൽ ഒന്ന് — ഉപകരണപരമായി സൂക്ഷിക്കും)</label><textarea id="kpDocs" rows="3">' + esc(docLines.join("\n")) + '</textarea></div>' +
+    '<div class="form-field" style="margin-bottom:8px"><label>Steps (ഒരു വരിയിൽ ഒന്ന്)</label><textarea id="kpSteps" rows="3">' + esc(steps) + '</textarea></div>' +
+    '<div class="form-field" style="margin-bottom:8px"><label>Fee Text</label><textarea id="kpFee" rows="3">' + esc(p.fee_text || "") + '</textarea></div>' +
+    '<div class="form-field" style="margin-bottom:8px"><label>Source URL (https:// ആയിരിക്കണം)</label><input id="kpUrl" class="mono" value="' + esc(p.source_url || "https://wss.kseb.in/") + '"></div>' +
+    '<label style="font-size:12.5px;font-weight:600;color:#7a5200"><input type="checkbox" id="kpFeeVer"' + (p.fee_is_verified ? " checked" : "") + '> ഫീസ് ഔദ്യോഗിക സ്രോതസ്സിൽ പരിശോധിച്ചതാണ് (fee_is_verified=1) — ടിക്ക് ഇല്ലെങ്കിൽ വാചകം യഥാർത്ഥത്തിൽ fee_is_verified=0 ലേബൽ കാണിക്കും</label>' +
+    '<div class="mini-note" style="margin-top:8px">Source label (reference): ' + esc(p.source_label || "") + '</div>' +
+    '<div style="margin-top:12px"><button class="btn btn-p" onclick="saveProcedureEdit(' + p.id + ')">💾 Procedure സേവ് ചെയ്യുക</button></div>';
+  showModal("Knowledge Base എഡിറ്റ് — Ref #" + p.id, h);
+}
+
+function saveProcedureEdit(pid) {
+  // NOTE: procedure KB stores documents_json via server; build proper documents list from current refs
+  var p = null;
+  var ps = App.procedures || [];
+  for (var i = 0; i < ps.length; i++) if (ps[i].id === pid) p = ps[i];
+  var rawDocs = (document.getElementById("kpDocs").value || "").split("\n").map(function (s) { return s.trim(); }).filter(Boolean);
+  // Build JSON-safe objects (server encodes list via json.dumps)
+  var docObjs = rawDocs.map(function (line, idx) {
+    var existing = p && p.documents && p.documents[idx];
+    if (existing && typeof existing === "object" && (existing.name_ml || "") === line) return existing;
+    return { name: line, name_ml: line, purpose_ml: "KB എഡിറ്റ് — ഓഫീസ് പരിശോധന" };
+  });
+  var steps = (document.getElementById("kpSteps").value || "").split("\n").map(function (s) { return s.trim(); }).filter(Boolean);
+  var body = {
+    service_name_ml: document.getElementById("kpTitle").value,
+    description_ml: document.getElementById("kpDesc").value,
+    documents_json: docObjs,
+    steps_json: steps,
+    fee_text: document.getElementById("kpFee").value,
+    fee_is_verified: document.getElementById("kpFeeVer").checked ? 1 : 0,
+    source_url: document.getElementById("kpUrl").value
+  };
+  apiFetch("/api/admin/procedures/" + pid, "POST", body, true).then(function () {
+    toast("Procedure റഫറൻസ് സേവ് ചെയ്തു.");
+    closeModal();
+    apiFetch("/api/procedures").then(function (pr) { App.procedures = pr.procedures || []; renderProcedures(); });
+    loadDashTab();
+  }).catch(function (e) {
+    toast("നിരസിച്ചു (" + e.status + "): " + e.message, 6000);
+  });
+}
+
+// Close modal on Escape
+document.addEventListener("keydown", function (e) {
+  if (e.key === "Escape") closeModal();
+});
+
+window.addEventListener("load", boot);
+</script>
+</body>
+</html>

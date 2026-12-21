@@ -1,0 +1,4 @@
+# Optional — ONLY needed for LIVE Sarvam voice/LLM mode (STT saaras:v4, TTS bulbul:v3, LLM sarvam-105b-conversations).
+# Mock mode works with Python 3.10+ standard library ONLY (zero pip installs required).
+# Verified offline against sarvamai==0.1.52 API signatures.
+sarvamai>=0.1.52

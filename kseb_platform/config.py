@@ -1,0 +1,67 @@
+"""Central configuration for the standalone KSEB support platform."""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+
+ROOT_DIR = Path(__file__).resolve().parent.parent
+PKG_DIR = Path(__file__).resolve().parent
+DATA_DIR = ROOT_DIR / "data"
+DEFAULT_DB_PATH = DATA_DIR / "kseb_platform.sqlite3"
+MAPPING_XLSX_PATH = ROOT_DIR / "Voice2KSEB_Complaint_Mapping.xlsx"
+MAPPING_SNAPSHOT_PATH = PKG_DIR / "data" / "master_mapping_snapshot.json"
+WEB_DIR = PKG_DIR / "web"
+
+STT_MODEL = "saaras:v4"
+LLM_MODEL = "sarvam-105b-conversations"
+TTS_MODEL = "bulbul:v3"
+TTS_VOICES = {"shubh", "pooja", "ishita", "kavitha", "gokul", "aditya"}
+DEFAULT_TTS_VOICE = "shubh"
+
+# Standalone platform complaint statuses (per Master Development Prompt section 9 & 11).
+STATUSES = ("Registered", "Under Review", "In Progress", "Resolved", "Closed")
+
+# Local reference prefix for our standalone prototype database.
+# Always labelled: NOT an official KSEB complaint number.
+LOCAL_REF_PREFIX = "VK"
+
+VERIFIED_DATE_TODAY = "2026-12-21"
+MAPPING_SOURCE_DATE = "2026-09-22"
+
+SESSION_COOKIE_NAME = "vkseb_session"
+SESSION_TTL_SECONDS = 12 * 60 * 60  # 12 hours
+PBKDF2_ITERATIONS = 200_000
+
+
+def load_env_key() -> str:
+    """Load SARVAM_API_KEY from process environment or .env next to project root.
+
+    Never logs or returns the key to any frontend route.
+    """
+    env_file = ROOT_DIR / ".env"
+    if env_file.is_file():
+        try:
+            text = env_file.read_text(encoding="utf-8-sig")
+        except Exception:
+            text = ""
+        for raw in text.splitlines():
+            line = raw.strip()
+            if line.startswith("SARVAM_API_KEY="):
+                val = line.split("=", 1)[1].strip().strip('"').strip("'")
+                if val:
+                    os.environ.setdefault("SARVAM_API_KEY", val)
+                    break
+    return os.environ.get("SARVAM_API_KEY", "").strip()
+
+
+OFFICIAL_CHANNELS = {
+    "helpline_kerala": "1912",
+    "helpline_outside_kerala": "0471-2555544",
+    "cloud_telephony_ivr_whatsapp": "9496001912",
+    "emergency_electrical": "9496010101",
+    "emergency_fire_rescue": "112",
+    "wss_url": "https://wss.kseb.in/",
+    "wss_complaint_form_url": "https://wss.kseb.in/selfservices/showAnonymousComplaint.do",
+    "official_email": "ccc@kseb.in",
+}
