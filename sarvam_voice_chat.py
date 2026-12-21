@@ -882,6 +882,7 @@ def clean_for_speech(text: str) -> str:
     t = re.sub(r"https?://(?:www\.)?wss\.kseb\.in/?", "KSEB ഓൺലൈൻ പോർട്ടൽ", t, flags=re.IGNORECASE)
     t = re.sub(r"wss\.kseb\.in", "KSEB ഓൺലൈൻ പോർട്ടൽ", t, flags=re.IGNORECASE)
     t = re.sub(r"https?://[^\s]+", "", t)
+    t = re.sub(r"(?<![A-Za-z])WSS\s+പോർട്ടൽ", "KSEB ഓൺലൈൻ പോർട്ടൽ", t)
     t = re.sub(r"(?<![A-Za-z])WSS(?![A-Za-z])", "KSEB ഓൺലൈൻ പോർട്ടൽ", t)
     t = re.sub(r"(?<![A-Za-z])KSEB(?![A-Za-z])", "കെ എസ് ഇ ബി", t, flags=re.IGNORECASE)
     t = re.sub(r"(?<![A-Za-z])SMS(?![A-Za-z])", "എസ് എം എസ്", t)
