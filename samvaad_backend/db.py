@@ -101,6 +101,9 @@ def init_db(db_path: Path) -> None:
         with open_db(db_path) as conn:
             conn.execute("PRAGMA journal_mode=WAL")
             conn.executescript(DDL)
+        # Officer dashboard tables, users, and additive column migrations on existing DBs:
+        from .officer_db import init_officer_db
+        init_officer_db(db_path)
 
 
 def _clean_str(value: Any) -> str:
@@ -156,6 +159,19 @@ def insert_complaint(db_path: Path, payload: dict[str, Any]) -> dict[str, Any]:
     now = utc_now_iso()
     with DB_LOCK:
         with open_db(db_path) as conn:
+            # Auto-suggest section office by location text (officers can reassign later); never required!
+            s_office: int | None = None
+            try:
+                cols = {str(r[1]) for r in conn.execute("PRAGMA table_info(complaints)").fetchall()}
+                if "section_office_id" in cols:
+                    from .officer_db import suggest_office_for_location
+                    s_office = (
+                        suggest_office_for_location(conn, fields["location"])
+                        or suggest_office_for_location(conn, fields["description"])
+                    )
+            except Exception:
+                s_office = None
+
             # BEGIN IMMEDIATE guarantees two simultaneous calls never get the same KSEB number.
             conn.execute("BEGIN IMMEDIATE")
             cur = conn.execute(
@@ -183,7 +199,10 @@ def insert_complaint(db_path: Path, payload: dict[str, Any]) -> dict[str, Any]:
             row_id = int(cur.lastrowid)
             ref = f"KSEB-{10000 + row_id}"
             conn.execute("UPDATE complaints SET complaint_id=? WHERE id=?", (ref, row_id))
+            if s_office is not None:
+                conn.execute("UPDATE complaints SET section_office_id=? WHERE complaint_id=?", (s_office, ref))
             conn.commit()
+    # Keep exact 2-field response contract Samvaad's agent expects:
     return {"complaint_id": ref, "status": "registered"}
 
 

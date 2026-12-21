@@ -162,3 +162,43 @@ Run the backend tests with plain stdlib:
 ```powershell
 python -m unittest discover -s tests_platform -p "test_samvaad_backend.py" -v
 ```
+
+
+---
+
+## 👷 Section Officer Dashboard (`/` or `/officer`)
+
+A real login-protected desk for Section Officers to **find** complaints coming from your Samvaad voice agent, see caller details + linked call transcripts, and update status / staff / section office.
+
+### Demo logins (passwords hashed in DB; change before any real use)
+
+| Username | Password | Role & Section Office | What they see |
+|---|---|---|---|
+| `admin` | `admin123` | **Supervising Officer** (All offices) | All 6 demo section offices + Unassigned pool, office filter dropdown, can assign/reassign any complaint to any section office |
+| `sec1` | `kseb123` | Section Officer — **SEC-01 Thalassery North** (Thalassery North, Logeshwaram, Neerkunnam) | Only own section office + Unassigned pool (to claim) |
+| `sec2` | `kseb123` | Section Officer — **SEC-02 Thalassery South** (Thalassery South, Dharmadam, Chokli Road, Pokkunnu) | Only own section office + Unassigned pool |
+| `sec3` | `kseb123` | Section Officer — **SEC-03 Tellicherry Seaport** (Tellicherry, Beach Road, Fort Road, Seaport) | Only own section office + Unassigned pool |
+| `sec4` | `kseb123` | Section Officer — **SEC-04 Anjarakandy** (Anjarakandy, Kannavam, Mambalam) | Only own section office + Unassigned pool |
+| `sec5` | `kseb123` | Section Officer — **SEC-05 Pinarayi** (Pinarayi, Keezhallur, Kadirur) | Only own section office + Unassigned pool |
+| `sec6` | `kseb123` | Section Officer — **SEC-06 Peravoor** (Peravoor, Kanichar Road, Koottupuzha Road) | Only own section office + Unassigned pool |
+
+### How office assignment works for Samvaad complaints
+1. Samvaad still calls `POST /complaints` with `Auth: None` and gets back **only** `{"complaint_id": "KSEB-10001", "status": "registered"}` — unchanged!
+2. If the tool also passes `location` (it also checks `description` as fallback), `samvaad_backend` auto-suggests one of the 6 demo section offices by Malayalam/English area keywords (`officer_db.suggest_office_for_location`).
+3. If location does not match a known demo area, the complaint lands in the **Unassigned Pool** (`section_office_id = NULL`) where officers can claim it to their office, or `admin` can assign it.
+4. Section officers **only** see/update complaints in their own section office (`section_office_id = their office`) — enforced in SQL and API, not just hidden in HTML. Only `admin` (supervising officer) can move a complaint to another section office.
+
+### How to link Samvaad call transcripts to complaints in the dashboard
+Pass Samvaad's call identifier in your tool request as `call_id` (or `callId`). When the post-call webhook arrives later at `POST /webhook/call-logs` with the same `call_id` / `interaction_id` (`attempt_id`), the complaint detail modal automatically shows the call summary and full transcript!
+
+### Officer API endpoints (require `Authorization: Bearer <session_token>` from login)
+- `POST /api/officer/login` `{ "username": "sec2", "password": "kseb123" }` → `{ "ok": true, "token": "...", "user": {...} }` (sessions last 12 hours, stored hashed in DB)
+- `POST /api/officer/logout` — invalidates current session token
+- `GET /api/officer/me` — current user + list of 6 demo section offices
+- `GET /api/officer/dashboard?scope=office&q=...&status=...&category=...&office_id=...` — list + filter + counts (office scoping always enforced for section officers)
+- `GET /api/officer/complaints/{complaint_id}` — detail, linked call transcript, related complaints from same consumer/phone, status history
+- `POST /api/officer/complaints/{complaint_id}/update` — body keys: `status` (`registered`/`assigned`/`in_progress`/`resolved`/`closed`), `assigned_to_name`, `remark`, `section_office_id` (1..6; `0` unassign allowed for `admin` only)
+- `POST /api/officer/demo-sample` — creates one realistic sample complaint (+ call transcript log) to test dashboard features without calling Sarvam
+
+### Updating an existing local SQLite DB
+Nothing to delete! On startup `init_db()` runs additive migrations (`ALTER TABLE ADD COLUMN` only for missing columns, `CREATE TABLE IF NOT EXISTS` for `section_offices`, `officer_users`, `officer_sessions`, `complaint_status_history`), and seeds the 6 demo offices & demo users with `INSERT OR IGNORE` (so passwords you change in DB are kept on restart). All existing `KSEB-…` complaints and `call_logs` rows stay intact.

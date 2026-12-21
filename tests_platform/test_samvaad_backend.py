@@ -330,20 +330,27 @@ class SamvaadBackendTests(unittest.TestCase):
         self.assertEqual(h["complaint_auth"], "none")
         self.assertFalse(h["is_official_kseb_website"])
 
+        # '/' and '/officer' now serve the Section Officer Desk portal:
         st, html, _ = self.req("GET", "/")
         self.assertEqual(st, 200)
-        self.assertIn("POST /complaints", html)
-        self.assertIn("POST /webhook/call-logs", html)
+        self.assertIn("Section Officer Desk", html)
         self.assertIn("complaint_id", html)
+
+        # Old raw API tester dashboard moved to '/tester':
+        st, thtml, _ = self.req("GET", "/tester")
+        self.assertEqual(st, 200)
+        self.assertIn("POST /complaints", thtml)
+        self.assertIn("POST /webhook/call-logs", thtml)
 
         if shutil.which("node"):
             import re
-            m = re.search(r"<script>([\s\S]*)</script>", html)
-            self.assertIsNotNone(m)
-            js_file = Path(self.tmp.name) / "dash.js"
-            js_file.write_text(m.group(1), encoding="utf-8")
-            r = subprocess.run(["node", "--check", str(js_file)], capture_output=True, text=True)
-            self.assertEqual(r.returncode, 0, r.stderr)
+            for idx, htxt in enumerate((html, thtml)):
+                m = re.search(r"<script>([\s\S]*)</script>", htxt)
+                self.assertIsNotNone(m)
+                js_file = Path(self.tmp.name) / f"dash_{idx}.js"
+                js_file.write_text(m.group(1), encoding="utf-8")
+                r = subprocess.run(["node", "--check", str(js_file)], capture_output=True, text=True)
+                self.assertEqual(r.returncode, 0, r.stderr)
 
 
 if __name__ == "__main__":

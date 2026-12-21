@@ -11,12 +11,15 @@ from __future__ import annotations
 
 import hmac
 import json
+import sqlite3
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, unquote, urlparse
 
+from . import officer_db
 from .dashboard import DASHBOARD_HTML
+from .officer_dashboard import OFFICER_DASHBOARD_HTML
 from .db import (
     get_complaint,
     init_db,
@@ -185,6 +188,12 @@ class SamvaadBackendHandler(BaseHTTPRequestHandler):
         self._dispatch("PUT")
 
     # ---------------- Auth helpers ----------------
+    def _bearer_token(self) -> str:
+        auth = (self.headers.get("Authorization") or "").strip()
+        if auth.lower().startswith("bearer "):
+            return auth[7:].strip()
+        return ""
+
     def _provided_token(self, query: dict[str, list[str]]) -> str:
         auth = (self.headers.get("Authorization") or "").strip()
         if auth.lower().startswith("bearer "):
@@ -214,6 +223,11 @@ class SamvaadBackendHandler(BaseHTTPRequestHandler):
         query = parse_qs(parsed.query)
 
         try:
+            # 0) Section Officer Portal API routes (/api/officer/...)
+            if path.startswith("/api/officer/"):
+                self._handle_officer_api(method, path, query, raw_body)
+                return
+
             # 1) Post-call webhook (open by default — Samvaad needs ONLY the HTTPS URL!)
             if path in WEBHOOK_PATHS:
                 if method in ("GET", "HEAD"):
@@ -360,7 +374,11 @@ class SamvaadBackendHandler(BaseHTTPRequestHandler):
                     self._send_json(200, {"ok": True, "count": len(logs), "call_logs": logs})
                     return
 
-                if path in ("/", "/dashboard", "/index.html"):
+                if path in ("/", "/officer", "/index.html"):
+                    self._send_html(OFFICER_DASHBOARD_HTML)
+                    return
+
+                if path in ("/tester", "/tester-dashboard", "/dashboard"):
                     self._send_html(DASHBOARD_HTML)
                     return
 
@@ -382,6 +400,149 @@ class SamvaadBackendHandler(BaseHTTPRequestHandler):
                 self._send_json(500, {"complaint_id": None, "status": "error", "message": "Server error while saving."})
             except Exception:
                 pass
+
+
+
+    # ---------------- Section Officer API Handler ----------------
+    def _handle_officer_api(self, method: str, path: str, query: dict[str, list[str]], raw_body: bytes) -> None:
+        db = self.server.db_path  # type: ignore[attr-defined]
+
+        def _json_dict() -> dict[str, Any] | None:
+            try:
+                obj = json.loads(raw_body.decode("utf-8-sig", errors="replace") or "{}")
+                return obj if isinstance(obj, dict) else None
+            except Exception:
+                return None
+
+        # Public login route:
+        if method == "POST" and path == "/api/officer/login":
+            b = _json_dict()
+            if b is None:
+                self._send_json(400, {"ok": False, "error": "Invalid JSON body."})
+                return
+            res = officer_db.login(db, str(b.get("username") or ""), str(b.get("password") or ""))
+            if res is None:
+                self._send_json(401, {"ok": False, "error": "Invalid username or password."})
+                return
+            self._send_json(200, {"ok": True, "token": res["token"], "user": res["user"], "offices": officer_db.list_offices(db)})
+            return
+
+        # Everything else under /api/officer requires a valid bearer session token:
+        tok = self._bearer_token()
+        user = officer_db.user_for_token(db, tok)
+        if user is None:
+            self._send_json(401, {"ok": False, "error": "Please sign in to continue.", "code": "AUTH_REQUIRED"})
+            return
+
+        if method == "POST" and path == "/api/officer/logout":
+            officer_db.logout(db, tok)
+            self._send_json(200, {"ok": True})
+            return
+
+        if method in ("GET", "HEAD") and path == "/api/officer/me":
+            self._send_json(200, {"ok": True, "user": user, "offices": officer_db.list_offices(db)})
+            return
+
+        if method in ("GET", "HEAD") and path == "/api/officer/dashboard":
+            office_raw = (query.get("office_id") or [""])[0]
+            office_id = None
+            if office_raw.strip():
+                try:
+                    office_id = int(office_raw)
+                except ValueError:
+                    office_id = None
+            lim_raw = (query.get("limit") or ["200"])[0]
+            try:
+                lim = int(lim_raw)
+            except ValueError:
+                lim = 200
+            out = officer_db.list_for_officer(
+                db,
+                user,
+                scope=(query.get("scope") or ["office"])[0],
+                status=(query.get("status") or [""])[0],
+                q=(query.get("q") or [""])[0],
+                category=(query.get("category") or [""])[0],
+                office_id=office_id,
+                limit=lim,
+            )
+            out["offices"] = officer_db.list_offices(db)
+            self._send_json(200, out)
+            return
+
+        if method == "POST" and path == "/api/officer/demo-sample":
+            import random
+            import secrets
+            import time
+            # Section officers get a sample in THEIR OWN office so they see it immediately;
+            # Supervising Officer gets a random one across the 6 demo offices:
+            if user["role"] == "section_officer" and user["section_office_id"] is not None:
+                oid = int(user["section_office_id"])
+            else:
+                req_off = 0
+                try:
+                    body_opt = json.loads(raw_body.decode("utf-8") or "{}") if raw_body else {}
+                    if isinstance(body_opt, dict):
+                        req_off = int(body_opt.get("office_id") or 0)
+                except Exception:
+                    req_off = 0
+                oid = req_off if req_off in officer_db.SAMPLE_COMPLAINT_PROFILES else random.choice(sorted(officer_db.SAMPLE_COMPLAINT_PROFILES.keys()))
+            prof = random.choice(officer_db.SAMPLE_COMPLAINT_PROFILES[oid])
+            suffix = secrets.token_hex(4)
+            call_id = f"samvaad_call_{int(time.time())}_{suffix}"
+            phone = "98" + "".join(str(secrets.randbelow(10)) for _ in range(8))
+            insert_call_log(db, {
+                "call_id": call_id,
+                "interaction_id": "int_" + suffix,
+                "caller_phone": "+91" + phone,
+                "duration_seconds": 65,
+                "status": "COMPLETED",
+                "ai_summary": f"Caller reported {prof['category']} at {prof['location']}.",
+                "transcript": [
+                    {"speaker": "agent", "text": "നമസ്കാരം, കെ എസ് ഇ ബി സഹായ കേന്ദ്രത്തിലേക്ക് വിളിച്ചതിന് നന്ദി. എന്ത് പ്രശ്നമാണ്?"},
+                    {"speaker": "user", "text": prof["desc"]},
+                    {"speaker": "user", "text": f"ഞങ്ങളുടെ പ്രദേശം {prof['location']} ആണ്."},
+                    {"speaker": "agent", "text": "നിങ്ങളുടെ പരാതി രേഖപ്പെടുത്തി. റഫറൻസ് നമ്പർ ഞാൻ പറഞ്ഞുതരാം."},
+                ],
+            })
+            payload: dict[str, Any] = {
+                "complaint_category": prof["category"],
+                "description": prof["desc"],
+                "contact_number": phone,
+                "caller_name": prof["caller"],
+                "location": prof["location"],
+                "call_id": call_id,
+            }
+            if prof["has_cn"]:
+                payload["consumer_number"] = "66990100" + "".join(str(secrets.randbelow(10)) for _ in range(5))
+            out_c = insert_complaint(db, payload)
+            cid = out_c["complaint_id"]
+            # Pin demo sample to target office deterministically (real /complaints auto-suggests by location):
+            with sqlite3.connect(str(db)) as _sc:
+                _sc.execute("UPDATE complaints SET section_office_id=? WHERE complaint_id=?", (oid, cid))
+            c_row = officer_db.get_for_officer(db, user, cid)
+            office_name = c_row[1].get("complaint", {}).get("section_office_name") if c_row[0] == 200 else None
+            # Safety: if section officer could not see returned row for any reason (e.g. non-office auto-match), still return id
+            self._send_json(200, {"ok": True, "complaint_id": cid, "status": out_c["status"], "office_name": office_name})
+            return
+
+        if path.startswith("/api/officer/complaints/"):
+            rest = path[len("/api/officer/complaints/"):]
+            if method in ("GET", "HEAD") and rest and not rest.endswith("/update"):
+                code, out_c = officer_db.get_for_officer(db, user, rest)
+                self._send_json(code, out_c)
+                return
+            if method == "POST" and rest.endswith("/update"):
+                cid = rest[:-len("/update")]
+                b = _json_dict()
+                if b is None:
+                    self._send_json(400, {"ok": False, "error": "Request body must be a JSON object."})
+                    return
+                code, out_u = officer_db.update_for_officer(db, user, cid, b)
+                self._send_json(code, out_u)
+                return
+
+        self._send_json(404, {"ok": False, "error": f"No officer route for {method} {path}."})
 
 
 def create_backend_server(
