@@ -51,6 +51,15 @@ COMPLAINT_POST_PATHS = {
 MAX_BODY_BYTES = 20 * 1024 * 1024  # 20 MB ceiling (protects memory from runaway bodies)
 
 
+
+def _safe_print(text: str) -> None:
+    """Print safely on Windows cp1252 consoles when logs contain Malayalam UTF-8."""
+    try:
+        print(text, flush=True)
+    except UnicodeEncodeError:
+        enc = (sys.stdout.encoding or "ascii")
+        print(text.encode(enc, errors="backslashreplace").decode(enc, errors="replace"), flush=True)
+
 class SamvaadBackendHTTPServer(ThreadingHTTPServer):
     daemon_threads = True
     allow_reuse_address = True
@@ -252,9 +261,9 @@ class SamvaadBackendHandler(BaseHTTPRequestHandler):
                         self._send_json(400, {"ok": False, "received": False, "status": "invalid_json", "error": "Webhook body must not be empty/null."})
                         return
                     log_id, duplicate = insert_call_log(srv.db_path, payload)
-                    print(f"[samvaad-webhook] saved call log #{log_id} (duplicate={duplicate})", flush=True)
+                    _safe_print(f"[samvaad-webhook] saved call log #{log_id} (duplicate={duplicate})")
                     if srv.verbose:
-                        print(json.dumps(payload, ensure_ascii=False, indent=2)[:6000], flush=True)
+                        _safe_print(json.dumps(payload, ensure_ascii=False, indent=2)[:6000])
                     self._send_json(200, {"ok": True, "received": True, "saved": not duplicate, "duplicate": duplicate, "log_id": log_id})
                     return
 
@@ -299,9 +308,9 @@ class SamvaadBackendHandler(BaseHTTPRequestHandler):
 
                 out = insert_complaint(srv.db_path, payload)
                 cat_log = payload.get("complaint_category") or payload.get("category") or ""
-                print(f"[complaint-tool] registered {out['complaint_id']} category={cat_log}", flush=True)
+                _safe_print(f"[complaint-tool] registered {out['complaint_id']} category={cat_log}")
                 if srv.verbose:
-                    print(json.dumps(payload, ensure_ascii=False, indent=2)[:6000], flush=True)
+                    _safe_print(json.dumps(payload, ensure_ascii=False, indent=2)[:6000])
                 # Exact clean response Samvaad's voice agent reads back:
                 self._send_json(200, out)
                 return

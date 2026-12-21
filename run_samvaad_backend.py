@@ -12,7 +12,9 @@ Endpoints (both also work with /api/... prefix):
     POST /webhook/call-logs   -> receives post-call JSON logs from Samvaad (HTTPS URL only in Samvaad)
     POST /complaints          -> in-call API tool: saves complaint, returns {"complaint_id":"KSEB-10001","status":"registered"}
     GET  /complaints/<id>     -> lookup complaint (also /complaints/lookup?complaint_id=...)
-    GET  /                    -> live HTML dashboard showing stored complaints & call logs
+    GET  /                    -> Section Officer Dashboard (login: sec1..sec6 / kseb123, admin / admin123)
+    GET  /officer             -> Section Officer Dashboard (same as /)
+    GET  /tester              -> Raw API & webhook tester dashboard
     GET  /health              -> health + counts
 
 Database file (auto-created on startup):
@@ -67,21 +69,23 @@ def main(argv: list[str] | None = None) -> int:
     actual_port = srv.server_address[1]
 
     print("=" * 78)
-    print("  Samvaad Voice Agent — Standalone Backend & SQLite DB")
-    print("  (Prototype/demo data storage only — NOT official KSEB WSS portal)")
+    print("  Samvaad Voice Agent - Backend, SQLite DB & Section Officer Dashboard")
+    print("  (Prototype/demo records only - NOT official KSEB WSS portal)")
     print("=" * 78)
     print(f"  Listening on        : http://{args.host}:{actual_port}  (accepts any Host header)")
-    print(f"  Local dashboard     : http://127.0.0.1:{actual_port}/")
-    print(f"  1) Webhook URL path : POST /webhook/call-logs   (Auth: {'token in ?token= or header' if args.webhook_token else 'none — just paste URL'})")
+    print(f"  Officer Dashboard   : http://localhost:{actual_port}/  (or /officer)")
+    print("  Demo logins         : sec1..sec6 pass 'kseb123' (own office) | admin pass 'admin123' (all offices)")
+    print(f"  Raw API tester page : http://localhost:{actual_port}/tester")
+    print(f"  1) Webhook URL path : POST /webhook/call-logs   (Auth: {'token in ?token= or header' if args.webhook_token else 'none - just paste URL'})")
     print(f"  2) API tool URL path: POST /complaints          (Auth: {'Bearer token' if args.api_token else 'None'})")
     print(f"  SQLite DB file      : {db_path}")
-    print(f"  Optional test URLs  : GET /health  |  GET /complaints  |  GET /call-logs")
+    print(f"  Health & JSON URLs  : GET /health  |  GET /complaints  |  GET /call-logs")
     print("-" * 78)
-    print("  Samvaad requires PUBLIC HTTPS URLs (not http:// and not localhost).")
-    print("  - In Arena preview: use the https://<port>-<sandbox>.e2b.app host for this preview.")
-    print("  - On Windows PC:    run a tunnel in another terminal, e.g.:")
-    print(f"        ngrok http {actual_port}")
-    print(f"      or: cloudflared tunnel --url http://localhost:{actual_port}")
+    print("  Samvaad cloud needs PUBLIC HTTPS URLs (not http:// and not localhost).")
+    print("  - In Arena preview: open the Live Preview tab or https://<port>-<sandbox>.e2b.app/")
+    print("  - On Windows PC:    run a tunnel in another PowerShell window, e.g.:")
+    print(f"        .\\cloudflared.exe tunnel --url http://localhost:{actual_port}")
+    print("        (or: ngrok http " + str(actual_port) + "  if you already have ngrok installed)")
     print("=" * 78, flush=True)
 
     try:
