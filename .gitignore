@@ -10,3 +10,4 @@ __pycache__/
 *.log
 .env
 .DS_Store
+samvaad_backend/data/

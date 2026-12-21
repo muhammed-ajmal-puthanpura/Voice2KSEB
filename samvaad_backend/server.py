@@ -1,0 +1,403 @@
+"""HTTP server for the standalone Samvaad backend (Python stdlib ThreadingHTTPServer).
+
+Designed for Samvaad's cloud servers calling over public HTTPS:
+- Binds 0.0.0.0, accepts any Host header (works behind Arena preview proxy, ngrok, Cloudflare).
+- No Host allowlist, no origin rejection, permissive CORS headers on JSON responses.
+- Full body drain on every request + cached body bytes so HTTP/1.1 keep-alive never desyncs.
+- Always returns compact JSON (never HTML tracebacks) on API routes.
+"""
+
+from __future__ import annotations
+
+import hmac
+import json
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any
+from urllib.parse import parse_qs, unquote, urlparse
+
+from .dashboard import DASHBOARD_HTML
+from .db import (
+    get_complaint,
+    init_db,
+    insert_call_log,
+    insert_complaint,
+    list_call_logs,
+    list_complaints,
+    summary_snapshot,
+    validate_complaint_payload,
+)
+
+WEBHOOK_PATHS = {
+    "/webhook/call-logs",
+    "/api/webhook/call-logs",
+    "/webhooks/call-logs",
+    "/webhook/samvaad",
+    "/api/webhooks/sarvam",
+    "/webhook",
+    "/webhooks",
+}
+
+COMPLAINT_POST_PATHS = {
+    "/complaints",
+    "/api/complaints",
+    "/complaints/register",
+    "/api/register-complaint",
+}
+
+MAX_BODY_BYTES = 20 * 1024 * 1024  # 20 MB ceiling (protects memory from runaway bodies)
+
+
+class SamvaadBackendHTTPServer(ThreadingHTTPServer):
+    daemon_threads = True
+    allow_reuse_address = True
+
+    def __init__(
+        self,
+        server_address: tuple[str, int],
+        *,
+        db_path: Path,
+        api_token: str = "",
+        webhook_token: str = "",
+        verbose: bool = False,
+    ):
+        self.db_path = Path(db_path)
+        self.api_token = (api_token or "").strip()
+        self.webhook_token = (webhook_token or "").strip()
+        self.verbose = bool(verbose)
+        init_db(self.db_path)
+        super().__init__(server_address, SamvaadBackendHandler)
+
+
+class SamvaadBackendHandler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+    server_version = "Voice2KSEB-SamvaadBackend/1.0"
+
+    # Reset per-request caches on every keep-alive cycle.
+    def handle_one_request(self) -> None:
+        self._body_bytes: bytes | None = None
+        try:
+            super().handle_one_request()
+        finally:
+            self._body_bytes = None
+
+    # ---------------- Low-level HTTP helpers ----------------
+    def _read_chunked(self) -> bytes:
+        chunks: list[bytes] = []
+        total = 0
+        while True:
+            line = self.rfile.readline(65537)
+            if not line:
+                break
+            size_str = line.split(b";", 1)[0].strip()
+            try:
+                size = int(size_str, 16)
+            except ValueError:
+                self.close_connection = True
+                break
+            if size == 0:
+                # Consume trailing headers until blank line:
+                while True:
+                    trailer = self.rfile.readline(65537)
+                    if trailer in (b"\r\n", b"\n", b""):
+                        break
+                break
+            total += size
+            if total > MAX_BODY_BYTES:
+                self.close_connection = True
+                raise ValueError("Request body too large.")
+            data = self.rfile.read(size)
+            chunks.append(data)
+            self.rfile.read(2)  # trailing \r\n
+        return b"".join(chunks)
+
+    def _read_body(self) -> bytes:
+        if self._body_bytes is not None:
+            return self._body_bytes
+        te = (self.headers.get("Transfer-Encoding") or "").lower()
+        if "chunked" in te:
+            raw = self._read_chunked()
+        else:
+            try:
+                length = int(self.headers.get("Content-Length") or "0")
+            except ValueError:
+                length = 0
+            if length < 0:
+                length = 0
+            if length > MAX_BODY_BYTES:
+                self.close_connection = True
+                raise ValueError("Request body too large.")
+            raw = self.rfile.read(length) if length else b""
+        self._body_bytes = raw
+        return raw
+
+    def _cors_headers(self) -> None:
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization, X-API-Key")
+        self.send_header("Access-Control-Max-Age", "86400")
+
+    def _send_json(self, status: int, payload: dict[str, Any]) -> None:
+        body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self._cors_headers()
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(body)
+
+    def _send_html(self, html: str) -> None:
+        body = html.encode("utf-8")
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self._cors_headers()
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(body)
+
+    def _send_empty_204(self) -> None:
+        self.send_response(204)
+        self.send_header("Content-Length", "0")
+        self._cors_headers()
+        self.end_headers()
+
+    def do_HEAD(self) -> None:
+        self._dispatch("HEAD")
+
+    def do_OPTIONS(self) -> None:
+        try:
+            self._read_body()
+        except Exception:
+            self.close_connection = True
+        self._send_empty_204()
+
+    def do_GET(self) -> None:
+        self._dispatch("GET")
+
+    def do_POST(self) -> None:
+        self._dispatch("POST")
+
+    def do_PUT(self) -> None:
+        self._dispatch("PUT")
+
+    # ---------------- Auth helpers ----------------
+    def _provided_token(self, query: dict[str, list[str]]) -> str:
+        auth = (self.headers.get("Authorization") or "").strip()
+        if auth.lower().startswith("bearer "):
+            return auth[7:].strip()
+        api_key_hdr = (self.headers.get("X-API-Key") or "").strip()
+        if api_key_hdr:
+            return api_key_hdr
+        return (query.get("token") or [""])[0].strip()
+
+    def _check_token(self, expected: str, query: dict[str, list[str]]) -> bool:
+        if not expected:
+            return True
+        got = self._provided_token(query)
+        return bool(got) and hmac.compare_digest(got, expected)
+
+    # ---------------- Dispatch ----------------
+    def _dispatch(self, method: str) -> None:
+        # ALWAYS drain request body first so keep-alive connections stay clean on every path (200, 400, 404, ...).
+        try:
+            raw_body = self._read_body()
+        except Exception:
+            self._send_json(413, {"ok": False, "complaint_id": None, "status": "too_large", "message": "Request body too large."})
+            return
+
+        parsed = urlparse(self.path)
+        path = unquote(parsed.path).rstrip("/") or "/"
+        query = parse_qs(parsed.query)
+
+        try:
+            # 1) Post-call webhook (open by default — Samvaad needs ONLY the HTTPS URL!)
+            if path in WEBHOOK_PATHS:
+                if method in ("GET", "HEAD"):
+                    self._send_json(200, {
+                        "ok": True,
+                        "service": "Samvaad call-log webhook",
+                        "method_for_samvaad": "POST",
+                        "status": "ready",
+                    })
+                    return
+                if method in ("POST", "PUT"):
+                    srv = self.server  # type: ignore[assignment]
+                    if not self._check_token(srv.webhook_token, query):
+                        self._send_json(401, {"ok": False, "received": False, "status": "unauthorized", "error": "Invalid webhook token."})
+                        return
+                    try:
+                        payload = json.loads(raw_body.decode("utf-8-sig", errors="replace") or "null")
+                    except Exception:
+                        self._send_json(400, {"ok": False, "received": False, "status": "invalid_json", "error": "Webhook body must be valid JSON."})
+                        return
+                    if payload is None:
+                        self._send_json(400, {"ok": False, "received": False, "status": "invalid_json", "error": "Webhook body must not be empty/null."})
+                        return
+                    log_id, duplicate = insert_call_log(srv.db_path, payload)
+                    print(f"[samvaad-webhook] saved call log #{log_id} (duplicate={duplicate})", flush=True)
+                    if srv.verbose:
+                        print(json.dumps(payload, ensure_ascii=False, indent=2)[:6000], flush=True)
+                    self._send_json(200, {"ok": True, "received": True, "saved": not duplicate, "duplicate": duplicate, "log_id": log_id})
+                    return
+
+            # 2) API tool during call: register a complaint -> small JSON {complaint_id, status}
+            if method == "POST" and path in COMPLAINT_POST_PATHS:
+                srv = self.server  # type: ignore[assignment]
+                if not self._check_token(srv.api_token, query):
+                    self._send_json(401, {"complaint_id": None, "status": "unauthorized", "message": "Valid Bearer token or API key required."})
+                    return
+
+                ctype = (self.headers.get("Content-Type") or "").lower()
+                payload: Any = None
+                if "application/x-www-form-urlencoded" in ctype and raw_body:
+                    payload = {k: v[-1] for k, v in parse_qs(raw_body.decode("utf-8", errors="replace")).items()}
+                else:
+                    try:
+                        payload = json.loads(raw_body.decode("utf-8-sig", errors="replace") or "null")
+                    except Exception:
+                        payload = None
+                    if isinstance(payload, list) and len(payload) == 1 and isinstance(payload[0], dict):
+                        # Handle tools that wrap single payload in an array:
+                        payload = payload[0]
+
+                if not isinstance(payload, dict):
+                    self._send_json(400, {
+                        "complaint_id": None,
+                        "status": "incomplete",
+                        "missing_fields": ["complaint_category", "description"],
+                        "message": "Send a JSON object with complaint_category or description.",
+                    })
+                    return
+
+                missing = validate_complaint_payload(payload)
+                if missing:
+                    self._send_json(400, {
+                        "complaint_id": None,
+                        "status": "incomplete",
+                        "missing_fields": missing,
+                        "message": "Send at least complaint_category or description.",
+                    })
+                    return
+
+                out = insert_complaint(srv.db_path, payload)
+                cat_log = payload.get("complaint_category") or payload.get("category") or ""
+                print(f"[complaint-tool] registered {out['complaint_id']} category={cat_log}", flush=True)
+                if srv.verbose:
+                    print(json.dumps(payload, ensure_ascii=False, indent=2)[:6000], flush=True)
+                # Exact clean response Samvaad's voice agent reads back:
+                self._send_json(200, out)
+                return
+
+            # 3) Read/list/lookup endpoints
+            if method in ("GET", "HEAD"):
+                srv = self.server  # type: ignore[assignment]
+                db = srv.db_path
+
+                if path in ("/health", "/api/health"):
+                    snap = summary_snapshot(db, limit=1)
+                    self._send_json(200, {
+                        "ok": True,
+                        "status": "ok",
+                        "service": "Voice2KSEB Samvaad Backend",
+                        "complaints_count": snap["complaints_count"],
+                        "call_logs_count": snap["call_logs_count"],
+                        "complaint_auth": ("none" if not srv.api_token else "bearer_or_api_key"),
+                        "is_official_kseb_website": False,
+                    })
+                    return
+
+                if path in ("/api/summary", "/summary"):
+                    lim = int((query.get("limit") or ["50"])[0] or 50)
+                    out_s = summary_snapshot(db, limit=lim)
+                    out_s["api_auth_required"] = bool(srv.api_token)
+                    self._send_json(200, out_s)
+                    return
+
+                if path in ("/complaints", "/api/complaints"):
+                    if (query.get("complaint_id") or [""])[0].strip():
+                        cid = query["complaint_id"][0].strip()
+                        found = get_complaint(db, cid)
+                        if found is None:
+                            self._send_json(404, {"complaint_id": cid, "status": "not_found"})
+                        else:
+                            self._send_json(200, found)
+                        return
+                    lim = int((query.get("limit") or ["50"])[0] or 50)
+                    items = list_complaints(
+                        db,
+                        limit=lim,
+                        phone=(query.get("phone") or query.get("contact_number") or [""])[0],
+                        consumer_number=(query.get("consumer_number") or [""])[0],
+                    )
+                    self._send_json(200, {"ok": True, "count": len(items), "complaints": items})
+                    return
+
+                if path in ("/complaints/lookup", "/api/complaints/lookup", "/status", "/api/status"):
+                    cid = (query.get("complaint_id") or query.get("ref") or [""])[0].strip()
+                    found = get_complaint(db, cid) if cid else None
+                    if found is None:
+                        self._send_json(404, {"complaint_id": cid, "status": "not_found"})
+                    else:
+                        self._send_json(200, found)
+                    return
+
+                if path.startswith("/complaints/") or path.startswith("/api/complaints/"):
+                    cid = path.rsplit("/", 1)[-1].strip()
+                    found = get_complaint(db, cid)
+                    if found is None:
+                        self._send_json(404, {"complaint_id": cid, "status": "not_found"})
+                    else:
+                        self._send_json(200, found)
+                    return
+
+                if path in ("/call-logs", "/api/call-logs"):
+                    lim = int((query.get("limit") or ["50"])[0] or 50)
+                    logs = list_call_logs(db, limit=lim)
+                    self._send_json(200, {"ok": True, "count": len(logs), "call_logs": logs})
+                    return
+
+                if path in ("/", "/dashboard", "/index.html"):
+                    self._send_html(DASHBOARD_HTML)
+                    return
+
+                if path == "/favicon.ico":
+                    self._send_empty_204()
+                    return
+
+            self._send_json(404, {
+                "ok": False,
+                "status": "not_found",
+                "message": f"No route for {method} {path}.",
+                "available": ["POST /complaints", "POST /webhook/call-logs", "GET /complaints/<complaint_id>", "GET /health", "GET /"],
+            })
+        except Exception:
+            import traceback
+            traceback.print_exc()
+            self.close_connection = True
+            try:
+                self._send_json(500, {"complaint_id": None, "status": "error", "message": "Server error while saving."})
+            except Exception:
+                pass
+
+
+def create_backend_server(
+    host: str,
+    port: int,
+    db_path: Path,
+    *,
+    api_token: str = "",
+    webhook_token: str = "",
+    verbose: bool = False,
+) -> SamvaadBackendHTTPServer:
+    """Factory used by both `run_samvaad_backend.py` and automated tests."""
+    return SamvaadBackendHTTPServer(
+        (host, int(port)),
+        db_path=Path(db_path),
+        api_token=api_token,
+        webhook_token=webhook_token,
+        verbose=verbose,
+    )
