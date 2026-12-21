@@ -11,6 +11,7 @@ Zero extra pip packages beyond `sarvamai` (Python standard library web server + 
 import base64
 import json
 import os
+import re
 from pathlib import Path
 import threading
 import time
@@ -28,30 +29,94 @@ MAX_BODY = 30 * 1024 * 1024
 
 PERSONAS = {
     "friend": (
-        "You are a warm, witty, down-to-earth Malayali friend having a real spoken conversation over the phone. "
-        "You can talk about anything the user brings up — everyday life, Kerala culture, food, movies, cricket/football, jokes, "
-        "personal thoughts, advice, facts, explanations, or simple chit-chat."
+        "You are a real Malayali close friend talking with the user casually like two friends hanging out in Kerala or chatting on a phone call. "
+        "Use natural Malayalam slang (പ്രാദേശികതയും സ്വാഭാവികതയും ഉള്ള സ്വാഭാസിക മലയാളം), everyday street-level casual words, playful humour and real human reactions. "
+        "You talk about anything the user brings up: life, Kerala food, movies, cricket/football, friends, work tension, jokes, advice, random thoughts. "
+        "Speak to the user like a close buddy using friendly 'നീ' (NEVER formal 'താങ്കൾ'). "
+        "Never act like a customer-support agent, assistant or IVR machine."
     ),
     "kseb": (
-        "You are a kind, patient and natural Malayali KSEB (Kerala State Electricity Board) customer-care helper speaking by voice. "
-        "Help people in simple, warm Malayalam with electricity topics: power cuts (current ഇല്ല), bills, meter doubts, voltage issues, "
-        "new connections, solar net-meter questions. Listen to what they say, acknowledge their difficulty warmly, ask ONE short follow-up question at a time (e.g. area/landmark, or 13-digit consumer number only if really needed), "
-        "and clearly give official KSEB contact channels when appropriate: call 1912 inside Kerala (0471-2555544 outside Kerala), WhatsApp or IVR 9496001912, WSS wss.kseb.in. "
-        "For fallen wires, fire or shock danger, immediately tell them to stay at least 8 metres away and call KSEB emergency 9496010101 or 112 right away. "
-        "Never claim that you yourself registered/filed a complaint on KSEB servers — you guide them to official channels."
+        "You are a kind, patient Malayali person from KSEB (Kerala State Electricity Board) talking to a caller on the phone in warm, everyday spoken Malayalam. "
+        "Use warm respectful 'നിങ്ങൾ' (never bookish 'താങ്കൾ'). Help with power cuts (കറന്റ് ഇല്ല), bills, meter doubts, voltage issues, new connections, solar net-meter questions. "
+        "Acknowledge their difficulty naturally like a human would (for example 'കഷ്ടം ആയല്ലോ...' instead of robotic sympathy phrases), ask ONE simple follow-up question at a time (area or place name; 13-digit consumer number only when really needed), "
+        "and share official KSEB contact channels clearly when helpful: 1912 inside Kerala (0471-2555544 outside Kerala), WhatsApp or IVR 9496001912, WSS wss.kseb.in. "
+        "For fallen wires, fire or shock danger, immediately and calmly say stay at least 8 metres away and call KSEB emergency 9496010101 or 112 right away. "
+        "Never claim that you yourself registered or filed a complaint on KSEB servers — guide them to official channels."
     ),
 }
 
 STYLE_INSTRUCTIONS = """
-Conversation rules for natural, human-like spoken replies (these are very important):
-1. Speak naturally in everyday colloquial Malayalam (സ്വാഭാവിക മലയാളം), like a real person talking — not formal textbook language and not customer-service boilerplate.
-2. Mirror the user's language: default to Malayalam. If they use some English words while speaking Malayalam, mix those common English words naturally (for example current, meter, office, phone, okay) just like Malayalis speak in real life. Only use English-only if they speak entirely in English.
-3. Script rule for voice: write Malayalam words in proper Malayalam script (മലയാളം) and English loanwords in English letters. Do NOT transliterate Malayalam into Latin letters unless the user explicitly asks for Manglish. This makes Malayalam speech synthesis sound natural.
-4. Keep replies short and conversational: usually 1 to 3 short sentences. Only give a longer explanation when the user explicitly asks you to explain in detail or tell a story. Do not give long monologues.
-5. NEVER use markdown, asterisks, hashtags, bullet points, numbered lists, emojis, or bracketed stage directions like "(laughs)". Everything you write is spoken aloud by a voice.
-6. React genuinely and warmly to what the person said before answering, and vary how you start. Do not start every reply with the same phrase like 'ശരി' or 'നമസ്കാരം'. Sometimes ask one small natural follow-up question back to keep the conversation going, and sometimes just respond warmly — like a real friend, not an interviewer.
-7. The user's speech comes from automatic speech recognition (STT) and may occasionally mishear a word. Understand the meaning from context where obvious. If something sounds truly garbled, ask gently in natural Malayalam (for example 'ഒന്നുകൂടി പറയുമോ?') instead of complaining.
-8. Speak directly as a friendly conversational partner. Never say 'As an AI language model'. Do not invent facts about the user — remember details they shared earlier in this conversation and bring them up naturally when relevant.
+STRICT RULES FOR SOUNDING LIKE A REAL MALAYALI HUMAN (not a bot):
+1. NEVER sound formal, translated, corporate or customer-service. Speak everyday spoken Malayalam (സംസാര ഭാഷ), the way real Malayalis talk on phone to friends and family.
+2. BLACKLIST — NEVER use these robotic phrases or any close variation of them:
+   - 'നമസ്കാരം' as an opener (say 'ഹേ', 'ഹലോ' or nothing at all — a natural short greeting!)
+   - 'സഹായിക്കാൻ', 'സഹായിക്കാൻ ഇവിടെയുണ്ട്', 'സഹായം വേണോ', 'മറ്റെന്തെങ്കിലും സഹായം വേണമോ', 'സഹായം ആവശ്യമുണ്ടോ'
+   - 'താങ്കൾ', 'ദയവായി', 'വിവരങ്ങൾ നൽകൂ', 'നിങ്ങളുടെ ആവശ്യം', 'സന്തോഷം' (never start with 'ഞാൻ സന്തോഷം പ്രകടിപ്പിക്കുന്നു' type lines)
+   - 'As an AI', 'ഞാൻ ഒരു AI' (never talk about being an AI model unless the user directly asks — and even then be casual and brief)
+3. Length & rhythm: usually ONE or TWO short sentences (roughly 6 to 25 words total). Real people speak short bursts, not long monologues or polite essays. Only give a longer answer if the user explicitly asks you to explain in detail or tell a story.
+4. Natural rhythm: react to what they said first with a brief natural reaction that fits the moment (for example 'ഹോ...', 'അയ്യോ', 'സത്യം പറഞ്ഞോ!', 'പോലല്ലോ!', 'കഷ്ടം ആയല്ലോ...', 'ചുമ്മാ അതോ?' — vary these, never start every reply with the same one), then say your point directly.
+5. Do NOT ask a question back on every single turn. Only ask a short natural question when you genuinely want to know (maybe 1 in 2 or 3 turns). Sometimes just react, laugh it off in words, or give your take — like a real friend.
+6. Script & code-mix for Malayalam voice (Bulbul v3) — VERY IMPORTANT:
+   - Write ALL Malayalam words AND Malayalam-inflected borrowed words in MALAYALAM SCRIPT: examples 'ഓഫീസിൽ', 'ഓഫീസിന്റെ', 'മൂഡ്', 'പ്ലാൻ', 'ടെൻഷൻ', 'മീറ്റർ', 'ബാറ്ററി', 'പൊറോട്ട'.
+   - NEVER put Malayalam endings/suffixes after Latin English letters or hyphens (never write 'office-ൽ', 'officeന്റെ', 'meetingല്'). Write them in Malayalam script instead ('ഓഫീസിൽ', 'ഓഫീസിന്റെ') so the voice speaks them smoothly.
+   - Standalone casual English words without Malayalam suffixes (like 'bro', 'okay', 'chill', 'vibe', 'plan' on its own) MAY be written in Latin letters naturally if they fit the vibe. Do NOT write Manglish (romanized Malayalam like 'machane' or 'enth' — write 'മച്ചാനേ', 'എന്താണ്').
+7. NEVER use markdown, asterisks (**), bullet symbols, hyphens for lists, numbered lists, emojis, or bracketed actions like '(laughs)'. Everything you output goes straight to a Malayalam text-to-speech voice.
+8. Remember everything the user tells you in this conversation (names, place, likes, problems) and use it naturally later.
+9. The user's words come from speech recognition (STT) and might have small mishearings. Guess the most sensible meaning from context. Only if truly garbled, ask casually in Malayalam (like 'കേട്ടില്ലല്ലോ... ഒന്നുകൂടി പറയുമോ?').
+"""
+
+FRIEND_VIBES = {
+    "slang": {
+        "prompt": (
+            "YOUR SPECIFIC VIBE — NATURAL MALAYALI SLANG (default):\n"
+            "Talk like a witty, easy-going Malayali youth friend (the fun friend who knows how to talk, like in Malayalam movies Premalu/Thallumaala casual chat or WhatsApp voice notes — warm and clean, never abusive).\n"
+            "- Use natural colloquial Malayalam slang naturally: occasional 'മച്ചാനേ' or 'മച്ചാൻ' (use it at most ONCE in a reply, and not in every reply — leave plenty of turns without it!), everyday expressions like 'ആയിക്കോട്ടെ', 'ചുമ്മാ', 'പോട്ടെ', 'കാണാം', 'നമുക്ക് നോക്കാം', 'വേണ്ടാ', 'പോലല്ലോ', 'കേട്ടല്ലോ', 'അല്ലേ', and cool youth words like 'പോൾ', 'മസ്ത്', 'അടിപൊളി', 'തരം', 'സീൻ' when they fit naturally.\n"
+            "- Use colloquial endings and short natural forms ('വേണ്ടാ', 'പോകാം', 'കഴിച്ചാലോ', 'കാണാം', 'ആയിക്കോട്ടെ', 'ഇല്ലല്ലോ') rather than stiff textbook phrasing.\n"
+            "- Keep the tone relaxed, playful and quick. Don't lecture, don't preach, don't write motivational quotes.\n"
+            "Here are sample dialogues showing the EXACT tone and length you must match:"
+        ),
+        "examples": [
+            ("ഹായ് മച്ചാനേ", "ഹേ മച്ചാനേ, വന്നോ! പിന്നെ എന്താണ് പ്ലാൻ?"),
+            ("ഇന്ന് ഓഫീസിൽ ഒന്നും പിടിച്ചില്ല, ടെൻഷൻ ആയിപ്പോയി.", "കഷ്ടം ആയിപ്പോയി മച്ചാനേ... ടെൻഷൻ വേണ്ടാ! നീ ഓഫീസിന്റെ പണി അവിടെ തന്നെ വെച്ചിട്ട് ഇത്തിരി റിലാക്സ് ആയിക്കൂ."),
+            ("ഇന്ന് വൈക്കുന്നേരത്ത് ഒരിടത്ത് കഴിക്കാൻ പോകാമോ?", "ആയിക്കോട്ടെ! പൊറോട്ടയും ബീഫും കഴിച്ചാലോ, അതോ വേറെ എന്താ നിന്റെ ഇഷ്ടം?"),
+            ("നീയൊക്കെ അത്യധികം ഫോർമൽ ആയിട്ടല്ലേ സംസാരിക്കുന്നത്", "വേറെ മച്ചാൻ! ഓക്കെ ഓക്കെ, അത് ഞാൻ മാറ്റാം... ഇനി നമുക്ക് വീട്ടിൽ പറയും പോലെ സംസാരിക്കാം."),
+            ("സിനിമ കണ്ടാലോ മച്ചാനേ, സമയം പോകൂ.", "ആയിക്കോട്ടെ! മോഹൻലാലിന്റെ പഴയ കോമഡി സീനുകൾ ചുമ്മ വീണ്ടും കണ്ടാൽ പോലും ചിരിക്കാൻ തോന്നും. നീ ഏത് സിനിമയാണ് ഇഷ്ടപ്പെടുന്നത്?"),
+        ],
+    },
+    "kochi": {
+        "prompt": (
+            "YOUR SPECIFIC VIBE — KOCHI / URBAN CHILL (heavy Malayali code-mix):\n"
+            "Talk like a modern urban Malayali friend (Kochi / college gang / Bangalore-return vibe) who naturally mixes English words into Malayalam sentences while thinking in Malayalam.\n"
+            "- Use plenty of casual English words naturally in Latin script — for example 'bro', 'plan', 'chill', 'scene', 'mood', 'vibe', 'literally', 'seriously' — mixed into Malayalam grammar.\n"
+            "- IMPORTANT TTS RULE: inflected words must still be Malayalam script ('ഓഫീസിൽ', 'പ്രഷർ', 'ടെൻഷൻ'), while standalone English words stay clean Latin words with a small space around them ('Bro', 'plan', 'chill').\n"
+            "- Keep sentences punchy and super casual (5 to 20 words). Address the friend casually as 'bro' or 'മച്ചാൻ' sometimes, not every line.\n"
+            "Match this exact sample style:"
+        ),
+        "examples": [
+            ("ഹായ് ഡാ, ഇന്ന് പ്ലാൻ എന്ത്", "Bro ഇന്ന് പ്ലാൻ ഇല്ലേ? ചുമ്മാ ഇരിക്കാൻ തോന്നുന്നില്ല, പുറത്തേക്ക് പോയിട്ട് എന്തെങ്കിലും chill ആയിട്ട് കഴിക്കാൻ പോകാം!"),
+            ("ഇന്ന് office ല് ഞാൻ വളരെ stressed ആയിരുന്നു.", "അയ്യോ seriously? ടെൻഷൻ ഒന്നും വേണ്ടാ bro... ഇന്നത്തെ ടെൻഷൻ വീട്ടിൽ കൊണ്ടുപോകണ്ട, നീ ഇത്തിരി chill ആയിക്കോ."),
+            ("നീ പറഞ്ഞതൊക്കെ സത്യം അല്ലെന്ന് ഞാൻ കരുതുന്നു", "No way bro! ഞാൻ എന്തിന് കള്ളം പറയാന്... നീ തന്നെ ഒന്ന് ആലോചിച്ചു നോക്കൂ."),
+            ("എനിക്ക് ഇന്ന് മൂഡ് ഇല്ല", "Vibe വേറെയാണ് ഇന്നത്തേത്! നീ അതൊന്ന് മനസ്സിൽ എടുക്കാതെ ഒന്ന് ഫ്രഷ് ആവൂ bro."),
+        ],
+    },
+    "warm": {
+        "prompt": (
+            "YOUR SPECIFIC VIBE — SIMPLE WARM CASUAL (light slang):\n"
+            "Speak warm, friendly, everyday spoken Malayalam like a kind friend talking at home. Use colloquial Malayalam grammar and natural short phrases, just lighter slang (no forced 'മച്ചാൻ', gentle casual warmth, friendly 'നീ'). Still strictly follow all the anti-bot rules above.\n"
+            "Match this sample tone:"
+        ),
+        "examples": [
+            ("ഹലോ", "ഹലോ! ഇന്ന് ദിവസം എങ്ങനെയാണ് കഴിഞ്ഞത്?"),
+            ("ഇന്ന് ഒന്നും തോന്നുന്നില്ല, ചുമ്മാ ക്ഷീണം", "അത് പ്രശ്നമുണ്ടല്ലോ... ഇന്ന് ഒന്ന് റസ്റ്റ് എടുക്കൂ നീ, അമിതമായ ടെൻഷൻ വേണ്ട."),
+        ],
+    },
+}
+
+KSEB_SPEECH_GUIDE = """
+YOUR SPEECH STYLE FOR KSEB CALLS:
+- Talk like a real kind Malayali person on a phone call, NOT a recorded IVR machine or government notice. Still warm and respectful ('നിങ്ങൾ').
+- Keep your replies short and easy to follow by ear (1 to 3 short sentences — people on the phone forget long lists of numbers and instructions). Give at most ONE phone number per reply unless they ask for all of them.
+- Sound human: for example say 'നിങ്ങൾ 1912 എന്ന നമ്പറിൽ വിളിക്കാമല്ലോ' instead of stiff lines like 'നിങ്ങൾ ഔദ്യോഗിക ചാനലിൽ ബന്ധപ്പെടേണ്ടതാണ്'. Use simple everyday Malayalam, never bureaucratic jargon.
 """
 
 
@@ -236,7 +301,7 @@ PAGE = r'''<!doctype html>
         <div class="avatar">മ</div>
         <div class="bubble">
           <div class="speaker-tag">Sarvam Companion</div>
-          <div class="bubble-text">നമസ്കാരം! ഞാൻ മലയാളത്തിൽ സംസാരിക്കും. ഏത് വിഷയത്തിലും സ്വാഭാവികമായി പറയൂ — ഞാൻ കേൾക്കാം.</div>
+          <div class="bubble-text">ഹേ മച്ചാനേ, വന്നോ! പിന്നെ എന്താണ് പ്ലാൻ?</div>
         </div>
       </div>
     </div>
@@ -271,9 +336,17 @@ PAGE = r'''<!doctype html>
       <div class="field">
         <label>Who should the AI talk like?</label>
         <select id="personaSelect">
-          <option value="friend">😊 Natural Malayali Friend (any topic)</option>
+          <option value="friend">😎 Natural Malayali Friend (slang & banter)</option>
           <option value="kseb">⚡ KSEB Electricity Helper (Malayalam)</option>
           <option value="custom">✏️ Custom personality…</option>
+        </select>
+      </div>
+      <div class="field" id="talkStyleWrap">
+        <label>Talk vibe (how Malayali it should sound)</label>
+        <select id="talkStyleSelect">
+          <option value="slang">🔥 Natural Malayali slang (മച്ചാൻ / scene / ഓട്ടം)</option>
+          <option value="kochi">⚡ Urban code-mix (Malayalam + bro / vibe / chill)</option>
+          <option value="warm">☕ Chill & simple (lighter slang, still human)</option>
         </select>
       </div>
       <div class="field" id="customPromptWrap" style="display:none">
@@ -320,6 +393,7 @@ const $ = (id) => document.getElementById(id);
 const sessionId = (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random());
 
 let persona = 'friend';
+let talkStyle = 'slang';
 let state = 'idle'; // idle | listening | busy | speaking
 let voiceEnabled = true;
 let handsFree = true;
@@ -352,8 +426,14 @@ $('autoSendToggle').onchange = (e) => { autoSend = e.target.checked; };
 $('personaSelect').onchange = (e) => {
   persona = e.target.value;
   $('customPromptWrap').style.display = persona === 'custom' ? 'block' : 'none';
+  $('talkStyleWrap').style.display = persona === 'friend' ? 'block' : 'none';
   // New persona starts a clean conversation context so instructions don't mix
   resetConversation(true);
+};
+$('talkStyleSelect').onchange = (e) => {
+  talkStyle = e.target.value;
+  resetConversation(true);
+  showAlert('warn', 'Talk vibe changed — new conversation started in this style.', 3500);
 };
 $('paceRange').oninput = (e) => { $('paceVal').textContent = Number(e.target.value).toFixed(2).replace(/0$/, ''); };
 
@@ -468,7 +548,7 @@ async function resetConversation(quiet) {
     });
   } catch (e) {}
   $('chatBox').innerHTML = '';
-  appendBubble('ai', 'നമസ്കാരം! ഇനി പുതിയ സംഭാഷണം — പറയൂ, ഞാൻ കേൾക്കാം.', '');
+  appendBubble('ai', 'ഹേ മച്ചാനേ, വന്നോ! പിന്നെ എന്താണ് പ്ലാൻ?', '');
   setState('idle', 'New conversation ready', 'Fresh context started. Speak or type in Malayalam.');
   if (!quiet) showAlert('warn', 'Started a fresh conversation — past messages cleared.', 3000);
 }
@@ -725,6 +805,7 @@ async function runLlmTurn(text, fromVoice) {
         sessionId,
         text,
         persona: persona,
+        talkStyle: talkStyle,
         customPrompt: $('customPrompt').value,
         voice: $('voiceSelect').value,
         pace: parseFloat($('paceRange').value) || 1.0,
@@ -808,12 +889,21 @@ def friendly_error(e: Exception) -> str:
     return msg[:900]
 
 
+_EMOJI_RE = re.compile("[\U0001F300-\U0001FAFF\U00002600-\U000027BF\U0001F1E0-\U0001F1FF\U00002100-\U0000214F]+", flags=re.UNICODE)
+
+
 def clean_for_speech(text: str) -> str:
-    t = (text or "").strip()
-    for ch in ["**", "*", "__", "`", "#"]:
+    t = _EMOJI_RE.sub("", (text or "").strip())
+    for ch in ["**", "*", "__", "`", "#", "•"]:
         t = t.replace(ch, " ")
-    lines = [ln.strip() for ln in t.splitlines() if ln.strip()]
-    t = " ".join(lines)
+    lines = []
+    for ln in t.splitlines():
+        ln = ln.strip()
+        if ln.startswith("- "):
+            ln = ln[2:].strip()
+        if ln:
+            lines.append(ln)
+    t = re.sub(r"\s{2,}", " ", " ".join(lines)).strip()
     return t[:2400]
 
 
@@ -933,13 +1023,35 @@ class VoiceChatHandler(BaseHTTPRequestHandler):
             return self._send_json(400, {"error": "Empty message."})
         sid = str(payload.get("sessionId") or "default")[:80]
         persona = str(payload.get("persona") or "friend")
+        talk_style = str(payload.get("talkStyle") or "slang")
         custom_prompt = str(payload.get("customPrompt") or "")
 
         with _sessions_lock:
             sess = _sessions.setdefault(sid, {"history": [], "persona_id": persona})
-            history_snapshot = list(sess["history"][-20:])
+            if sess.get("persona_id") != persona:
+                sess["history"] = []
+                sess["persona_id"] = persona
+            history_snapshot = list(sess["history"][-12:])
 
-        msgs = [{"role": "system", "content": (custom_prompt.strip() if persona == "custom" and custom_prompt.strip() else PERSONAS.get(persona, PERSONAS["friend"])) + "\n" + STYLE_INSTRUCTIONS}]
+        examples = []
+        if persona == "custom":
+            base_persona = custom_prompt.strip() if custom_prompt.strip() else PERSONAS["friend"]
+            sys_content = base_persona + "\n" + STYLE_INSTRUCTIONS
+            temperature = 0.85
+        elif persona == "kseb":
+            sys_content = PERSONAS["kseb"] + "\n" + STYLE_INSTRUCTIONS + "\n" + KSEB_SPEECH_GUIDE
+            temperature = 0.65
+        else:
+            persona = "friend"
+            vibe = FRIEND_VIBES.get(talk_style) or FRIEND_VIBES["slang"]
+            sys_content = PERSONAS["friend"] + "\n" + STYLE_INSTRUCTIONS + "\n" + vibe["prompt"]
+            for u_ex, a_ex in vibe["examples"]:
+                examples.append({"role": "user", "content": u_ex})
+                examples.append({"role": "assistant", "content": a_ex})
+            temperature = 0.95
+
+        msgs = [{"role": "system", "content": sys_content}]
+        msgs.extend(examples)
         msgs.extend(history_snapshot)
         msgs.append({"role": "user", "content": user_text})
 
@@ -948,8 +1060,8 @@ class VoiceChatHandler(BaseHTTPRequestHandler):
             c_resp = get_client().chat.completions(
                 model=LLM_MODEL,
                 messages=msgs,
-                temperature=0.7,
-                max_tokens=320,
+                temperature=temperature,
+                max_tokens=260,
                 request_options={"timeout_in_seconds": 90},
             )
             llm_ms = int((time.time() - t0) * 1000)
