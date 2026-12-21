@@ -1,4 +1,8 @@
-# Voice-to-KSEB — Malayalam Voice & Text Complaint / Guidance Platform (Standalone Prototype)
+# Voice-to-KSEB — Malayalam **Phone-Call Voice Agent** (with Website Phone Call Simulator)
+
+> **കോൾ-അധിഷ്ഠിത സംവിധാനം (Call-Based Product — Website is ONLY the Test Bench)**
+> - **യഥാർത്ഥ പ്രോഡക്റ്റ്:** ഫോൺ കോളിൽ മലയാളത്തിൽ സംസാരിക്കുന്ന **വോയ്‌സ് ഏജന്റ്** ആണ്. അത് ഫോൺ അഭിഭാഷകൻ/ഉപഭോക്താവിന്റെ സംസാരം പോലെ സംസാരിക്കുന്നു — 1–2 ചെറിയ മലയാളം വാചകങ്ങൾ, ഒരേസമയം ഒരു ചോദ്യം, `താങ്കൾ` പോലുള്ള സ്വാഭാവിക മലയാളം, ടെക്നിക്കൽ കോഡുകളോ `Group A`/`Group B` പോലുള്ള മാപ്പിംഗ് ലേബലുകളോ സംസാരിക്കില്ല.
+> - **വെബ്‌സൈറ്റിന്റെ പങ്ക്:** വെബ്‌പേജ് ഒരു **Phone Call Simulator (ടെസ്റ്റ് ബെഞ്ച്)** മാത്രമാണ് — അത് ഫോൺ കോൾ മിമിക്ക് ചെയ്ത് ടെസ്റ്റ് ചെയ്യാൻ ഉപയോഗിക്കുന്ന ഉപകരണമാണ് (ടൈപ്പിംഗ്, ബട്ടണുകൾ, കാർഡുകൾ എല്ലാം ടെസ്റ്ററിന്റെ ഡിഭഗ്ഗിങ്ങ്/ടെസ്റ്റ് ടൂളുകളാണ്; ഏജന്റ് സംസാരിക്കുന്നത് വെളുത്ത സംഭാഷണ വാചകം മാത്രമാണ് — ഓരോ കാർഡിന്റെയും മുകളിലുള്ള മലയാളം വാചകം).
 
 > **വ്യക്തമാക്കിയിട്ടുള്ള അഭിപ്രായ പ്രസ്താവന / Standalone Prototype Notice**
 > ഈ സംവിധാനം ഒരു **സ്വതന്ത്ര ഡെമോ പ്രോട്ടോടൈപ്പാണ്** — ഇത് KSEB-ന്റെ ഔദ്യോഗിക വെബ്സൈറ്റോ പോർട്ടലോ അല്ല.
@@ -6,7 +10,16 @@
 > - ഉപഭോക്താക്കൾ **SYNTHETIC**, ഓഫീസുകൾ **FICTIONAL**, കൺസ്യൂമർ പരിശോധന **SIMULATED** ആണ്.
 > - ഗൈഡൻസ് കുറിപ്പുകൾ (`GD-...`) ഗൈഡൻസിനുള്ള കുറിപ്പ് മാത്രം — ഔദ്യോഗിക അപേക്ഷ അല്ല, പരാതി ടിക്കറ്റും അല്ല (`official_application_submitted = 0`).
 > - അടിയന്തര സംഭവങ്ങൾ (`ESC-...`) ഔദ്യോഗിക പരാതി ടിക്കറ്റ് അല്ല — ഉടൻ ഔദ്യോഗിക നമ്പറുകളിലേക്ക് ഫോൺ ചെയ്യുക.
-> - **ഈ പ്രോട്ടോടൈപ്പ് ഫോൺ കോൾ ചെയ്യുകയോ കോൾ മറ്റൊരാളിലേക്ക് സ്വയം ട്രാൻസ്ഫർ ചെയ്യുകയോ ചെയ്യില്ല.** യഥാർത്ഥ ഫോൺ കോൾ നിങ്ങളുടെ ഫോണിൽ തന്നെ `tel:` ലിങ്കുകൾ ഉപയോഗിച്ച് ചെയ്യണം.
+> - **ഈ പ്രോട്ടോടൈപ്പ് യഥാർത്ഥ PSTN ഫോൺ കോൾ പ്ലേസ് ചെയ്യുകയോ കോൾ മറ്റൊരാളിലേക്ക് ട്രാൻസ്ഫർ ചെയ്യുകയോ ചെയ്യില്ല.** ഇത് കോൾ ഏജന്റിന്റെ ഡയലോഗ്/വോയ്സ് ഇന്റെലിജൻസ് ലെയറാണ് — ടെലിഫോണി കണക്റ്ററോ അല്ലാതെ ടെലിഫോൺ നെറ്റ്‌വർക്കിലേക്ക് നേരിട്ട് ഡയൽ ചെയ്യില്ല; ടെസ്റ്റ് സിമുലേറ്ററിലോ ഉപഭോക്താവിന്റെ സ്വന്തം ഫോണിലോ നേരിട്ട് വിളിക്കണം (`9496010101`, `112`, `1912` [Malayalam-നായി `19` ഡയൽ ചെയ്യുക], `0471-2555544`, `9496001912`).
+>
+> **നിങ്ങൾക്കുള്ള ഫീൽ — ഫോൺ കോൾ ടെസ്റ്റ് ചെയ്യാനായി:**
+> 1. `python run_platform.py` നടത്തി `http://localhost:8765` തുറക്കൂ → ആദ്യ ടാബ് **📞 കോൾ ടെസ്റ്റ് സിമുലേറ്റർ**.
+> 2. കാണുന്ന ഹാൻഡ്‌സെറ്റ് കാർഡിൽ **📞 Start Call** അമർത്തൂ → ടൈമർ ഓടും, ഏജന്റ് സ്വാഗതം പറയും (ശബ്ദം ഓൺ).
+> 3. ഉപഭോക്താവ് സംസാരിക്കാനുള്ളത് പറയാൻ:
+>    - **🎙️ Speak** അമർത്തി മലയാളത്തിൽ സംസാരിക്കൂ (Chrome/Edge-ൽ ഡിസ്പോസിഷനുള്ള ബ്രൗസർ `ml-IN` റെക്കഗ്നിഷൻ ഉപയോഗിക്കുമ്പോൾ കോൾ ഓണാണെങ്കിൽ പറഞ്ഞത് നേരിട്ട് കോളിലേക്ക് അയക്കും; മറ്റു ബ്രൗസറുകളിലോ MediaRecorder ഉപയോഗിച്ച് `/api/voice/turn` ലേക്ക് ഓഡിയോ പോകും — `SARVAM_API_KEY` ഉള്ള Live സ്ഥിതിയിൽ Sarvam `saaras:v4` STT ട്രാൻസ്ക്രിപ്റ്റ് ചെയ്യും).
+>    - അല്ലെങ്കിൽ വലതുവശത്തുള്ള **🧪 Test Caller Phrases** ക്ലിക്ക് ചെയ്യൂ അല്ലെങ്കിൽ ഉപഭോക്താവ് പറയുന്ന വാക്കുകൾ ടൈപ്പ് ചെയ്ത് അയക്കൂ (Mock മോഡിൽ ടെസ്റ്റ് ചെയ്യാനുള്ള ഏറ്റവും വ്യക്തമായ മാർഗമാണ് — Mock STT മൈക്രോഫോൺ ഓഡിയോയിൽ നിന്ന് ഒരിക്കലും വ്യാജ ട്രാൻസ്ക്രിപ്റ്റ് ഉണ്ടാക്കില്ല!).
+> 4. **ശബ്ദം എങ്ങനെ വരുന്നു?** `SARVAM_API_KEY` സെറ്റ് ചെയ്ത് Live മോഡിൽ റൺ ചെയ്താൽ സർവർ **Sarvam Bulbul v3 (`bulbul:v3`)** ഓഡിയോ അയക്കും (`audio_b64`) — ഫോൺ ഏജന്റ് ഓഡിയോ അത് തന്നെയാണ്! `SARVAM_API_KEY` ഇല്ലാത്ത Mock മോഡിൽ സർവർ വ്യാജ ഓഡിയോ ബൈറ്റ്സ് നൽകുന്നില്ല (`audio_b64=""`, `simulated=true`) — കോൾ ടെസ്റ്റിന് സഹായിക്കാൻ ബ്രൗസറിന്റെ സ്വന്തം മലയാളം `speechSynthesis` ശബ്ദം (ഓഫീഷ്യൽ Bulbul അല്ല എന്ന് വ്യക്തമായി ലേബൽ ചെയ്ത്!) ടെസ്റ്റ് സിമുലേറ്റർ വായിക്കും.
+> 5. ഏജന്റ് സംസാരിക്കുമ്പോൾ മൈക്ക് അമർത്തിയാൽ അല്ലെങ്കിൽ പുതിയ ടെക്സ്റ്റ് അയച്ചാൽ **barge-in** നടക്കും — ഏജന്റിന്റെ ശബ്ദം ഉടൻ നിർത്തി കോളർ പറയുന്നത് കേൾക്കും.
 
 ---
 
@@ -48,7 +61,7 @@ This project is built **entirely inside new folders/files** and **never modifies
 
 Voice pipeline uses **Sarvam AI** models when an API key is present and valid:
 - **STT:** `saaras:v4` (`language_code="ml-IN"`, `mode="codemix"` — understands Malayalam + Manglish/English code-mixing!)
-- **TTS:** `bulbul:v3` (Malayalam voice `shubh`, `ml-IN`)
+- **TTS:** `bulbul:v3` (`ml-IN`, default speaker `shubh`, `DEFAULT_TTS_PACE = 1.06` conversational pace, `enable_preprocessing=True`, 22050 Hz WAV; 20 real `bulbul:v3` speakers whitelisted in `config.TTS_VOICES` — `shubh`, `kavitha`, `ishita`, `shreya`, `pooja`, `gokul`, `anand`, `aditya`, `ritu`, `priya`, `neha`, `rahul`, `rohan`, `simran`, `kavya`, `roopa`, `vijay`, `varun`, `tanya`, `manan`). `clean_for_speech()` strips URLs/`Group A`/`SIMULATED`/emoji/markdown and turns `VK-`/`GD-` reference codes into speakable Malayalam words before Bulbul speaks so long URLs are never read as `https://` or letter-by-letter on a phone.
 - **LLM helper:** `sarvam-105b-conversations` — **used ONLY** to disambiguate among backend-supplied candidate category/subcategory IDs when text is ambiguous. The LLM **never** decides state transitions, verification, or complaint creation.
 
 ### Enabling Live Sarvam Mode on Windows
@@ -80,13 +93,13 @@ Voice pipeline uses **Sarvam AI** models when an API key is present and valid:
 
 ### What Mock Mode Does (And Never Does)
 
-| Feature | Live Sarvam Mode | Mock Mode (no `SARVAM_API_KEY`) |
+| Feature | Live Sarvam Mode (`SARVAM_API_KEY` set, Sarvam mode) | Mock Mode (no `SARVAM_API_KEY`) |
 |---|---|---|
-| Microphone via browser `SpeechRecognition` (`ml-IN`) | Supported as optional browser dictation into input box (labelled `browser_stt` — you review & press Send) | Supported as optional browser dictation — **never auto-sends** without your review |
-| MediaRecorder → `POST /api/voice/stt` (Sarvam `saaras:v4`) | Real audio transcription via Sarvam API | Returns `transcript: ""`, `simulated: true`, `provider: "mock"`, Malayalam `error_ml`. **Never fabricates words from mic or file audio!** |
-| Text chat (`/api/session/message`) | Full Malayalam + Manglish deterministic flow | Full Malayalam + Manglish deterministic flow works **100% offline** |
-| Explicit demo simulation (`POST /api/voice/turn` with `simulate: true, mock_transcript: "..."` or "Simulated STT" button) | Works as labelled test harness | Returns that exact user-chosen phrase labelled `provider: "simulated_stt_test_harness"`, `simulated: true` — clearly marked as simulated, never passed off as real recognition |
-| TTS (`POST /api/voice/tts`) | Real MP3/WAV `audio_b64` from Bulbul v3 | Returns `audio_b64: ""`, `provider: "mock"`, `simulated: true` (no fake audio bytes!). Optional **clearly labelled** browser `speechSynthesis` (`ml-IN`) fallback plays only when the user opts in / clicks read-aloud or enables "ശബ്ദം: ഓൺ" |
+| Phone Call Simulator — `Speak` during a call | If browser `ml-IN` SpeechRecognition is available, what you say is auto-sent as the caller's turn (`input_source` labelled `browser_stt`). Otherwise MediaRecorder posts mic audio to `/api/voice/turn` → real Sarvam `saaras:v4` transcript → bot's spoken Malayalam reply played via Bulbul v3 audio | MediaRecorder posts mic audio to `/api/voice/turn`; Mock STT **never invents a transcript** (`transcript: ""`), bot speaks a short natural Malayalam hearing-retry (`reply_ml`) while the tester status bar shows the Mock STT note (`SARVAM_API_KEY` missing — use Test Caller Phrases). Use **Test Caller Phrases** chips / text box to simulate caller speech cleanly |
+| Test-bench mic button outside call (review first) | Browser `ml-IN` SpeechRecognition fills `#userInput` for your review (`browser_stt` label — press Send to submit) or MediaRecorder → `/api/voice/stt` | MediaRecorder → `/api/voice/stt` returns `transcript: ""`, `simulated: true`, `provider: "mock"`, Malayalam `error_ml` (`SARVAM_API_KEY` mentioned). **Never fabricates words from mic or file audio!** |
+| Text chat (`/api/session/message`) | Full Malayalam + Manglish deterministic flow with phone-spoken `reply_ml` | Same deterministic flow works **100% offline** — identical workflow & safety locks |
+| Explicit demo simulation (`POST /api/voice/turn` with `simulate: true, mock_transcript: "..."`) | Works as labelled test harness | Returns that exact user-chosen phrase labelled `simulated: true` (explicit test input, never passed off as real microphone recognition) |
+| TTS voice on phone replies & `/api/voice/tts` | Real WAV `audio_b64` from **Bulbul v3** (`bulbul:v3`), spoken on clean_for_speech text, `tts_provider: "sarvam"` (or `bulbul:v3`) | Returns `audio_b64: ""`, `provider: "mock"`, `simulated: true` (no fake audio bytes!). Phone Call Simulator auto-plays a **clearly labelled** browser Malayalam `speechSynthesis` fallback (`voice-badge` shows whether browser `ml-IN` voice is available — explicitly marked *"Sarvam Bulbul അല്ല"*). |
 
 Because `index.html` contains **all CSS and JavaScript inline** (no external fonts, CDNs, images, or scripts — the only external `href`s are user-clicked `https://wss.kseb.in/` links and `tel:` links), it works inside sandboxed preview iframes where external network/CDNs are blocked. The browser JS uses **relative URLs** (`/api/...`), never hardcoded `localhost`, so it works both locally and through Arena's HTTPS live-preview proxy.
 
@@ -284,14 +297,14 @@ All API routes live on the **same Python stdlib HTTP server** (`ThreadingHTTPSer
 | `GET` | `/api/taxonomy` | 19 categories with nested `subcategories` (`routing_mode` = `group_a`/`public_report`/`guidance`/`emergency`/`hazard_report`, `badge_ml`, `display_label_ml`), `subcategory_counts` (17, 20, 51, 90) |
 | `GET` | `/api/demo/fixtures` | SYNTHETIC consumers & FICTIONAL offices fixtures (`is_official_kseb_data: false`) |
 | `GET` | `/api/procedures` | 58 procedure records decoded (`documents` list, `steps` list, `requirements_text` from `application_requirements_text`, fee flags, `source_url`) |
-| `POST` | `/api/session/start` | Creates backend `conversation_sessions` session (`session_key`, `state="GREETING"`) |
-| `POST` | `/api/session/message` | `{session_key, text, input_mode?, wantAudio?}` — Malayalam text turn through engine |
+| `POST` | `/api/session/start` | Creates backend `conversation_sessions` session (`session_key`, `state="GREETING"`); accepts `wantAudio`, `voice`, `pace` — in Live mode returns Bulbul v3 `audio_b64` of the short Malayalam call welcome; in Mock returns `audio_b64: ""` |
+| `POST` | `/api/session/message` | `{session_key, text, input_mode?, wantAudio?, voice?, pace?}` — Malayalam turn through phone voice engine; response includes `reply_ml` (identical to `spoken_reply_ml` — what is spoken on the phone), `tts_text` (cleaned text for TTS), and `audio_b64` in Live mode |
 | `POST` | `/api/session/action` | `{session_key, action, value?, ...}` — chip/card action (`choose_category`, `choose_subcategory`, `confirm_final`, `save_guidance`, `select_office`, `edit_slot`, `new_topic`, `emergency`, `human_support`, `classify_category_by_ordinal`, ...) |
 | `GET` | `/api/complaints/track?ref=VK-...` | Public tracking → `{ok, result: {...status, history, is_official_kseb_ticket: false, standalone_notice_ml...}}` |
 | `GET` | `/api/guidance/track?ref=GD-...` | Public guidance tracking → `{ok, result: {..., official_application_submitted: 0}}` |
 | `POST` | `/api/voice/stt` | `{audio_b64, filename?, mimeType?}` → Sarvam `saaras:v4` in live mode; in Mock mode returns honest empty `transcript` + `error_ml` |
-| `POST` | `/api/voice/tts` | `{text, voice?}` → Sarvam `bulbul:v3` `audio_b64` in live mode; in Mock mode `audio_b64: ""`, `simulated: true` |
-| `POST` | `/api/voice/turn` | `{session_key?, audio_b64?, simulate?, mock_transcript?, wantAudio?}` — if `simulate` is true, uses explicit `mock_transcript` labelled simulated; otherwise transcribes via STT then runs text turn |
+| `POST` | `/api/voice/tts` | `{text, voice?, pace?}` → Sarvam `bulbul:v3` `audio_b64` in live mode; in Mock mode `audio_b64: ""`, `simulated: true` |
+| `POST` | `/api/voice/turn` | `{session_key?, audio_b64? / audio?, mimeType?, simulate?, mock_transcript?, wantAudio? (default true on this route), voice?, pace?}` — `simulate: true` uses explicit `mock_transcript` labelled simulated; otherwise transcribes via STT then runs text turn. **Empty/silent transcript (or Mock STT):** runs `engine.process_user_turn(..., "")` so bot answers with a short natural Malayalam hearing-retry (`is_hearing_retry: true`, `reply_ml` spoken, TTS generated in Live mode, `transcript: ""`, honest `stt_note_ml` for the tester — never invents caller words). |
 
 ### Auth & Dashboard / Admin APIs
 | Method | Path | Required Role | Notes |
@@ -325,7 +338,8 @@ Run all tests with Python's built-in `unittest` (no pytest needed):
 python -m unittest discover -s tests_platform -v
 ```
 
-What is covered (41 tests, including the 112-case benchmark):
+What is covered (54 tests, including the 112-case benchmark):
+- **Phone voice persona & call-first honesty (`test_voice_persona.py`, 13 tests):** warm short Malayalam call greeting (no "Voice-to-KSEB platform / type / Group A" jargon); 1–2 sentence phone turns (no screen/type/button instructions in `reply_ml`); never repeats the exact same prompt back-to-back on `"കേട്ടില്ല"`/`"മനസ്സിലായില്ല"`/`"എന്തായാലും പറയൂ"`; 13-digit privacy never leaks `സജീവൻ` on repeats/confusion/wrong name; Group A flow to `consumer_complaint` (`is_official_kseb_ticket=0`, `വി കെ` spoken ref without raw `VK-` in `reply_ml`); Group B street light by speech without CN; guidance Q&A on fees/docs/time/online answered without saving or creating tickets even when `"ശരി ഫീസ് എത്രയാണ്"` contains `"ശരി"`, consent guidance without English codes/URLs; cat 10 emergency 8 മീറ്റർ safety + numbers; #11 by speech; `clean_for_speech` + Bulbul v3 `convert` call params (`bulbul:v3`, `ml-IN`, whitelisted speaker, pace clamped 0.5–2.0, preprocessing); `/api/voice/turn` empty mic never fakes transcript or `audio_b64`; mid-call topic switch from pre-CN `CONSUMER_ID_COLLECTION` to Group B still respects Group B locks; emergency greetings/repeats stay safety-focused.
 - **Classifier benchmark (`test_classifier_bench.py`):** 112 Malayalam + Manglish cases covering all 19 official categories, subtype-vs-generic distinctions (Billing/SADS/Solar/Grievance/Theft/Misconduct generic text → asks exact subtype `sub=None`), consents, emergency phrasing, and #11 non-immediate hazard NOT flagged as immediate `emergency=True`.
 - **Engine flows (`test_engine_flows.py`):** Group A full flow + 5-digit wrong number rejection + 13-digit privacy (name not leaked) + wrong-name rejection + SIMULATED match + connection confirm + slots + final confirm + office from consumer + duplicate prevention (0 extra rows); Group B public street light no-CN keyword office routing (Dharmadam → office 2); #11 non-immediate hazard `hazard_report` vs injury escalation (`0` complaint for injury); emergency override from **all 13 states** with `is_verified=0` bypass proof + Category 10 chip click; human support channels & no-call-transfer honesty; all 51 guidance subs → `save_guidance` → `official_application_submitted=0` and 0 complaints; 4 consent subs `CONSENT_POSITION_NOTE_ML` & unverified fee; exact 90-sub routing matrix `{group_a: 17, group_b: 20, guidance: 51, cat10: 1, cat11: 1}`.
 - **Mapping & seed (`test_mapping_and_seed.py`):** exact 19 verbatim names (`FREQUENT INTERRRUPTION` spelling), 90 sub rows (87 named + 3 placeholders at #10/#11/#15), 17/20/51 distribution, consent rules, 6 fictional offices, 24 synthetic consumers, 58 procs (6 verified fees with `wss.kseb.in` URLs, 0 verified processing times), 15 tables & `PRAGMA integrity_check`/`foreign_key_check`, idempotent double-bootstrap, 13 users / 3 roles auth, launcher refuses legacy DB.
@@ -367,8 +381,9 @@ Voice2KSEB/                        (branch arena/53c0e485-voice2kseb)
     ├── complaints.py                  # Ticket creation, guidance records, escalations, status transitions
     ├── verification.py                # 13-digit extraction, validation, SIMULATED demo-DB name/locality match
     ├── procedures_data.py             # Curated Malayalam procedure KB data & verified-fee source references
-    ├── ai.py                          # SarvamGateway (STT/TTS/LLM helper + clean honest mock)
-    ├── engine.py                      # Orchestrates conversation turns & button actions -> build_result
+    ├── ai.py                          # SarvamGateway (STT/TTS/LLM helper, clean_for_speech Bulbul TTS sanitizer + honest mock)
+    ├── voice_persona.py               # Phone-call spoken Malayalam persona: short prompts, non-repeat picker, spoken numbers/refs, guidance speech
+    ├── engine.py                      # Orchestrates conversation turns & button actions -> build_result (phone spoken fields wired)
     ├── server.py                      # HTTP server on stdlib (ThreadingHTTPServer), JSON API & static UI
     └── web/
         └── index.html                 # Entire UI (HTML + CSS + JS inline, Malayalam-first)

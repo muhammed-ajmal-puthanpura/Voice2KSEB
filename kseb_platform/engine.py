@@ -68,13 +68,21 @@ from .workflow_slots import (
     is_yes,
 )
 
-WELCOME_ML = (
-    "നമസ്കാരം! Voice-to-KSEB സ്വതന്ത്ര ഡെമോ സഹായ പ്ലാറ്റ്ഫോമിലേക്ക് സ്വാഗതം. "
-    "ഇത് KSEB-ന്റെ ഔദ്യോഗിക കോൾ സെന്റർ അല്ല — ഒരു പ്രോട്ടോടൈപ്പ് പ്ലാറ്റ്ഫോം ആണ്. "
-    "താങ്കളുടെ പ്രശ്നം മലയാളത്തിലോ മംഗ്ലിഷിലോ അല്ലെങ്കിൽ ഇംഗ്ലീഷിലോ പറയൂ അല്ലെങ്കിൽ ടൈപ്പ് ചെയ്യൂ. "
-    "ഉപഭോക്തൃ പരാതി, പൊതുവയർ പോൾ വയർ സ്ഥലം മാറ്റത്തിന് സഹായം, അല്ലെങ്കിൽ അപേക്ഷകൾ സംബന്ധിച്ച മാർഗനിർദ്ദേശം എന്നിവയിൽ ഞാൻ സഹായിക്കാം. "
-    "ഷോക്ക് അടിച്ചിട്ടുണ്ടെങ്കിൽ അല്ലെങ്കിൽ ആരെങ്കിലും വൈദ്യുതി ഘട്ടത്തില് പെട്ടിട്ടുണ്ടെങ്കിൽ കാത്തിരിക്കാതെ ഉടൻ 9496010101 അല്ലെങ്കിൽ 112 വിളിക്കുക."
+from .voice_persona import (
+    CALL_WELCOME_ML,
+    build_spoken_reply_ml as _vp_spoken_reply,
+    clean_for_spoken_line as _vp_clean_line,
+    is_confused_request as _vp_is_confused,
+    is_no_consumer_number_available as _vp_no_cn,
+    is_pure_greeting as _vp_is_greeting,
+    is_repeat_request as _vp_is_repeat,
+    no_cn_available_reply as _vp_no_cn_reply,
+    short_explanation_for_pending as _vp_explain_pending,
+    short_prompt_for_pending as _vp_prompt_pending,
+    general_loop_breaker as _vp_loop_breaker,
 )
+
+WELCOME_ML = CALL_WELCOME_ML
 
 STATE_LABELS_ML = {
     "GREETING": "സ്വാഗതം",
@@ -372,6 +380,7 @@ def build_result(
     guidance_record: dict | None = None,
     escalation: dict | None = None,
     duplicate_info: dict | None = None,
+    spoken_override_ml: str | None = None,
 ) -> dict[str, Any]:
     # Re-read session so `state`, flags etc. are ground truth from DB
     fresh = get_session(conn, session["id"])
@@ -413,14 +422,25 @@ def build_result(
                 "priority_is_proposed": True,
             }
 
+    spoken_ml = (
+        _vp_spoken_reply(
+            conn, session, reply_ml,
+            guidance=guidance, consumer_info=consumer_info, complaint=complaint,
+            guidance_record=guidance_record, escalation=escalation, ui_card=ui_card,
+            cat=dict(cat_row) if cat_row else None, sub=dict(sub_row) if sub_row else None,
+        )
+        if spoken_override_ml is None else _vp_clean_line(spoken_override_ml, 520)
+    )
+    spoken_ml = spoken_ml.replace("KSEB", "കെ എസ് ഇ ബി")
     return {
         "session_id": session["id"],
         "session_key": session["session_key"],
         "state": session["state"],
         "previous_state": prev_state or session["state"],
         "state_label_ml": STATE_LABELS_ML.get(session["state"], session["state"]),
-        "reply_ml": reply_ml,
-        "reply_text": reply_ml,
+        "reply_ml": spoken_ml,
+        "spoken_reply_ml": spoken_ml,
+        "reply_text": spoken_ml,
         "category": _compact_cat(dict(cat_row)) if cat_row else None,
         "subcategory": _compact_sub(dict(sub_row), conn) if sub_row else None,
         "rule": rule_summary,
@@ -705,6 +725,8 @@ def _credible_location(text: str, offices: list[dict]) -> str:
     if len(t) < 3:
         return ""
     tl = t.lower()
+    if _vp_is_confused(t) or _vp_is_repeat(t) or any(bw in tl for bw in ("ജ്ഞാപക", "മനസ്സില", "മനസില", "കേട്ടില്ല", "പറയുന്ന", "പറ്റിയ", "പറ്റില്ല", "ബുദ്ധിമുട്ട്", "ബുദ്ധിമുട്ടില്ല", "അറിയില്ല", "ഞാനറിയില്ല", "അറിയുന്നില്ല")):
+        return ""
     # Longest area keyword from our FICTIONAL office keyword table (specific beats generic 'തലശ്ശേരി')
     matched_kw = ""
     for off in FICTIONAL_OFFICES:
@@ -731,8 +753,10 @@ def _credible_location(text: str, offices: list[dict]) -> str:
         "വയർ", "വയറ്", "കമ്പി", "പ്രശ്നം", "അപേക്ഷ", "ബിൽ", "ഷോക്ക്", "അല്ല", "ഇല്ല", "ഹസാർഡ്",
         "transformer", "line", "pole", "wire", "meter", "bill", "street",
         "പരിക്ക", "അപകട", "ഹസാർഡ്", "nobody", "no injury", "ഇല്ല", "അല്ല", "ശരി", "ശരിയാണ്",
+        "ശേഷം", "പിന്നീട്", "പിന്നെ", "ഇന്ന്", "ഇന്നലെ", "നാളെ", "മുതൽ", "എപ്പോൾ", "മനസ്സില", "എന്തായാലും", "എന്താ പറയ",
     )
-    if not any(w in tl for w in prob_kw) and 1 <= len(t.split()) <= 4 and "?" not in t and len(t) <= 45:
+    has_ml_script = any("\u0d00" <= ch <= "\u0d7f" for ch in t)
+    if has_ml_script and not any(w in tl for w in prob_kw) and 1 <= len(t.split()) <= 4 and "?" not in t and len(t) <= 45:
         if not is_yes(t) and not is_no(t):
             return t
     return ""
@@ -763,6 +787,8 @@ DEMO_LOCATION_OFFICE_HINTS_ML = (
 
 
 def _extract_pending_slot(slot_key: str, text: str) -> str:
+    if _vp_is_confused(text) or _vp_is_repeat(text):
+        return ""
     val = extract_slot_answer(slot_key, text)
     if val:
         return val
@@ -1190,7 +1216,7 @@ def _enter_guidance(conn: sqlite3.Connection, session: dict, cat: dict, sub: dic
         conn, session, full_reply,
         guidance=bundle,
         ui_card=card,
-        quick_replies=["ശരി, ഗൈഡൻസ് കുറിപ്പ് സേവ് ചെയ്യൂ", "വേണ്ട", "പുതിയ വിഷയം ചോദിക്കണം"],
+        quick_replies=["രേഖകൾ ഏതൊക്കെയാണ്?", "ഫീസ് എത്രയാണ്?", "ഓൺലൈനായി അപേക്ഷിക്കാമോ?", "ഗൈഡൻസ് കുറിപ്പ് സേവ് ചെയ്യൂ"],
     )
 
 
@@ -1786,7 +1812,10 @@ def _handle_verification_turn(conn: sqlite3.Connection, session: dict, text: str
         _apply_fields(conn, session, base_fields)
         info_res = _check_registration_readiness(conn, session)
         # Prepend warm confirmation sentence while preserving new state's structured fields/reply
-        info_res["reply_ml"] = "ശരി, കണക്ഷൻ വിവരം സ്ഥിരീകരിച്ചു (സിമുലേറ്റഡ് ഡെമോ പരിശോധന). " + info_res["reply_ml"]
+        merged_ack = "ശരി, കണക്ഷൻ പരിശോധന തീരെന്തി! " + info_res["reply_ml"]
+        info_res["reply_ml"] = merged_ack
+        info_res["reply_text"] = merged_ack
+        info_res["spoken_reply_ml"] = merged_ack
         return info_res
 
     # Fallback
@@ -1898,13 +1927,26 @@ def _handle_final_confirmation(conn: sqlite3.Connection, session: dict, text: st
 # ---------------------------------------------------------------------------
 
 def _handle_guidance_turn(conn: sqlite3.Connection, session: dict, text: str, ai: Any) -> dict:
-    # If user wants to save guidance record
     tl = text.lower().strip()
-    if ("സേവ്" in tl and "വേണ്ട" not in tl and "അല്ല" not in tl) or (is_yes(text) and not detect_emergency(text)):
-        # Do not misread "ശരി, ഇന്ന്..." long complaint as yes — is_yes already token-based, keep for short replies too
-        if is_yes(text) and ("ഷോക്ക്" not in tl):
-            # Reconfirm we are saving guidance record, never official application
-            return _do_save_guidance(conn, session)
+    # Specific questions asked on a phone call must be ANSWERED first — never treated as consent to save:
+    ask_kind = ""
+    if any(k in tl for k in ("രേഖ", "സർട്ടിഫിക്കട", "സർട്ടിഫിക്കറ്റ", "ഐഡി", "ആധാർ", "പേപ്പർ")):
+        ask_kind = "documents"
+    elif any(k in tl for k in ("ഫീസ", "ചെലവ", "നിരക്ക", "രൂപ", "പണം എത്ര")) and not any(k in tl for k in ("സോളാർ ഫീസ് തിരികെ", "റീഫണ്ട്", "തിരികെ ലഭിക്ക")):
+        ask_kind = "fee"
+    elif any(k in tl for k in ("ദിവസ", "സമയ", "വൈകു", "തീരാൻ", "കിട്ടാൻ എത്ര", "കാലാവധി")):
+        ask_kind = "time"
+    elif any(k in tl for k in ("ഓൺലൈ", "പോർട്ടല", "പോർട്ടൽ", "വെബ്സൈ", "ലിങ്ക", "ഓഫീസില", "എവിടെ", "എങ്ങനെ")) and not any(k in tl for k in ("സ്ഥലം മാറ്റ", "മീറ്റർ സ്ഥലം", "പോൾ സ്ഥലം")):
+        ask_kind = "channel"
+
+    # Explicit save intent only (short pure yes, or clear save request):
+    pure_yes_save = text.strip().rstrip(".!?") in {
+        "അതെ", "ശരി", "ശരി അതെ", "അതെ ശരി", "സേവ് ചെയ്യൂ", "ശരി, സേവ് ചെയ്യൂ",
+        "ശരി സേവ് ചെയ്യൂ", "ഗൈഡൻസ് കുറിപ്പ് സേവ് ചെയ്യൂ", "ശരി ഗൈഡൻസ് കുറിപ്പ് സേവ് ചെയ്യൂ", "yes", "ok",
+    }
+    save_word = "സേവ്" in tl and not any(w in tl for w in ("വേണ്ട", "അല്ല", "ചെയ്യേണ്ട"))
+    if (save_word or pure_yes_save) and not detect_emergency(text) and "ഷോക്ക്" not in tl and not ask_kind:
+        return _do_save_guidance(conn, session)
 
     if is_no(text) and len(text) < 40:
         return _finish_guidance_without_saving(conn, session)
@@ -1918,31 +1960,27 @@ def _handle_guidance_turn(conn: sqlite3.Connection, session: dict, text: str, ai
         slots = dict(session.get("slots") or {})
         slots["consumer_number"] = cnum
         _apply_fields(conn, session, {"slots": slots, "consumer_id": None})
-        note = "കൺസ്യൂമർ നമ്പർ ഗൈഡൻസ് കുറിപ്പിൽ കൂടി സേവ് ചെയ്യാൻ ഞാൻ എടുത്തിട്ടുണ്ട്" + (" (നമ്മുടെ ഡെമോ ഡാറ്റാബേസിലുള്ള നമ്പരാണ് — പക്ഷേ പരിശോധന ഉണ്ടായിട്ടില്ല, ഇത് ഗൈഡൻസ് മാത്രമാണ്)." if found else " (നമ്മുടെ ഡെമോ ഡാറ്റാബേസില് ഈ നമ്പർ ഇല്ലെങ്കിലും ടെക്സ്റ്റ് കൺസ്യൂമർ നമ്പർ മാത്രമായി എഴുതിയത്).")
+        note = "ശരി, ആ കൺസ്യൂമർ നമ്പർ ഈ ഗൈഡൻസ് കുറിപ്പുമായി ചേർക്കാൻ എഴുതിയിട്ടുണ്ട് — പക്ഷേ അത് ഇവിടെ ഔദ്യോഗികമായി പരിശോധിച്ചതല്ല"
         # Actually save_guidance_record only stores consumer_id when passed on session; for matched demo consumer attach consumer_id via session ONLY for guidance_records insert
         if found:
             slots["_guidance_demo_consumer_id"] = found["id"]
         _apply_fields(conn, session, {"slots": slots})
-        reply = note + " ഇവിടെ പരാതി റജിസ്റ്റർ ചെയ്യുന്നില്ല. ഈ ഗൈഡൻസ് കുറിപ്പ് സേവ് ചെയ്യണമെങ്കിൽ 'ശരി, സേവ് ചെയ്യൂ' എന്ന് പറയൂ അല്ലെങ്കിൽ ബട്ടൺ അമർത്തൂ."
-        return build_result(conn, session, reply, quick_replies=["ശരി, സേവ് ചെയ്യൂ", "വേണ്ട"])
+        reply = note + ". പരാതി ടിക്കറ്റും ഉണ്ടാക്കുന്നില്ല — ഇത് ഗൈഡൻസ് കുറിപ്പ് മാത്രമാണ്. ഈ കുറിപ്പ് സേവ് ചെയ്യണോ?"
+        return build_result(conn, session, reply, quick_replies=["ഗൈഡൻസ് കുറിപ്പ് സേവ് ചെയ്യൂ", "വേണ്ട"])
 
     # Did user ask a clear new electricity problem/question of a different category? Let fresh classification handle
     if _looks_like_new_issue(text):
         return _fresh_issue_from_clean_state(conn, session, text, ai)
 
-    # Otherwise repeat guidance bundle + stay in DOCUMENT_GUIDANCE
+    # Otherwise answer the specific phone question (or brief overview if still confused) + stay in DOCUMENT_GUIDANCE
     cat, sub = _resolve_sub_cat_objs(conn, session)
     rule = get_rule_for_subcategory(conn, int(sub["id"]))
     bundle = build_guidance_bundle(conn, cat, sub if not sub.get("is_placeholder") else None)
-    reply = (
-        "ഈ വിഷയത്തിൽ അധിക മാർഗനിർദ്ദേശം പറയാം: "
-        + (bundle["fee_is_verified"] and ("ഔദ്യോഗിക ഫീസ് വിവരം സ്ക്രീനിൽ കാണാം. ") or "കൃത്യ ഫീസ് ഓഫീസിൽ ഉറപ്പാക്കണം. ")
-        + "ഔദ്യോഗിക ഫോം അല്ലെങ്കിൽ പരാതി സമർപ്പിക്കാൻ താഴെയുള്ള ഔദ്യോഗിക വെബ്സൈറ്റ് ലിങ്ക് അല്ലെങ്കിൽ 1912, 9496001912 ഉപയോഗിക്കുക. "
-        + HONESTY_FOOTER_ML + " മാർഗനിർദ്ദേശ കുറിപ്പായി ഡെമോ ഡാറ്റാബേസിൽ സേവ് ചെയ്യണമെങ്കിൽ 'ശരി' എന്ന് പറയൂ."
-    )
+    _apply_fields(conn, session, {"pending_question": "guidance_after"})
     bundle_card = {
         "type": "guidance",
         "kind": "guidance_only",
+        "category_ordinal": cat["ordinal"],
         "category_name_official": cat["name"],
         "category_ml": cat["display_name_ml"],
         "subcategory_en": sub["display_name_en"],
@@ -1958,9 +1996,13 @@ def _handle_guidance_turn(conn: sqlite3.Connection, session: dict, text: str, ai
         "last_verified_date": bundle["last_verified_date"],
         "honesty_footer_ml": HONESTY_FOOTER_ML,
         "never_creates_complaint": True,
+        "guidance_answer_kind": ask_kind or "overview",
         "consumer_number_required_on_official_form": bool(rule["consumer_number_required"]),
     }
-    return build_result(conn, session, reply, guidance=bundle, ui_card=bundle_card, quick_replies=["ശരി, ഗൈഡൻസ് കുറിപ്പ് സേവ് ചെയ്യൂ", "വേണ്ട", "പുതിയ വിഷയം ചോദിക്കണം"])
+    return build_result(
+        conn, session, "ഗൈഡൻസ് മറുപടി.", guidance=bundle, ui_card=bundle_card,
+        quick_replies=["രേഖകൾ ഏതൊക്കെയാണ്?", "ഫീസ് എത്രയാണ്?", "ഓൺലൈനായി അപേക്ഷിക്കാമോ?", "ഗൈഡൻസ് കുറിപ്പ് സേവ് ചെയ്യൂ", "വേണ്ട"],
+    )
 
 
 # Patch save_guidance_record call inside _do_save_guidance to forward consumer_id if guidance consumer id stored
@@ -2004,7 +2046,7 @@ def _do_save_guidance_wrapper(conn: sqlite3.Connection, session: dict) -> dict:
 # Public entry points
 # ---------------------------------------------------------------------------
 
-def process_user_turn(
+def _process_user_turn_core(
     conn: sqlite3.Connection,
     session_ref: int | str,
     text: str,
@@ -2021,7 +2063,7 @@ def process_user_turn(
     _log_message(conn, session["id"], "user", text, input_mode=input_mode, state_at_time=session["state"])
 
     if not text:
-        reply = "ക്ഷമിക്കണം, താങ്കൾ പറഞ്ഞത് കേട്ടില്ല. മലയാളത്തിൽ അല്ലെങ്കിൽ ടൈപ്പ് ചെയ്ത് പറയൂ."
+        reply = "ക്ഷമിക്കണം, താങ്കൾ പറഞ്ഞത് കൃത്യമായി കേട്ടില്ല — ഒന്ന് വീണ്ടും പറയാമോ?"
         out = build_result(conn, session, reply, prev_state=prev_state)
         _log_message(conn, session["id"], "assistant", reply, input_mode="system", state_at_time=out["state"])
         return out
@@ -2139,6 +2181,189 @@ def process_user_turn(
     _log_message(conn, session["id"], "assistant", out["reply_ml"], input_mode="system", state_at_time=out["state"])
     out["previous_state"] = prev_state
     return out
+
+
+def _recent_bot_lines(conn: sqlite3.Connection, session_id: int, limit: int = 4) -> list[str]:
+    rows = conn.execute(
+        "SELECT content FROM conversation_messages WHERE session_id=? AND role='assistant' ORDER BY id DESC LIMIT ?",
+        (session_id, limit),
+    ).fetchall()
+    return [(r[0] or "").strip() for r in rows]
+
+
+def _last_two_same(lst: list[str]) -> bool:
+    return len(lst) >= 2 and lst[0].strip() == lst[1].strip()
+
+
+def _caller_view_consumer_info(conn: sqlite3.Connection, session: dict) -> dict | None:
+    slots = session.get("slots") or {}
+    if session.get("consumer_id") and (slots.get("identity_matched") or session.get("is_verified")):
+        row = conn.execute("SELECT name_ml, name FROM consumers WHERE id=?", (int(session["consumer_id"]),)).fetchone()
+        if row:
+            return dict(row)
+    return None
+
+
+def process_user_turn(
+    conn: sqlite3.Connection,
+    session_ref: int | str,
+    text: str,
+    *,
+    input_mode: str = "text",
+    ai: Any = None,
+) -> dict[str, Any]:
+    """Phone-call style public wrapper around the deterministic state machine.
+
+    Intercepts pure phone-conversation intents (silence/inaudible, 'ഹലോ', 'കേട്ടില്ല',
+    'മനസ്സിലായില്ല', 'കൺസ്യൂമർ നമ്പർ കൈയ്യിലില്ല') so a caller on a phone never gets
+    web-form instructions, never gets the exact same speech twice in a row, and never
+    skips Master Mapping locks.
+    """
+    raw_text = (text or "").strip()
+    session = load_session_any(conn, session_ref)
+    if session is None:
+        raise ValueError(f"Conversation session '{session_ref}' not found.")
+    prev_state = session["state"]
+    prev_bot = _recent_bot_lines(conn, session["id"], 6)
+    st = session["state"]
+    pq = session.get("pending_question") or ""
+
+    def _emit_conversational(reply_text: str, *, ui_card: dict | None = None, quick_replies: list[str] | None = None, intent: str = "phone_chat") -> dict:
+        _log_message(conn, session["id"], "user", raw_text, input_mode=input_mode, state_at_time=st)
+        out = build_result(
+            conn, session, reply_text, prev_state=prev_state,
+            ui_card=ui_card or {"type": "phone_conversation"},
+            quick_replies=quick_replies, spoken_override_ml=reply_text,
+        )
+        _log_message(conn, session["id"], "assistant", out["reply_ml"], input_mode="system", intent_summary=intent, state_at_time=out["state"])
+        out["previous_state"] = prev_state
+        out["is_official_kseb_ticket"] = False
+        out["is_official_kseb_application"] = False
+        return out
+
+    # 1. Acute emergency ALWAYS goes straight to core emergency override — never caught by small-talk:
+    explicit_no_risk = (pq == "hazard_risk_check") and mentions_no_one_at_risk(raw_text) and not detect_emergency(raw_text)
+    acute = bool(raw_text) and (detect_emergency(raw_text) or mentions_injury_or_active_risk(raw_text)) and not explicit_no_risk
+
+    if not raw_text:
+        opts = [
+            "ക്ഷമിക്കണം, ശബ്ദം കൃത്യമായി കേട്ടില്ല — ഇടവേളയ്ക്ക് ഒന്ന് പറയൂ?",
+            "ഒന്നുകൂടി സംസാരിക്കൂ, ഞാൻ കേൾക്കാൻ റെഡിയാണ്.",
+            "ശബ്ദം കുറച്ച് മങ്ങി, നിങ്ങൾ പറഞ്ഞത് വീണ്ടും കേൾക്കണം.",
+        ]
+        from .voice_persona import pick_fresh
+        return _emit_conversational(pick_fresh(opts, prev_bot), intent="call_empty_or_inaudible")
+
+    if not acute:
+        # Human support & new topic remain handled by core exactly as designed.
+        if is_pure_greeting_here(raw_text):
+            from .voice_persona import pick_fresh
+            if st == "HUMAN_ESCALATION" and session.get("emergency_flag"):
+                em_opts = [
+                    "ഹലോ, കേൾക്കുന്നുണ്ട്! ഓർമ്മയിൽ വെക്കൂ — വയറിൽ കൈ വെക്കരുത്, കുറഞ്ഞത് 8 മീറ്റർ അകലെ നിൽക്കൂ. ഉടൻ 9496010101 അല്ലെങ്കിൽ 112 വിളിക്കൂ.",
+                    "ഞാൻ ഇവിടെയുണ്ട്! സ്വന്തം സുരക്ഷയ്ക്ക് 8 മീറ്റർ അകലെ നിൽക്കൂ, വയറിന് സമീപം പോകരുത് — 1912 അല്ലെങ്കിൽ 112 വിളിക്കൂ.",
+                ]
+                return _emit_conversational(pick_fresh(em_opts, prev_bot), intent="call_greeting_during_emergency")
+            if st in ("REGISTRATION_SUCCESS", "CONVERSATION_COMPLETED"):
+                g_opts = [
+                    "നമസ്കാരം! മറ്റെന്തെങ്കിലും പ്രശ്നത്തിനോ വിവരത്തിനോ വിളിച്ചതാണോ? പറയൂ.",
+                    "നമസ്കാരം, കേൾക്കുന്നുണ്ട്! പുതിയതായി എന്തെങ്കിലും അറിയണമെങ്കിൽ പറയൂ.",
+                ]
+                return _emit_conversational(pick_fresh(g_opts, prev_bot), intent="call_greeting_after_done")
+            opts = [
+                "നമസ്കാരം! കേൾക്കുന്നുണ്ട്, സംസാരിക്കൂ — നിങ്ങളുടെ പ്രശ്നം എന്താണ്?",
+                "ഹലോ, കേൾക്കുന്നു! ഫോണിൽ ഏത് പ്രശ്നത്തിനാണ് വിളിച്ചത്?",
+            ]
+            return _emit_conversational(pick_fresh(opts, prev_bot), intent="call_greeting")
+
+        if _vp_is_repeat(raw_text):
+            if st == "REGISTRATION_SUCCESS" and session.get("result_ref"):
+                from .voice_persona import speak_ref_ml, pick_fresh
+                ref_sp = speak_ref_ml(session["result_ref"])
+                ropts = [
+                    f"വീണ്ടും പറയാം — നമ്മുടെ ടെസ്റ്റ് രേഖയിലെ പരാതിയുടെ റഫറൻസ് നമ്പർ {ref_sp}. ഇത് ഔദ്യോഗിക കെ എസ് ഇ ബി ടിക്കറ്റല്ല.",
+                    f"പരാതി നമ്മുടെ ടെസ്റ്റ് ഡെമോയിലാണ് ഉള്ളത്, ഔദ്യോഗിക ടിക്കറ്റല്ല — അതിന്റെ റഫറൻസ് നമ്പർ {ref_sp}.",
+                ]
+                return _emit_conversational(pick_fresh(ropts, prev_bot), intent="call_repeat_result_ref")
+            if st == "CONVERSATION_COMPLETED" and session.get("result_ref"):
+                from .voice_persona import speak_ref_ml, pick_fresh
+                ref_sp = speak_ref_ml(session["result_ref"])
+                ropts = [
+                    f"വീണ്ടും പറയാം — ഗൈഡൻസ് കുറിപ്പിന്റെ റഫറൻസ് {ref_sp}, ഔദ്യോഗിക അപേക്ഷ അല്ല ഇത്.",
+                    f"സേവ് ചെയ്തത് ടെസ്റ്റിലെ ഗൈഡൻസ് കുറിപ്പാണ്, അപേക്ഷ അല്ല — നമ്പർ {ref_sp}.",
+                ]
+                return _emit_conversational(pick_fresh(ropts, prev_bot), intent="call_repeat_guidance_ref")
+            if st == "HUMAN_ESCALATION" and session.get("emergency_flag"):
+                emr_opts = [
+                    "മീണ്ടും പറയാം — സ്വന്തം സുരക്ഷയ്ക്കായി കുറഞ്ഞത് 8 മീറ്റർ അകലെ നിൽക്കൂ, വയറിൽ കൈ വെക്കരുത്. ഉടൻ 9496010101 അല്ലെങ്കിൽ 112 വിളിക്കൂ, ഹെൽപ്പ്‌ലൈൻ 1912-ഉം ഉണ്ട്.",
+                    "സുരക്ഷാ വിവരം വീണ്ടും: അകലെ നിൽക്കൂ, 8 മീറ്റർ ദൂരം കാത്തിരിക്കൂ! ഫോണിൽ വിളിക്കേണ്ടത് 9496010101 അല്ലെങ്കിൽ 112 — വൈദ്യുതി ഹെൽപ്പ്‌ലൈൻ 1912.",
+                ]
+                from .voice_persona import pick_fresh
+                return _emit_conversational(pick_fresh(emr_opts, prev_bot), intent="call_repeat_emergency_safety")
+            prompt_ml = _vp_prompt_pending(session, _caller_view_consumer_info(conn, session), prev_bot)
+            return _emit_conversational(prompt_ml, intent="call_repeat_request")
+
+        if _vp_is_confused(raw_text):
+            expl = _vp_explain_pending(session, prev_bot)
+            return _emit_conversational(expl, intent="call_confused_explain")
+
+        if _vp_no_cn(raw_text):
+            tl_now = raw_text.lower()
+            in_cn_flow = st == "CONSUMER_ID_COLLECTION"
+            no_bill_while_starting = (
+                st in ("GREETING", "ISSUE_IDENTIFICATION", "CLASSIFICATION")
+                and session.get("category_id") != 12
+                and ("ബിൽ കൈ" in tl_now or "ബിൽ കയ്യിൽ" in tl_now or "നമ്പർ അറിയില്ല" in tl_now or "നമ്പർ ഇല്ല" in tl_now)
+            )
+            if in_cn_flow or no_bill_while_starting:
+                msg = _vp_no_cn_reply(prev_bot)
+                return _emit_conversational(msg, intent="call_no_consumer_number_available")
+
+        # On a phone call callers can change topic mid-call ("അല്ല, വാസ്തവം തെരുവ് വിളക്ക് കത്തുന്നില്ല").
+        # Before any consumer number has been entered, switch cleanly to the new topic's own mapping-locked flow
+        # (Group B still asks location without CN; guidance still never makes tickets; Group A still asks CN).
+        if st == "CONSUMER_ID_COLLECTION" and not session.get("consumer_id") and _looks_like_new_issue(raw_text):
+            ranked_now = score_categories(raw_text)
+            top_cat_id = None
+            if ranked_now:
+                cur_c = session.get("category_id")
+                for ord_val, sc_val, _ in ranked_now:
+                    rcat = conn.execute("SELECT id FROM complaint_categories WHERE ordinal=?", (int(ord_val),)).fetchone()
+                    if rcat and (cur_c is None or int(rcat["id"]) != int(cur_c)):
+                        top_cat_id = int(rcat["id"])
+                        break
+            if top_cat_id is not None:
+                out_sw = _fresh_issue_from_clean_state(conn, session, raw_text, ai)
+                _log_message(conn, session["id"], "assistant", out_sw["reply_ml"], input_mode="system", intent_summary="phone_topic_switch", state_at_time=out_sw["state"])
+                out_sw["spoken_reply_ml"] = out_sw["reply_ml"]
+                out_sw["reply_text"] = out_sw["reply_ml"]
+                return out_sw
+
+    out = _process_user_turn_core(conn, session_ref, raw_text, input_mode=input_mode, ai=ai)
+    # Core already logged out["reply_ml"]; if it emitted an exact verbatim repeat of the last 1-2 bot turns,
+    # replace both the returned reply AND the last logged assistant row so transcript and audio always match and never loop.
+    cur_reply = (out.get("reply_ml") or "").strip()
+    bot_only = [x for x in prev_bot if x]
+    is_emg_out = bool(out.get("emergency")) or (out.get("ui_card") or {}).get("type") == "emergency"
+    if (not is_emg_out) and cur_reply and bot_only and (cur_reply == bot_only[0] or (len(bot_only) > 1 and cur_reply == bot_only[1] and _vp_is_repeat(raw_text))):
+        fresh = _vp_loop_breaker(session, [cur_reply] + bot_only)
+        out["reply_ml"] = fresh
+        out["spoken_reply_ml"] = fresh
+        out["reply_text"] = fresh
+        conn.execute(
+            """UPDATE conversation_messages SET content=? WHERE id=(
+                SELECT id FROM conversation_messages WHERE session_id=? AND role='assistant' ORDER BY id DESC LIMIT 1
+            )""",
+            (fresh, session["id"]),
+        )
+        conn.commit()
+    out["spoken_reply_ml"] = out["reply_ml"]
+    out["reply_text"] = out["reply_ml"]
+    return out
+
+
+def is_pure_greeting_here(text: str) -> bool:
+    return _vp_is_greeting(text)
 
 
 def process_action(

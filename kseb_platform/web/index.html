@@ -228,6 +228,46 @@ table.tbl tr:hover td{background:#fbfefc}
 #toast{position:fixed;bottom:22px;left:50%;transform:translateX(-50%);background:#0f3d2f;color:#fff;padding:10px 18px;border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,.25);font-size:13.5px;z-index:200;display:none;max-width:92vw;text-align:center}
 .login-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));gap:14px}
 .login-card{border:1.5px solid #cde3d9;border-radius:16px;padding:16px;background:#fff;box-shadow:var(--sh)}
+
+/* ---------------- Phone Call Simulator (Primary Product: Call-based Voice Bot) ---------------- */
+.call-sim-card{background:linear-gradient(135deg,#0b3b2e 0%,#0f5a43 60%,#137653 100%);color:#f0fdf4;border-radius:18px;padding:18px 20px;margin-bottom:16px;box-shadow:0 12px 32px rgba(6,60,42,.18)}
+.call-sim-top{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:12px}
+.call-sim-top h2{margin:0;font-size:18px;color:#fff;letter-spacing:.2px}
+.call-sim-top .cs-sub{font-size:12.5px;color:#d1fae5;margin-top:3px}
+.call-grid{display:grid;grid-template-columns:330px 1fr;gap:20px;align-items:start}
+@media (max-width:980px){.call-grid{grid-template-columns:1fr}}
+.phone-handset{background:#0b1622;border:2px solid rgba(255,255,255,.16);border-radius:26px;padding:20px 16px;text-align:center;color:#f8fafc;box-shadow:inset 0 0 0 3px rgba(0,0,0,.35),0 14px 30px rgba(0,0,0,.22)}
+.ph-speaker{width:54px;height:5px;border-radius:4px;background:#334155;margin:0 auto 14px}
+.ph-from{font-size:12px;color:#94a3b8;font-weight:600;letter-spacing:.5px}
+.ph-title{font-size:16px;font-weight:800;color:#f8fafc;margin-top:3px}
+.call-orb{width:86px;height:86px;border-radius:50%;margin:16px auto 12px;display:flex;align-items:center;justify-content:center;font-size:38px;background:radial-gradient(circle at 30% 30%,#34d399,#059669);box-shadow:0 0 0 8px rgba(16,185,129,.16);transition:.25s}
+.call-orb.speaking{animation:orbPulse 1.2s infinite ease-in-out;background:radial-gradient(circle at 30% 30%,#34d399,#10b981)}
+.call-orb.listening{background:radial-gradient(circle at 30% 30%,#60a5fa,#2563eb);box-shadow:0 0 0 10px rgba(59,130,246,.22);animation:orbPulse .8s infinite ease-in-out}
+@keyframes orbPulse{0%,100%{transform:scale(1)}50%{transform:scale(1.08)}}
+.call-status-line{font-size:13px;font-weight:700;color:#e2e8f0;min-height:34px;line-height:1.4}
+.call-timer{font-size:28px;font-weight:800;font-variant-numeric:tabular-nums;color:#a7f3d0;letter-spacing:1.5px;margin:6px 0 4px}
+.call-voice-badge{display:inline-block;font-size:10.5px;font-weight:700;padding:3px 10px;border-radius:999px;background:rgba(255,255,255,.12);color:#fde68a;margin:4px 0 12px;max-width:100%;line-height:1.4}
+.call-btns{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:8px}
+.call-btn{border:0;border-radius:999px;font-weight:800;font-size:13px;padding:11px 15px;cursor:pointer;transition:.15s;color:#fff}
+.call-btn:disabled{opacity:.45;cursor:not-allowed}
+.cb-start{background:#16a34a}.cb-start:hover:not(:disabled){background:#15803d}
+.cb-talk{background:#2563eb}.cb-talk:hover:not(:disabled){background:#1d4ed8}
+.cb-talk.recording{background:#ef4444;animation:orbPulse .8s infinite}
+.cb-end{background:#dc2626}.cb-end:hover:not(:disabled){background:#b91c1c}
+.call-settings{margin-top:12px;display:flex;flex-wrap:wrap;gap:8px;justify-content:center;align-items:center;font-size:11.5px;color:#cbd5e1}
+.call-settings select{background:#1e293b;color:#f8fafc;border:1px solid #475569;border-radius:8px;padding:4px 6px;font-size:11.5px}
+.call-sim-info{background:rgba(255,255,255,.09);border:1px solid rgba(255,255,255,.16);border-radius:14px;padding:14px 16px;color:#ecfdf5;font-size:13px;line-height:1.65}
+.call-sim-info h3{margin:0 0 6px;font-size:15px;color:#fff}
+.call-sim-info ul{margin:6px 0 8px;padding-left:18px}
+.call-sim-info li{margin:3px 0}
+.bench-card-wrap{margin-top:10px;padding:10px 11px;border-radius:12px;background:#f6f8fa;border:1px dashed #b6c9c1;text-align:left}
+.bench-tag{font-size:10.5px;font-weight:800;color:#536b62;letter-spacing:.3px;margin-bottom:5px;text-transform:none}
+.transcript-hdr{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;padding:9px 16px;background:#ecfdf5;border-bottom:1px solid #d1fae5;font-size:12px;font-weight:800;color:#065f46}
+details.bench-collapse{border-bottom:1px solid #e5ece9;background:#fbfefc}
+details.bench-collapse summary{cursor:pointer;padding:8px 14px;font-size:11.5px;font-weight:700;color:#4b6359;list-style:none}
+details.bench-collapse summary::-webkit-details-marker{display:none}
+details.voice-tools summary{font-size:12px}
+
 </style>
 </head>
 <body>
@@ -245,7 +285,7 @@ table.tbl tr:hover td{background:#fbfefc}
       </div>
       <div>
         <h1>Voice2KSEB <span style="font-size:12px;font-weight:600;background:rgba(255,255,255,.18);padding:2px 8px;border-radius:6px;vertical-align:middle">പ്രോട്ടോടൈപ്പ്</span></h1>
-        <div class="sub">മലയാളം വോയ്‌സ് & ടെക്സ്റ്റ് പ്രശ്ന സഹായി — 13-സ്റ്റേറ്റ് ബാക്ക്‌എൻഡ് സംഭാഷണം</div>
+        <div class="sub">കോൾ-അധിഷ്ഠിത മലയാളം വോയ്‌സ് ഏജന്റ് — ഫോൺ കോൾ ടെസ്റ്റ് സിമുലേറ്റർ (Test Harness)</div>
       </div>
     </div>
     <div class="pills">
@@ -254,7 +294,7 @@ table.tbl tr:hover td{background:#fbfefc}
     </div>
   </div>
   <nav class="navtabs" role="tablist" aria-label="Main sections">
-    <button class="navtab active" data-view="assistant" onclick="switchView('assistant')">🎙️ വോയ്‌സ് അസിസ്റ്റന്റ്</button>
+    <button class="navtab active" data-view="assistant" onclick="switchView('assistant')">📞 കോൾ ടെസ്റ്റ് സിമുലേറ്റർ</button>
     <button class="navtab" data-view="catalog" onclick="switchView('catalog')">📋 19 ഔദ്യോഗിക വിഭാഗങ്ങൾ & ഗൈഡൻസ്</button>
     <button class="navtab" data-view="track" onclick="switchView('track')">🔎 റഫറൻസ് സ്ഥിതി (Track)</button>
     <button class="navtab" data-view="dashboard" onclick="switchView('dashboard')">🏢 ഓഫീസ് ഡാഷ്ബോർഡ് (3 Roles)</button>
@@ -273,15 +313,81 @@ table.tbl tr:hover td{background:#fbfefc}
 
   <!-- ==================== VIEW 1: ASSISTANT ==================== -->
   <section id="view-assistant" class="view active">
+    <!-- PRIMARY PRODUCT: PHONE CALL VOICE AGENT. Website is ONLY the test bench for simulating that call. -->
+    <div class="call-sim-card" id="callSimCard">
+      <div class="call-sim-top">
+        <div>
+          <h2>📞 Phone Call Simulator — കോൾ ടെസ്റ്റ് ബെഞ്ച്</h2>
+          <div class="cs-sub">യഥാർത്ഥ സൊല്യൂഷൻ: മലയാളം ഫോൺ വോയ്‌സ് ഏജന്റ് (Call-based only). ഈ വെബ്‌പേജ് ആ കോൾ ടെസ്റ്റ് ചെയ്യാൻ മാത്രമാണ് ഉപയോഗിക്കുന്നത്.</div>
+        </div>
+        <span class="pill light" style="font-size:11px">Test Harness · Mock / Live Honest</span>
+      </div>
+      <div class="call-grid">
+        <div class="phone-handset" role="region" aria-label="Phone call simulator handset">
+          <div class="ph-speaker"></div>
+          <div class="ph-from">Malayalam Voice Agent · Test Line</div>
+          <div class="ph-title">Voice2KSEB ഫോൺ ഏജന്റ് (ടെസ്റ്റ്)</div>
+          <div class="call-orb" id="callOrb">📞</div>
+          <div class="call-timer" id="callTimer">00:00</div>
+          <div class="call-status-line" id="callStatusText">കോൾ ഓഫ് ആണ് — <b>Start Call</b> അമർത്തിയാൽ ടെസ്റ്റ് കോൾ തുടങ്ങും</div>
+          <div class="call-voice-badge" id="callVoiceBadge">ശബ്ദം: കോൾ തുടങ്ങുമ്പോൾ ഓൺ ആകും</div>
+          <div class="call-btns">
+            <button type="button" class="call-btn cb-start" id="btnCallStart" onclick="startCallSim()">📞 Start Call</button>
+            <button type="button" class="call-btn cb-talk" id="btnCallSpeak" onclick="talkInCallSim()" disabled>🎙️ Speak</button>
+            <button type="button" class="call-btn cb-end" id="btnCallEnd" onclick="endCallSim()" disabled>✕ End Call</button>
+          </div>
+          <div class="call-settings">
+            <label>ശബ്ദം (Bulbul v3):
+              <select id="callVoiceSelect" onchange="App.ttsVoice=this.value">
+                <option value="shubh">shubh (പുരുഷ സ്വരം)</option>
+                <option value="kavitha">kavitha (സ്ത്രീ സ്വരം)</option>
+                <option value="ishita">ishita (സ്ത്രീ സ്വരം)</option>
+                <option value="shreya">shreya (സ്ത്രീ സ്വരം)</option>
+                <option value="pooja">pooja (സ്ത്രീ സ്വരം)</option>
+                <option value="gokul">gokul (പുരുഷ സ്വരം)</option>
+                <option value="anand">anand (പുരുഷ സ്വരം)</option>
+              </select>
+            </label>
+            <label>വേഗം:
+              <select id="callPaceSelect" onchange="App.ttsPace=parseFloat(this.value)||1.06">
+                <option value="1.06">സാധാരണ സംഭാഷണം (1.06)</option>
+                <option value="0.95">പതിയെ (0.95)</option>
+                <option value="1.15">കുറച്ച് വേഗം (1.15)</option>
+              </select>
+            </label>
+          </div>
+        </div>
+        <div class="call-sim-info">
+          <h3>ഫോൺ ചെയ്ത് സംസാരിക്കുന്നത് പോലെ ടെസ്റ്റ് ചെയ്യൂ</h3>
+          <ul>
+            <li><b>ഏജന്റ് ഫോണിലൂടെ സംസാരിക്കുന്നു:</b> ഓരോ മറുപടിയും ടെലിഫോണിൽ പറയുന്നത് പോലെ ചെറിയ മലയാളം വാചകങ്ങളിലാണ് — 1–2 വാചകങ്ങൾ, ഒരേസമയം ഒരു ചോദ്യം.</li>
+            <li><b>ശബ്ദം എന്താണ് കേൾക്കുന്നത്?</b> <code>SARVAM_API_KEY</code> ഉണ്ടെങ്കിൽ സർവർ <b>Sarvam Bulbul v3 (bulbul:v3)</b> ഓഡിയോ ഉണ്ടാക്കി പ്ലേ ചെയ്യും. API key ഇല്ലാത്ത Mock മോഡിൽ സർവർ വ്യാജ ഓഡിയോ നൽകുന്നില്ല — അപ്പോൾ ടെസ്റ്റ് ചെയ്യാൻ <b>ബ്രൗസറിന്റെ മലയാളം speechSynthesis ശബ്ദം (fallback — Bulbul അല്ല)</b> വ്യക്തമായി ലേബൽ ചെയ്ത് കേൾക്കാം.</li>
+            <li><b>🎙️ Speak — സംസാരിക്കാൻ മൈക്ക്:</b> ഏജന്റ് സംസാരിക്കുമ്പോൾ മൈക്ക് അമർത്തിയാൽ (<b>barge-in</b>) ഏജന്റിന്റെ ശബ്ദം നിർത്തും! സർവർ Sarvam Saaras v4 STT ഉപയോഗിക്കുമ്പോൾ (Live mode) മൈക്രോഫോൺ ഓഡിയോ നേരിട്ട് <code>/api/voice/turn</code> ലേക്ക് പോകും. Mock മോഡിൽ സർവർ മൈക്രോഫോൺ ഓഡിയോയിൽ നിന്ന് വ്യാജ ട്രാൻസ്ക്രിപ്റ്റ് ഉണ്ടാക്കില്ല — അപ്പോൾ കീഴെയുള്ള 'Test Caller Phrases' ഉപയോഗിച്ച് ടെസ്റ്റ് ചെയ്യൂ.</li>
+            <li><b>🧪 ടെസ്റ്റ് ബെഞ്ച് നിയന്ത്രണങ്ങൾ:</b> ചാറ്റിൽ കാണുന്ന ബട്ടണുകൾ, കാർഡുകൾ, 13 അക്ക നമ്പർ ടാപ്പുകൾ എല്ലാം <i>നിങ്ങൾ ടെസ്റ്റർ ആയി ഉപഭോക്താവിന്റെ വാക്കുകൾ സിമുലേറ്റ് ചെയ്യാനുള്ള ഉപകരണങ്ങളാണ്</i> — ഫോൺ ഏജന്റ് അതൊന്നും സംസാരിക്കില്ല! ഏജന്റ് ഫോണിൽ പറയുന്നത് കാർഡിന്റെ മുകളിലെ മലയാളം വാചകം മാത്രമാണ്.</li>
+          </ul>
+          <div style="font-size:12px;background:rgba(0,0,0,.22);padding:8px 11px;border-radius:9px;color:#d1fae5">
+            <b>Live Bulbul ശബ്ദത്തിനായി:</b> <code>pip install -r requirements-sarvam.txt</code> → <code>SARVAM_API_KEY</code> എന്ന എൻവയോൺമെന്റ് വേരിയബിൾ സെറ്റ് ചെയ്ത് <code>python run_platform.py</code> വീണ്ടും റൺ ചെയ്യൂ.
+          </div>
+        </div>
+      </div>
+    </div>
+
     <div class="assistant-grid">
       <div class="card" style="margin-bottom:0">
-        <div class="state-strip">
-          <div class="lbl">
-            <span>ബാക്ക്‌എൻഡ് 13-സ്റ്റേറ്റ് ഘടന (State transitions backend-ൽ മാത്രം നിയന്ത്രിക്കുന്നു)</span>
-            <span id="stateCountLabel">13 STATES</span>
-          </div>
-          <div class="states-row" id="statesRow"></div>
+        <div class="transcript-hdr">
+          <span>📞 കോൾ ട്രാൻസ്ക്രിപ്റ്റ് (ഫോണിൽ കേൾക്കുന്ന മലയാളം സംഭാഷണം)</span>
+          <span style="font-weight:600;color:#047857">കാർഡുകളും ബട്ടണുകളും ടെസ്റ്റർക്കുള്ളതാണ് — ഏജന്റ് സംസാരിക്കുന്നത് കാർഡിന് മുകളിലെ വാചകമാണ്</span>
         </div>
+        <details class="bench-collapse">
+          <summary>🧪 ടെസ്റ്റർക്കുള്ള ബാക്ക്‌എൻഡ് 13-State മോണിറ്റർ (വിവരങ്ങൾക്ക് ക്ലിക്ക് ചെയ്യൂ)</summary>
+          <div class="state-strip">
+            <div class="lbl">
+              <span>ബാക്ക്‌എൻഡ് 13-സ്റ്റേറ്റ് ഘടന (backend-ൽ മാത്രം നിയന്ത്രിക്കുന്നു)</span>
+              <span id="stateCountLabel">13 STATES</span>
+            </div>
+            <div class="states-row" id="statesRow"></div>
+          </div>
+        </details>
         <div class="cur-state-line">
           <span>നിലവിലെ ഘട്ടം:</span>
           <span class="cur-state-badge" id="curStateLabel">സ്വാഗതം</span>
@@ -303,7 +409,7 @@ table.tbl tr:hover td{background:#fbfefc}
           <div class="chips" id="quickReplies" style="margin:0 0 8px 0"></div>
           <div class="input-row">
             <button class="btn btn-g mic-btn" id="btnMic" title="മലയാളത്തിൽ സംസാരിക്കുക (വീണ്ടും അമർത്തി നിർത്തുക)" onclick="toggleMic()" aria-label="മൈക്രോഫോൺ">🎙️</button>
-            <textarea id="userInput" placeholder="പ്രശ്നം മലയാളത്തിൽ പറയൂ അല്ലെങ്കിൽ ടൈപ്പ് ചെയ്യൂ… (ഉദാ: വീട്ടിൽ കറന്റില്ല)" onkeydown="onInputKey(event)" oninput="onInputChange()"></textarea>
+            <textarea id="userInput" placeholder="🧪 ടെസ്റ്റർ ടൈപ്പ് ചെയ്യാൻ — ഉപഭോക്താവ് ഫോണിൽ ഇത് പറഞ്ഞത് പോലെ… (ഉദാ: വീട്ടിൽ കറന്റില്ല)" onkeydown="onInputKey(event)" oninput="onInputChange()"></textarea>
             <button class="btn btn-p" id="btnSend" style="height:52px;padding:0 20px" onclick="sendCurrentInput()" aria-label="അയക്കുക">അയക്കുക ➤</button>
           </div>
           <div class="mini-note" id="voiceModeNote">വോയ്‌സ് ഉപയോഗിക്കാൻ മൈക്ക് 🎙️ അമർത്തൂ (ബ്രൗസർ സപ്പോർട്ട് ചെയ്താൽ മലയാളത്തിൽ ട്രാൻസ്ക്രൈബ് ചെയ്യും). Enter അമർത്തി അയക്കാം.</div>
@@ -334,9 +440,9 @@ table.tbl tr:hover td{background:#fbfefc}
 
       <aside>
         <div class="card">
-          <div class="card-h"><h3>⚡ ഒരു ടാപ്പിൽ പരീക്ഷിക്കൂ (Text ഡെമോ സീനുകൾ)</h3></div>
+          <div class="card-h"><h3>🧪 Test Caller Phrases (ഉപഭോക്താവ് പറയുന്ന വാക്കുകൾ)</h3></div>
           <div class="card-b">
-            <div class="mini-note" style="margin:0 0 8px">നൽകുന്ന ഓരോ വാചകവും സാധാരണ മലയാളം ടെക്സ്റ്റ് മെസ്ജായി അയക്കുന്നു — തുടർന്നുള്ള ചോദ്യങ്ങൾ ബാക്ക്‌എൻഡ് സ്റ്റേറ്റ് മെഷീൻ നിയന്ത്രിക്കും.</div>
+            <div class="mini-note" style="margin:0 0 8px">ഫോൺ കോളിൽ ഉപഭോക്താവ് ഇങ്ങനെ പറയുന്നത് ടെസ്റ്റ് ചെയ്യാനുള്ള ടെസ്റ്റ് ചിപ്പുകൾ — ക്ലിക്ക് ചെയ്താൽ ആ വാക്കുകൾ കോളിലേക്ക് അയക്കും (കോൾ ഓൺ ആണെങ്കിൽ ഏജന്റ് ശബ്ദത്തിലും മറുപടി പറയും).</div>
             <div class="scen-list">
               <button class="scen-btn" onclick="sendText('വീട്ടിൽ കറന്റില്ല')"><span class="t">1. വീട്ടിൽ കറന്റില്ല (Group A — 17 rules)</span><span class="d">13 അക്ക നമ്പർ → പേര്/സ്ഥലം match (SIMULATED) → കണക്ഷൻ സ്ഥിരീകരണം → വിവരങ്ങൾ</span></button>
               <button class="scen-btn" onclick="sendText('തെരുവ് വിളക്ക് കത്തുന്നില്ല')"><span class="t">2. തെരുവ് വിളക്ക് കത്തുന്നില്ല (Group B — 20 rules)</span><span class="d">കൺസ്യൂമർ നമ്പർ ഇല്ലാതെ ലൊക്കേഷൻ → ഓഫീസ് റൂട്ട് (FICTIONAL)</span></button>
@@ -591,7 +697,15 @@ var App = {
   token: null,
   dashTab: "summary",
   dashCache: {},
-  currentDetail: null
+  currentDetail: null,
+  ttsVoice: "shubh",
+  ttsPace: 1.06,
+  inCall: false,
+  callStartTs: 0,
+  callTimerId: null,
+  activeAudio: null,
+  speakingNow: false,
+  speechSeq: 0
 };
 App.sessionKey = safeGet("vk_seb_sk") || null;
 App.token = safeGet("vk_seb_tok") || null;
@@ -723,39 +837,39 @@ function renderStates() {
 }
 
 async function startNewSession(logWelcome) {
-  var s = await apiFetch("/api/session/start", "POST", { wantAudio: App.wantAudio });
+  var s = await apiFetch("/api/session/start", "POST", { wantAudio: !!(App.inCall || App.wantAudio), voice: App.ttsVoice || "shubh", pace: App.ttsPace || 1.06 });
   App.sessionKey = s.session_key;
   safeSet("vk_seb_sk", App.sessionKey);
   App.state = "GREETING";
   App.visited = { GREETING: true };
   App.pendingQuestion = "";
   renderStates();
+  document.getElementById("cnBar").style.display = "none";
+  document.getElementById("verifiedPill").classList.add("hidden");
+  document.getElementById("chatLog").innerHTML = "";
   document.getElementById("quickReplies").innerHTML = "";
-  renderQuickReplies(s.quick_replies || ["വീട്ടിൽ കറന്റില്ല", "തെരുവ് വിളക്ക് കത്തുന്നില്ല", "ബിൽ പ്രശ്നം ഉണ്ട്"]);
-  if (logWelcome !== false) {
-    appendBubble("assistant", s.reply_ml || "നമസ്കാരം! നിങ്ങളുടെ വൈദ്യുതി പ്രശ്നമോ ഔദ്യോഗിക സേവന സംശയമോ മലയാളത്തിൽ പറയൂ.", { state: "GREETING" });
-    renderScenarioHintsInChat();
-  } else {
-    renderWelcomeHero();
+  renderQuickReplies(s.quick_replies || ["വീട്ടിൽ കറന്റില്ല", "തെരുവ് വിളക്ക് കത്തുന്നില്ല", "ബിൽ കൂടി വന്നു"]);
+  var welcomeText = s.reply_ml || s.reply_text || "നമസ്കാരം! നിങ്ങളുടെ പ്രശ്നം പറയൂ.";
+  appendBubble("assistant", welcomeText, { stateLabel: STATE_LABELS_ML.GREETING, realAudio: (s.audio_b64 ? { audio_b64: s.audio_b64, audio_mime: s.audio_mime } : null) });
+  renderScenarioHintsInChat();
+  if (App.inCall || App.wantAudio) {
+    playAgentAudio(s.audio_b64, s.audio_mime, welcomeText, s.tts_text);
   }
 }
 
-function renderWelcomeHero() {
-  appendBubble("assistant", "നമസ്കാരം! 🙏 Voice2KSEB മലയാളം സഹായി ക്കേക്ക് സ്വാഗതം.\n\nനിങ്ങളുടെ വൈദ്യുതി പ്രശ്നം അല്ലെങ്കിൽ ഔദ്യോഗിക നടപടിക്രമ സംശയം മലയാളത്തിൽ സംസാരിച്ചോ ടൈപ്പ് ചെയ്തോ അറിയിക്കൂ.\n• Group A (17 ഉപവിഭാഗങ്ങൾ) — ഉപഭോക്തൃ പരാതി; 13 അക്ക നമ്പർ + SIMULATED പരിശോധന ആവശ്യം\n• Group B (20 പൊതു റിപ്പോർട്ടുകൾ) — കൺസ്യൂമർ നമ്പർ ആവശ്യമില്ല\n• 51 ഉപവിഭാഗങ്ങൾ — നടപടിക്രമ / രേഖ ഗൈഡൻസ് മാത്രം (പരാതി ടിക്കറ്റ് അല്ല)\n• അടിയന്തര ഷോക്ക്/അപകടം — എപ്പോൾ പറഞ്ഞാലും ഉടൻ സഹായം!", { state: "GREETING" });
-  renderScenarioHintsInChat();
-}
+function renderWelcomeHero() {}
 
 function renderScenarioHintsInChat() {
-  var html = '<div style="margin-top:10px;font-size:12px;font-weight:700;color:var(--g800)">പരീക്ഷിക്കാനുള്ള ചില ഉദാഹരണങ്ങൾ (ക്ലിക്ക് ചെയ്താൽ ടെക്സ്റ്റ് അയക്കും):</div>' +
+  var html = '<div class="bench-card-wrap" style="margin:10px 16px 6px 54px"><div class="bench-tag">🧪 ടെസ്റ്റർ ടൂൾ — ഉപഭോക്താവ് പറയുന്നത് സിമുലേറ്റ് ചെയ്യാൻ ക്ലിക്ക് ചെയ്യൂ (ഏജന്റിന്റെ വാചകമല്ല)</div>' +
     '<div class="chips">' +
     '<button class="chip small" onclick="sendText(\'വീട്ടിൽ കറന്റില്ല\')">വീട്ടിൽ കറന്റില്ല</button>' +
     '<button class="chip small" onclick="sendText(\'ധർമ്മാടം റോഡിൽ തെരുവ് വിളക്ക് കത്തുന്നില്ല\')">ധർമ്മാടം റോഡിൽ തെരുവ് വിളക്ക് കത്തുന്നില്ല</button>' +
     '<button class="chip small" onclick="sendText(\'ഹസാർഡ് റിപ്പോർട്ട് ചെയ്യണം\')">ഹസാർഡ് റിപ്പോർട്ട് ചെയ്യണം</button>' +
     '<button class="chip small" onclick="sendText(\'ബിൽ പ്രശ്നം ഉണ്ട്\')">ബിൽ പ്രശ്നം ഉണ്ട്</button>' +
-    '</div>';
+    '</div></div>';
   var div = document.createElement("div");
   div.innerHTML = html;
-  document.getElementById("chatLog").appendChild(div);
+  document.getElementById("chatLog").appendChild(div.firstChild);
   scrollChat();
 }
 
@@ -766,7 +880,7 @@ function appendBubble(role, text, opts) {
   wrap.className = "msg " + (role === "user" ? "user" : "assistant");
   var av = document.createElement("div");
   av.className = "avatar";
-  av.textContent = role === "user" ? "നിങ്ങൾ" : "⚡";
+  av.textContent = role === "user" ? "കോൾ" : "📞";
   if (role === "user") av.style.fontSize = "10px";
 
   var bub = document.createElement("div");
@@ -798,12 +912,13 @@ function appendBubble(role, text, opts) {
     meta.innerHTML = tagHtml;
     var spkBtn = document.createElement("button");
     spkBtn.className = "icon-btn";
-    spkBtn.textContent = opts.realAudio ? "▶️ Sarvam TTS കേൾക്കുക" : "🔊 വായിക്കുക (ശബ്ദം)";
+    spkBtn.textContent = opts.realAudio ? "▶️ Sarvam Bulbul ശബ്ദം" : "🔊 ഈ വാചകം കേൾക്കുക";
     spkBtn.onclick = function () {
       if (opts.realAudio && opts.realAudio.audio_b64) {
         playB64Audio(opts.realAudio.audio_b64, opts.realAudio.audio_mime);
       } else {
-        speakBrowser(text);
+        stopBotSpeech();
+        speakBrowserFallback(text);
       }
     };
     meta.appendChild(spkBtn);
@@ -828,38 +943,206 @@ function scrollChat() {
   setTimeout(function () { log.scrollTop = log.scrollHeight; }, 30);
 }
 
-function playB64Audio(b64, mime) {
+function stopBotSpeech() {
+  App.speechSeq = (App.speechSeq || 0) + 1;
   try {
-    var audio = new Audio("data:" + (mime || "audio/wav") + ";base64," + b64);
-    audio.play().catch(function () { toast("ഓഡിയോ പ്ലേ ചെയ്യാൻ ബ്രൗസർ അനുമതി നൽകിയില്ല — വീണ്ടും ക്ലിക്ക് ചെയ്യൂ."); });
-  } catch (e) { toast("Audio playback error"); }
+    if (App.activeAudio) {
+      App.activeAudio.onended = null;
+      App.activeAudio.onerror = null;
+      App.activeAudio.pause();
+      try { App.activeAudio.currentTime = 0; } catch (e) {}
+      App.activeAudio = null;
+    }
+  } catch (e) {}
+  try {
+    if ("speechSynthesis" in window && typeof window.speechSynthesis.cancel === "function") window.speechSynthesis.cancel();
+  } catch (e) {}
+  App.speakingNow = false;
+  updateCallUiStatus();
 }
 
-function speakBrowser(text) {
-  if (!("speechSynthesis" in window)) {
-    toast("ഈ ബ്രൗസറിൽ ശബ്ദം പറയുന്ന ഫീച്ചർ ഇല്ല — വാചകം വായിക്കൂ.");
+function updateCallUiStatus(customStatus, orbMode) {
+  var statusEl = document.getElementById("callStatusText");
+  var orb = document.getElementById("callOrb");
+  var bs = document.getElementById("btnCallStart");
+  var be = document.getElementById("btnCallEnd");
+  var bt = document.getElementById("btnCallSpeak");
+  if (!statusEl || !orb || !bs || !be || !bt) return;
+  if (bs) bs.textContent = App.inCall ? "📞 കോൾ നിലയ്ക്കുന്നു" : "📞 Start Call";
+  bs.disabled = !!App.inCall;
+  be.disabled = !App.inCall;
+  bt.disabled = !App.inCall;
+  var isRec = !!(activeRec || (mediaRec && mediaRec.state !== "inactive"));
+  bt.classList.toggle("recording", isRec);
+  bt.textContent = isRec ? "⏹ നിർത്തുക" : "🎙️ Speak";
+  orb.className = "call-orb" + (orbMode === "listening" || (!orbMode && isRec) ? " listening" : (orbMode === "speaking" || (!orbMode && App.speakingNow) ? " speaking" : ""));
+  orb.textContent = (orbMode === "speaking" || (!orbMode && App.speakingNow)) ? "🗣️" : (orbMode === "listening" || (!orbMode && isRec) ? "🎙️" : "📞");
+  if (customStatus) {
+    statusEl.innerHTML = esc(customStatus);
+  } else if (!App.inCall) {
+    statusEl.innerHTML = 'കോൾ ഓഫ് ആണ് — <b>Start Call</b> അമർത്തിയാൽ ടെസ്റ്റ് കോൾ തുടങ്ങും';
+  } else if (App.speakingNow) {
+    statusEl.textContent = "🗣️ ഏജന്റ് സംസാരിക്കുന്നു… (Speak അമർത്തിയാൽ നിർത്താം)";
+  } else if (isRec) {
+    statusEl.textContent = "🎙️ നിങ്ങളുടെ ശബ്ദം കേൾക്കുന്നു… (മലയാളത്തിൽ സംസാരിക്കൂ)";
+  } else {
+    statusEl.textContent = "🎧 കോൾ ഓൺ — നിങ്ങൾ പറയൂ (Speak അല്ലെങ്കിൽ വലതുവശത്തുള്ള ടെസ്റ്റ് വാക്കുകൾ)";
+  }
+}
+
+function setVoiceBadge(text) {
+  var b = document.getElementById("callVoiceBadge");
+  if (b) b.textContent = text;
+}
+
+function playB64Audio(b64, mime, onDone) {
+  stopBotSpeech();
+  var mySeq = App.speechSeq;
+  var audio = null;
+  try {
+    audio = new Audio("data:" + (mime || "audio/wav") + ";base64," + b64);
+    App.activeAudio = audio;
+    App.speakingNow = true;
+    setVoiceBadge("🟢 Sarvam Bulbul v3 (bulbul:v3) യഥാർത്ഥ ശബ്ദം കേൾക്കുന്നു");
+    updateCallUiStatus();
+  } catch (e) {
+    App.speakingNow = false;
+    updateCallUiStatus();
+    if (typeof onDone === "function") onDone();
     return;
   }
+  function finishOnce() {
+    if (mySeq !== App.speechSeq) return;
+    App.speechSeq = App.speechSeq + 1;
+    App.speakingNow = false;
+    App.activeAudio = null;
+    updateCallUiStatus();
+    if (typeof onDone === "function") onDone();
+  }
+  audio.onended = finishOnce;
+  audio.onerror = function () { finishOnce(); };
+  try {
+    var pr = audio.play();
+    if (pr && typeof pr.catch === "function") {
+      pr.catch(function () { finishOnce(); });
+    }
+  } catch (e) { finishOnce(); }
+}
+
+function speakBrowserFallback(text, onDone) {
+  // Browser Web Speech API fallback ONLY (explicitly labelled — never claimed to be Sarvam Bulbul!).
+  if (!("speechSynthesis" in window) || typeof window.SpeechSynthesisUtterance === "undefined") {
+    setVoiceBadge("ℹ️ Mock ടെക്സ്റ്റ് (ഈ ബ്രൗസറിൽ speechSynthesis വോയ്സ് ലഭ്യമല്ല)");
+    if (typeof onDone === "function") onDone();
+    return;
+  }
+  var mySeq = App.speechSeq;
+  App.speakingNow = true;
+  updateCallUiStatus();
   try {
     window.speechSynthesis.cancel();
-    var u = new SpeechSynthesisUtterance(text);
+    var u = new window.SpeechSynthesisUtterance(String(text || ""));
     u.lang = "ml-IN";
-    var voices = window.speechSynthesis.getVoices() || [];
+    u.rate = 1.0;
+    u.pitch = 1.0;
+    var voices = [];
+    try { voices = window.speechSynthesis.getVoices() || []; } catch (e) { voices = []; }
     var mlVoice = null;
     for (var i = 0; i < voices.length; i++) {
-      if (voices[i].lang && voices[i].lang.toLowerCase().indexOf("ml") === 0) { mlVoice = voices[i]; break; }
+      if (voices[i].lang && String(voices[i].lang).toLowerCase().indexOf("ml") === 0) { mlVoice = voices[i]; break; }
     }
     if (mlVoice) u.voice = mlVoice;
-    toast(mlVoice ? "🔊 ബ്രൗസറിന്റെ മലയാളം ശബ്ദം കേൾക്കൂ (Sarvam TTS അല്ല, Browser ml-IN)" : "ℹ️ ബ്രൗസറിൽ Malayalam ഫോൺട്/വോയ്‌സ് ക്രമീകരിച്ചിട്ടില്ല; ഉള്ള വോയ്‌സ് ഉപയോഗിക്കുന്നു (Sarvam TTS അല്ല).", 4500);
+    setVoiceBadge(mlVoice ? "🟡 Browser ml-IN ശബ്ദം (Sarvam Bulbul അല്ല — Mock ഫോൾബാക്ക്)" : "🟡 Browser default ശബ്ദം (Malayalam വോയ്സ് ഇല്ല — Sarvam Bulbul അല്ല)");
+    var finished = false;
+    function doneOnce() {
+      if (finished) return;
+      finished = true;
+      if (mySeq !== App.speechSeq) return;
+      App.speechSeq = App.speechSeq + 1;
+      App.speakingNow = false;
+      updateCallUiStatus();
+      if (typeof onDone === "function") onDone();
+    }
+    u.onend = doneOnce;
+    u.onerror = doneOnce;
     window.speechSynthesis.speak(u);
-  } catch (e) { toast("ശബ്ദം പ്ലേ ചെയ്യാനായില്ല."); }
+    // Safety fallback so UI never hangs on speaking if browser doesn't fire onend (e.g. muted environment):
+    setTimeout(function () { if (!finished && mySeq === App.speechSeq) doneOnce(); }, 22000);
+  } catch (e) {
+    App.speakingNow = false;
+    updateCallUiStatus();
+    if (typeof onDone === "function") onDone();
+  }
+}
+
+function playAgentAudio(b64, mime, replyText, ttsText) {
+  stopBotSpeech();
+  if (b64) {
+    playB64Audio(b64, mime);
+  } else {
+    speakBrowserFallback(ttsText || replyText || "");
+  }
 }
 
 function toggleWantAudio(btn) {
   App.wantAudio = !App.wantAudio;
-  btn.textContent = App.wantAudio ? "🔊 ശബ്ദം: ഓൺ" : "🔈 ശബ്ദം: ഓഫ്";
-  btn.className = App.wantAudio ? "btn btn-p btn-sm" : "btn btn-o btn-sm";
-  if (!App.wantAudio && "speechSynthesis" in window) { try { window.speechSynthesis.cancel(); } catch (e) {} }
+  syncWantAudioButton();
+  if (!App.wantAudio) stopBotSpeech();
+}
+function syncWantAudioButton() {
+  var btn = document.getElementById("btnWantAudio");
+  if (!btn) return;
+  var on = !!(App.wantAudio || App.inCall);
+  btn.textContent = on ? "🔊 ശബ്ദം: ഓൺ" : "🔈 ശബ്ദം: ഓഫ്";
+  btn.className = on ? "btn btn-p btn-sm" : "btn btn-o btn-sm";
+}
+
+/* ---------------- Phone Call Simulator lifecycle ---------------- */
+function startCallSim() {
+  stopBotSpeech();
+  App.inCall = true;
+  App.callStartTs = Date.now();
+  if (App.callTimerId) { clearInterval(App.callTimerId); App.callTimerId = null; }
+  App.callTimerId = setInterval(function () {
+    if (!App.inCall) return;
+    var sec = Math.max(0, Math.floor((Date.now() - App.callStartTs) / 1000));
+    var mm = ("0" + Math.floor(sec / 60)).slice(-2);
+    var ss = ("0" + (sec % 60)).slice(-2);
+    var tEl = document.getElementById("callTimer");
+    if (tEl) tEl.textContent = mm + ":" + ss;
+  }, 1000);
+  var t0 = document.getElementById("callTimer");
+  if (t0) t0.textContent = "00:00";
+  syncWantAudioButton();
+  updateCallUiStatus("കോൾ കണക്റ്റ് ചെയ്യുന്നു… ഏജന്റ് ടെസ്റ്റ് ലൈനിൽ വിളിക്കുന്നു");
+  setVoiceBadge("കോൾ ഓൺ — ഏജന്റിന്റെ സ്വാഗതം കേൾക്കാം");
+  startNewSession(true).then(function () {
+    updateCallUiStatus();
+  }).catch(function (e) {
+    updateCallUiStatus("സെർവറുമായി ബന്ധപ്പെടാൻ കഴിഞ്ഞില്ല: " + e.message);
+  });
+}
+
+function endCallSim() {
+  stopBotSpeech();
+  App.inCall = false;
+  if (App.callTimerId) { clearInterval(App.callTimerId); App.callTimerId = null; }
+  if (activeRec) { try { activeRec.stop(); } catch (e) {} activeRec = null; }
+  if (mediaRec && mediaRec.state !== "inactive") { try { mediaRec.stop(); } catch (e) {} }
+  syncWantAudioButton();
+  updateCallUiStatus("കോൾ അവസാനിച്ചു — വീണ്ടും പരീക്ഷിക്കാൻ Start Call അമർത്തൂ", "idle");
+  var orb = document.getElementById("callOrb");
+  if (orb) { orb.className = "call-orb"; orb.textContent = "📞"; }
+}
+
+function talkInCallSim() {
+  // Barge-in: caller pressing mic interrupts agent immediately
+  stopBotSpeech();
+  if (!App.inCall) { App.inCall = true; syncWantAudioButton(); }
+  // In phone call mode use real Sarvam voice-turn pipeline (/api/voice/turn) with MediaRecorder when Live STT is ready;
+  // otherwise use existing toggleMic() which uses browser SpeechRecognition if present, else MediaRecorder Sarvam STT (never invents text).
+  toggleMic();
+  updateCallUiStatus();
 }
 
 /* ---------------- Turn processing ---------------- */
@@ -917,6 +1200,7 @@ function sendCurrentInput() {
 
 async function sendText(text, src) {
   src = src || "text";
+  stopBotSpeech(); // Caller speaking/new phrase = barge-in
   if (!App.sessionKey) await startNewSession(false);
   appendBubble("user", text, { inputSource: src === "browser_stt" ? "browser_stt" : (src === "sarvam_stt" ? "sarvam_stt" : null) });
   setBusy(true);
@@ -925,7 +1209,9 @@ async function sendText(text, src) {
       session_key: App.sessionKey,
       text: text,
       input_mode: src === "text" ? "text" : "voice",
-      wantAudio: App.wantAudio
+      wantAudio: !!(App.wantAudio || App.inCall),
+      voice: App.ttsVoice || "shubh",
+      pace: App.ttsPace || 1.06
     });
     handleTurnResult(o);
   } catch (e) {
@@ -939,7 +1225,7 @@ async function sendAction(action, value, extra) {
   if (!App.sessionKey) await startNewSession(false);
   setBusy(true);
   try {
-    var payload = { session_key: App.sessionKey, action: action, wantAudio: App.wantAudio };
+    var payload = { session_key: App.sessionKey, action: action, wantAudio: !!(App.wantAudio || App.inCall), voice: App.ttsVoice || "shubh", pace: App.ttsPace || 1.06 };
     if (value !== undefined) payload.value = value;
     if (extra) {
       for (var k in extra) { if (extra.hasOwnProperty(k)) payload[k] = extra[k]; }
@@ -952,6 +1238,7 @@ async function sendAction(action, value, extra) {
     appendBubble("assistant", "ആ പ്രവർത്തനം അതین്റെ ആവശ്യമായ ഘട്ടത്തിലല്ല അല്ലെങ്കിൽ അംഗീകാരമില്ല: " + e.message);
   } finally {
     setBusy(false);
+    if (App.inCall) updateCallUiStatus();
   }
 }
 
@@ -961,17 +1248,21 @@ function setBusy(b) {
 
 function handleTurnResult(o) {
   updateStateFrom(o);
-  var uiHtml = renderUiCard(o) + (o.guidance ? renderGuidanceBundle(o.guidance, o.state === "DOCUMENT_GUIDANCE") : "") + renderExtraContextHtml(o);
+  var rawUi = renderUiCard(o) + (o.guidance ? renderGuidanceBundle(o.guidance, o.state === "DOCUMENT_GUIDANCE") : "");
+  var extraC = renderExtraContextHtml(o);
+  var uiInner = rawUi + extraC;
+  var uiHtml = uiInner ? ('<div class="bench-card-wrap"><div class="bench-tag">🧪 ടെസ്റ്റ് മോണിറ്റർ / ഉപഭോക്തൃ ടെസ്റ്റ് കാർഡ് (ഇത് ഏജന്റ് സംസാരിക്കുന്നില്ല)</div>' + uiInner + '</div>') : "";
   var opts = {
     stateLabel: o.state_label_ml || STATE_LABELS_ML[o.state],
-    extraHtml: uiHtml,
+    extraHtml: uiHtml || null,
     wide: !!(uiHtml && uiHtml.length > 80),
     realAudio: (o.audio_b64 ? { audio_b64: o.audio_b64, audio_mime: o.audio_mime } : null)
   };
   appendBubble("assistant", o.reply_ml || o.reply_text || "", opts);
-  if (App.wantAudio) {
-    if (o.audio_b64) playB64Audio(o.audio_b64, o.audio_mime);
-    else speakBrowser(o.reply_ml || o.reply_text || "");
+  if (App.wantAudio || App.inCall) {
+    playAgentAudio(o.audio_b64, o.audio_mime, o.reply_ml || o.reply_text || "", o.tts_text);
+  } else {
+    updateCallUiStatus();
   }
   renderQuickReplies(o.quick_replies || []);
 }
@@ -1586,13 +1877,18 @@ var recChunks = [];
 var micSourceType = null; // 'browser_stt' or 'sarvam_stt'
 
 function toggleMic() {
+  stopBotSpeech(); // barge-in immediately
   var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-  if (activeRec) { try { activeRec.stop(); } catch (e) {} return; }
+  if (activeRec) { try { activeRec.stop(); } catch (e) {} updateCallUiStatus(); return; }
+  if (mediaRec && mediaRec.state !== "inactive") { try { mediaRec.stop(); } catch (e) {} updateCallUiStatus(); return; }
   if (SR) {
     startBrowserSpeech(SR);
   } else {
-    toast("ഈ ബ്രൗസറിൽ ബ്രൗസർ സ്പീച്ച് റെക്കഗ്നിഷൻ ഇല്ല — MediaRecorder → Sarvam STT ഉപയോഗിക്കുന്നു.");
-    startSarvamMediaRecorder("sarvam_stt");
+    if (App.inCall) {
+      startCallVoiceTurnRecorder("sarvam_voice_turn");
+    } else {
+      startSarvamMediaRecorder("sarvam_stt");
+    }
   }
 }
 
@@ -1605,9 +1901,10 @@ function startBrowserSpeech(SR) {
     rec.interimResults = true;
     rec.continuous = false;
     var finalText = "";
-    document.getElementById("btnMic").classList.add("recording");
-    document.getElementById("btnMic").textContent = "⏹";
+    var cb = document.getElementById("btnMic");
+    if (cb) { cb.classList.add("recording"); cb.textContent = "⏹"; }
     setSttStatus("🎙️ ബ്രൗസർ ml-IN റെക്കഗ്നിഷൻ കേൾക്കുന്നു… മലയാളത്തിൽ സംസാരിക്കൂ. നിർത്താൻ മൈക്കിൽ ടാപ്പ് ചെയ്യൂ.", "info");
+    updateCallUiStatus(null, "listening");
     rec.onresult = function (ev) {
       var interim = "";
       for (var i = ev.resultIndex; i < ev.results.length; i++) {
@@ -1619,26 +1916,39 @@ function startBrowserSpeech(SR) {
       onInputChange();
     };
     rec.onerror = function (ev) {
-      setSttStatus("ബ്രൗസർ മൈക്രോഫോൺ റെക്കഗ്നിഷൻ പിശക്: " + (ev.error || "unknown") + ". ടെക്സ്റ്റ് ടൈപ്പ് ചെയ്യുക അല്ലെങ്കിൽ Sarvam STT ടെസ്റ്റ് ബട്ടൺ ഉപയോഗിക്കൂ.", "err");
+      setSttStatus("ബ്രൗസർ മൈക്രോഫോൺ റെക്കഗ്നിഷൻ പിശക്: " + (ev.error || "unknown") + ". ടെസ്റ്റ് ബെഞ്ചിൽ Test Caller Phrases അല്ലെങ്കിൽ ടെക്സ്റ്റ് ഉപയോഗിക്കാം.", "err");
     };
     rec.onend = function () {
       activeRec = null;
-      document.getElementById("btnMic").classList.remove("recording");
-      document.getElementById("btnMic").textContent = "🎙️";
-      var t = document.getElementById("userInput").value.trim();
-      if (t) {
+      if (cb) { cb.classList.remove("recording"); cb.textContent = "🎙️"; }
+      var t = (document.getElementById("userInput").value || "").trim();
+      if (App.inCall) {
+        // Real phone call feel: what the caller spoke goes straight to the voice agent!
+        document.getElementById("userInput").value = "";
+        onInputChange();
+        if (t) {
+          App.lastInputSource = "browser_stt";
+          setSttStatus("ഉപഭോക്താവ് പറഞ്ഞത്: \"" + t + "\"", "info");
+          sendText(t, "browser_stt");
+        } else {
+          setSttStatus("ശബ്ദം വ്യക്തമായി റെക്കോർഡ് ആയില്ല — വീണ്ടും Speak അമർത്തി പറയൂ അല്ലെങ്കിൽ ടെസ്റ്റ് ചിപ്പ് ഉപയോഗിക്കൂ.", "warn");
+          updateCallUiStatus();
+        }
+      } else if (t) {
         App.lastInputSource = "browser_stt";
-        setSttStatus("ബ്രൗസറിന്റെ ml-IN ട്രാൻസ്ക്രിപ്റ്റ് ഇപ്പോൾ ടെക്സ്റ്റ് ബോക്സിലുണ്ട് (Sarvam STT അല്ല — ബ്രൗസർ ഫീച്ചർ ആണ്). വാക്കുകൾ ശരിയാണോ എന്ന് പരിശോധിച്ച് 'അയക്കുക' അമർത്തൂ.", "warn");
+        setSttStatus("ബ്രൗസറിന്റെ ml-IN ട്രാൻസ്ക്രിപ്റ്റ് ടെസ്റ്റ് ബോക്സിലുണ്ട് — പരിശോധിച്ച് 'അയക്കുക' അമർത്തൂ.", "warn");
       } else {
-        setSttStatus("ശബ്ദം റെക്കഗ്നൈസ് ചെയ്യാനായില്ല — വീണ്ടും ശ്രമിക്കുക അല്ലെങ്കിൽ ടൈപ്പ് ചെയ്യൂ.", "warn");
+        setSttStatus("ശബ്ദം റെക്കഗ്നൈസ് ചെയ്യാനായില്ല — ടെസ്റ്റ് ബെഞ്ചിൽ Test Caller Phrases ഉപയോഗിക്കൂ.", "warn");
       }
+      updateCallUiStatus();
     };
     rec.start();
   } catch (e) {
     activeRec = null;
-    document.getElementById("btnMic").classList.remove("recording");
-    document.getElementById("btnMic").textContent = "🎙️";
-    setSttStatus("മൈക്രോഫോൺ തുടങ്ങാനായില്ല (" + e.message + ") — ടെക്സ്റ്റ് ഉപയോഗിക്കൂ.", "err");
+    var cb2 = document.getElementById("btnMic");
+    if (cb2) { cb2.classList.remove("recording"); cb2.textContent = "🎙️"; }
+    setSttStatus("മൈക്രോഫോൺ തുടങ്ങാനായില്ല (" + e.message + ") — ടെസ്റ്റ് ബെഞ്ചിൽ ടെക്സ്റ്റ് ചിപ്പുകൾ ഉപയോഗിക്കൂ.", "err");
+    updateCallUiStatus();
   }
 }
 
@@ -1650,10 +1960,11 @@ function toggleSarvamRecorder() {
   startSarvamMediaRecorder("sarvam_stt");
 }
 
-function startSarvamMediaRecorder(src) {
+function makeVoiceMediaRecorder(src, onBlob) {
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-    setSttStatus("ബ്രൗസർ മൈക്രോഫോൺ API (getUserMedia) സപ്പോർട്ട് ചെയ്യുന്നില്ല (secure context ആവശ്യമാണ്) — ടെക്സ്റ്റ് ഉപയോഗിക്കൂ.", "err");
-    return;
+    setSttStatus("മൈക്രോഫോൺ ലഭ്യമല്ല (getUserMedia ഇല്ല / HTTPS ക്രമീകരണം വേണ്ട) — ടെസ്റ്റ് ബെഞ്ചിൽ Test Caller Phrases അല്ലെങ്കിൽ ടെക്സ്റ്റ് ഉപയോഗിക്കൂ.", "err");
+    updateCallUiStatus();
+    return false;
   }
   navigator.mediaDevices.getUserMedia({ audio: true }).then(function (stream) {
     mediaStream = stream;
@@ -1668,36 +1979,92 @@ function startSarvamMediaRecorder(src) {
     } catch (e) {
       mediaRec = new MediaRecorder(stream);
     }
-    document.getElementById("btnMic").classList.add("recording");
-    document.getElementById("btnSarvamStt").classList.add("btn-r");
-    document.getElementById("btnSarvamStt").textContent = "⏹ റെക്കോർഡിംഗ് നിർത്തുക";
-    setSttStatus("🔴 മൈക്രോഫോൺ ഓഡിയോ റെക്കോർഡുചെയ്യുന്നു… വീണ്ടും അമർത്തി നിർത്തുക.", "warn");
+    var cb = document.getElementById("btnMic");
+    if (cb) cb.classList.add("recording");
+    var sBtn = document.getElementById("btnSarvamStt");
+    if (sBtn) { sBtn.classList.add("btn-r"); sBtn.textContent = "⏹ റെക്കോർഡിംഗ് നിർത്തുക"; }
+    setSttStatus("🔴 മൈക്രോഫോൺ റെക്കോർഡുചെയ്യുന്നു… നിർത്താൻ Speak അമർത്തൂ.", "warn");
+    updateCallUiStatus(null, "listening");
     mediaRec.ondataavailable = function (e) { if (e.data && e.data.size) recChunks.push(e.data); };
     mediaRec.onstop = function () {
+      var mt = mediaRec.mimeType || "audio/webm";
       cleanupMediaStream();
-      var blob = new Blob(recChunks, { type: mediaRec.mimeType || "audio/webm" });
-      blobToBase64(blob).then(function (b64) {
-        setSttStatus("സർവർ Sarvam STT (saaras:v4)-ക്ക് ഓഡിയോ അയക്കുന്നു…", "info");
-        return apiFetch("/api/voice/stt", "POST", { audio_b64: b64, filename: "voice.webm", mimeType: blob.type || "audio/webm" });
-      }).then(function (res) {
-        if (res.transcript && String(res.transcript).trim()) {
-          document.getElementById("userInput").value = String(res.transcript).trim();
-          onInputChange();
-          App.lastInputSource = "sarvam_stt";
-          setSttStatus("✔ Sarvam saaras:v4 ട്രാൻസ്ക്രിപ്റ്റ് ടെക്സ്റ്റ് ബോക്സിലുണ്ട് — പരിശോധിച്ച് 'അയക്കുക' അമർത്തൂ.", "info");
-        } else {
-          setSttStatus("ℹ️ " + (res.error_ml || "SARVAM_API_KEY ക്രമീകരിച്ചിട്ടില്ല (Mock Mode) — മൈക്രോഫോൺ ഓഡിയോയിൽ നിന്ന് ട്രാൻസ്ക്രിപ്റ്റ് സൃഷ്ടിച്ചില്ല. വ്യാജ വാക്കുകൾ ടൈപ്പ് ചെയ്യുന്നില്ല; ദയവായി ടെക്സ്റ്റ് ടൈപ്പ് ചെയ്യൂ അല്ലെങ്കിൽ ഡെമോ ബട്ടണുകൾ ഉപയോഗിക്കൂ."), "warn");
-        }
-      }).catch(function (e) {
-        setSttStatus("STT ആവശ്യം പൂർത്തിയാകില്ല: " + e.message, "err");
-      });
+      updateCallUiStatus();
+      var blob = new Blob(recChunks, { type: mt });
+      onBlob(blob);
     };
     mediaRec.start();
     setTimeout(function () {
       if (mediaRec && mediaRec.state !== "inactive") { try { mediaRec.stop(); } catch (e) {} }
     }, 45000);
   }).catch(function (e) {
-    setSttStatus("മൈക്രോഫോൺ അനുമതി ലഭിച്ചില്ല: " + e.message + ". ടെക്സ്റ്റ് ടൈപ്പ് ചെയ്യൂ.", "err");
+    setSttStatus("മൈക്രോഫോൺ അനുമതി ലഭിച്ചില്ല: " + e.message + ". ടെസ്റ്റ് ബെഞ്ചിൽ Test Caller Phrases ഉപയോഗിക്കൂ.", "err");
+    updateCallUiStatus();
+  });
+  return true;
+}
+
+function startCallVoiceTurnRecorder(src) {
+  if (!App.sessionKey) {
+    startNewSession(false).then(function () { startCallVoiceTurnRecorder(src); });
+    return;
+  }
+  makeVoiceMediaRecorder(src, function (blob) {
+    blobToBase64(blob).then(function (b64) {
+      setSttStatus("Sarvam STT (/api/voice/turn) പരിശോധിക്കുന്നു…", "info");
+      return apiFetch("/api/voice/turn", "POST", {
+        session_key: App.sessionKey,
+        audio: b64,
+        filename: "call_turn.webm",
+        mimeType: blob.type || "audio/webm",
+        wantAudio: true,
+        voice: App.ttsVoice || "shubh",
+        pace: App.ttsPace || 1.06
+      });
+    }).then(function (o) {
+      if (o.transcript && String(o.transcript).trim()) {
+        appendBubble("user", String(o.transcript).trim(), { inputSource: "sarvam_stt" });
+        updateStateFrom(o);
+        var uiHtml = renderUiCard(o) + (o.guidance ? renderGuidanceBundle(o.guidance, o.state === "DOCUMENT_GUIDANCE") : "") + renderExtraContextHtml(o);
+        appendBubble("assistant", o.reply_ml || "", { extraHtml: '<div class="bench-card-wrap">' + uiHtml + '</div>', wide: !!uiHtml, stateLabel: o.state_label_ml, realAudio: (o.audio_b64 ? { audio_b64: o.audio_b64, audio_mime: o.audio_mime } : null) });
+        renderQuickReplies(o.quick_replies || []);
+        setSttStatus("✔ Sarvam Saaras v4 ട്രാൻസ്ക്രിപ്റ്റ്: " + o.transcript, "info");
+      } else {
+        // Mock / silence: transcript stays '' (never invented!). Speak bot's hearing-retry line and show honest STT note on test monitor.
+        appendBubble("assistant", o.reply_ml || "", { stateLabel: o.state_label_ml });
+        setSttStatus("ℹ️ Mock STT നോട്ട് (സംഭാഷണം ട്രാൻസ്ക്രിപ്റ്റ് ചെയ്തിട്ടില്ല): " + (o.stt_note_ml || "മൈക്രോഫോൺ ഓഡിയോയിൽ നിന്ന് ട്രാൻസ്ക്രിപ്റ്റ് ലഭ്യമല്ല — ടെസ്റ്റ് ചെയ്യാൻ Test Caller Phrases ഉപയോഗിക്കൂ."), "warn");
+      }
+      if (App.inCall || App.wantAudio) {
+        playAgentAudio(o.audio_b64, o.audio_mime, o.reply_ml || "", o.tts_text);
+      } else {
+        updateCallUiStatus();
+      }
+    }).catch(function (e) {
+      setSttStatus("വോയ്സ് ടേൺ സാധിച്ചില്ല: " + e.message + " — ടെസ്റ്റ് ബെഞ്ചിൽ Test Caller Phrases ഉപയോഗിക്കൂ.", "err");
+      updateCallUiStatus();
+    });
+  });
+}
+
+function startSarvamMediaRecorder(src) {
+  makeVoiceMediaRecorder(src, function (blob) {
+    blobToBase64(blob).then(function (b64) {
+      setSttStatus("സർവർ Sarvam STT (saaras:v4)-ക്ക് ഓഡിയോ അയക്കുന്നു…", "info");
+      return apiFetch("/api/voice/stt", "POST", { audio_b64: b64, filename: "voice.webm", mimeType: blob.type || "audio/webm" });
+    }).then(function (res) {
+      if (res.transcript && String(res.transcript).trim()) {
+        document.getElementById("userInput").value = String(res.transcript).trim();
+        onInputChange();
+        App.lastInputSource = "sarvam_stt";
+        setSttStatus("✔ Sarvam saaras:v4 ട്രാൻസ്ക്രിപ്റ്റ് ടെക്സ്റ്റ് ബോക്സിലുണ്ട് — പരിശോധിച്ച് 'അയക്കുക' അമർത്തൂ.", "info");
+      } else {
+        setSttStatus("ℹ️ " + (res.error_ml || "SARVAM_API_KEY ക്രമീകരിച്ചിട്ടില്ല (Mock Mode) — മൈക്രോഫോൺ ഓഡിയോയിൽ നിന്ന് ട്രാൻസ്ക്രിപ്റ്റ് സൃഷ്ടിച്ചില്ല. ടെസ്റ്റ് ബെഞ്ചിൽ ടെക്സ്റ്റ് അല്ലെങ്കിൽ Test Caller Phrases ഉപയോഗിക്കൂ."), "warn");
+      }
+      updateCallUiStatus();
+    }).catch(function (e) {
+      setSttStatus("STT ആവശ്യം പൂർത്തിയാകില്ല: " + e.message, "err");
+      updateCallUiStatus();
+    });
   });
 }
 
@@ -1706,9 +2073,10 @@ function cleanupMediaStream() {
     try { mediaStream.getTracks().forEach(function (t) { t.stop(); }); } catch (e) {}
     mediaStream = null;
   }
-  document.getElementById("btnMic").classList.remove("recording");
-  document.getElementById("btnSarvamStt").classList.remove("btn-r");
-  document.getElementById("btnSarvamStt").textContent = "🎙️ MediaRecorder → Sarvam saaras:v4 STT";
+  var bm = document.getElementById("btnMic");
+  if (bm) bm.classList.remove("recording");
+  var sb = document.getElementById("btnSarvamStt");
+  if (sb) { sb.classList.remove("btn-r"); sb.textContent = "🎙️ MediaRecorder → Sarvam saaras:v4 STT"; }
 }
 
 function blobToBase64(blob) {
@@ -2214,6 +2582,8 @@ function saveProcedureEdit(pid) {
 document.addEventListener("keydown", function (e) {
   if (e.key === "Escape") closeModal();
 });
+
+function speakBrowser(text) { stopBotSpeech(); speakBrowserFallback(text); }
 
 window.addEventListener("load", boot);
 </script>

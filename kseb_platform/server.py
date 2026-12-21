@@ -45,7 +45,7 @@ from .complaints import (
 )
 from .config import (
     DEFAULT_DB_PATH,
-    DEFAULT_TTS_VOICE,
+    DEFAULT_TTS_VOICE, DEFAULT_TTS_PACE,
     SESSION_COOKIE_NAME,
     STATUSES,
     WEB_DIR,
@@ -169,15 +169,28 @@ def make_handler_class():
         def current_user(self, conn: sqlite3.Connection) -> dict | None:
             return resolve_session(conn, self.token_from_request())
 
-        def send_tts_in_payload(self, reply_ml: str, want_audio: bool, voice: str = DEFAULT_TTS_VOICE) -> dict[str, Any]:
-            if not want_audio or not reply_ml:
-                return {"audio_b64": "", "audio_mime": "audio/wav", "tts_provider": "disabled" if not want_audio else "mock", "tts_simulated": False, "tts_note": "Audio playback disabled or empty reply."}
-            syn = self.app.ai_gateway.synthesize(reply_ml, voice=voice)
+        def send_tts_in_payload(self, reply_ml: str, want_audio: bool, voice: str = DEFAULT_TTS_VOICE, pace: Any = DEFAULT_TTS_PACE) -> dict[str, Any]:
+            from .ai import clean_for_speech
+            clean_txt = clean_for_speech(reply_ml)
+            try:
+                pace_val = float(pace)
+            except Exception:
+                pace_val = DEFAULT_TTS_PACE
+            pace_val = max(0.5, min(2.0, pace_val))
+            if not want_audio or not clean_txt:
+                return {
+                    "audio_b64": "", "audio_mime": "audio/wav",
+                    "tts_provider": "disabled" if not want_audio else "mock",
+                    "tts_simulated": False, "tts_text": clean_txt,
+                    "tts_note": "Audio playback disabled or empty reply.",
+                }
+            syn = self.app.ai_gateway.synthesize(clean_txt, voice=voice, pace=pace_val)
             return {
                 "audio_b64": syn.get("audio_b64") or "",
                 "audio_mime": syn.get("mime_type") or "audio/wav",
                 "tts_provider": syn.get("provider"),
                 "tts_simulated": bool(syn.get("simulated")),
+                "tts_text": clean_txt,
                 "tts_note": syn.get("note_ml", ""),
             }
 
@@ -384,7 +397,7 @@ def make_handler_class():
                 s = engine.create_session(conn, initial_message=None)
                 want_audio = bool(body.get("wantAudio", False))
                 reply_ml = engine.WELCOME_ML
-                audio_part = self.send_tts_in_payload(reply_ml, want_audio, str(body.get("voice") or DEFAULT_TTS_VOICE))
+                audio_part = self.send_tts_in_payload(reply_ml, want_audio, str(body.get("voice") or DEFAULT_TTS_VOICE), body.get("pace") or DEFAULT_TTS_PACE)
                 with transaction(conn) as c:
                     engine._log_message(c, s["id"], "assistant", reply_ml, input_mode="system", state_at_time="GREETING")
                 self.send_json(200, {"ok": True, "session_key": s["session_key"], "session_id": s["id"], "state": s["state"], "state_label_ml": s["state_label_ml"], "reply_ml": reply_ml, "reply_text": reply_ml, "quick_replies": ["വീട്ടിൽ കറന്റില്ല", "തെരുവ് വിളക്ക് കത്തുന്നില്ല", "ബിൽ കൂടി വന്നു", "മോഷണം റിപ്പോർട്ട്"], **audio_part})
@@ -423,7 +436,7 @@ def make_handler_class():
                 want_audio = bool(body.get("wantAudio", body.get("want_audio", False)))
                 with transaction(conn) as c:
                     out = engine.process_user_turn(conn, sref, text, input_mode=input_mode, ai=self.app.ai_gateway)
-                out.update(self.send_tts_in_payload(out["reply_ml"], want_audio, str(body.get("voice") or DEFAULT_TTS_VOICE)))
+                out.update(self.send_tts_in_payload(out["reply_ml"], want_audio, str(body.get("voice") or DEFAULT_TTS_VOICE), body.get("pace") or DEFAULT_TTS_PACE))
                 out["ok"] = True
                 out["workflow_states"] = list(ALLOWED_TRANSITIONS.keys())
                 self.send_json(200, out)
@@ -442,7 +455,7 @@ def make_handler_class():
                         body.get("value"),
                         extra=body.get("extra") if isinstance(body.get("extra"), dict) else ({k: v for k, v in body.items() if k not in ("session_key", "action", "value", "wantAudio", "session_id")}),
                     )
-                out.update(self.send_tts_in_payload(out["reply_ml"], want_audio, str(body.get("voice") or DEFAULT_TTS_VOICE)))
+                out.update(self.send_tts_in_payload(out["reply_ml"], want_audio, str(body.get("voice") or DEFAULT_TTS_VOICE), body.get("pace") or DEFAULT_TTS_PACE))
                 out["ok"] = True
                 self.send_json(200, out)
                 return
@@ -461,7 +474,7 @@ def make_handler_class():
                 except ValueError as e:
                     raise ServiceError(str(e), 400)
                 except Exception as e:
-                    raise ServiceError(f"STT സേവനം തകരാറിലാണ്: {type(e).__name__}. ടെക്സ്റ്റ് ഉപയോഗിക്കൂ.", 502)
+                    raise ServiceError(f"STT സേവനം തകരാറിലാണ്: {type(e).__name__}. ടെസ്റ്റ് ബെഞ്ചിൽ ടെക്സ്റ്റ് ടൈപ്പ് ചെയ്യൂ.", 502)
                 stt_res["ok"] = True
                 stt_res["ai_mode"] = self.app.ai_gateway.mode
                 self.send_json(200, stt_res)
@@ -474,7 +487,7 @@ def make_handler_class():
                     self.send_json(200, {"ok": True, "audio_b64": "", "provider": self.app.ai_gateway.mode, "simulated": self.app.ai_gateway.mode == "mock"})
                     return
                 try:
-                    res = self.app.ai_gateway.synthesize(text[:2400], voice=str(body.get("voice") or DEFAULT_TTS_VOICE), pace=body.get("pace") or 1.0)
+                    res = self.app.ai_gateway.synthesize(text[:1800], voice=str(body.get("voice") or DEFAULT_TTS_VOICE), pace=body.get("pace") or DEFAULT_TTS_PACE)
                 except Exception as e:
                     raise ServiceError(f"TTS സേവനം ലഭ്യമല്ല ({type(e).__name__}) — ടെക്സ്റ്റ് മറുപടി ഫലം ഉണ്ട്.", 502)
                 res["ok"] = True
@@ -498,16 +511,29 @@ def make_handler_class():
                     sref = engine.create_session(conn)["session_key"]
                 transcript = stt_res.get("transcript") or ""
                 if not transcript:
-                    self.send_json(200, {
-                        "ok": True, "session_key": sref, "transcript": "", "stt": stt_res,
-                        "reply_ml": stt_res.get("error_ml") or "വാക്കുകൾ കൃത്യമായി കേൾക്കാനായില്ല. ദയവായി ടൈപ്പ് ചെയ്യൂ.",
-                        "audio_b64": "", "tts_simulated": True,
-                    })
+                    # Phone-call reality: a voice agent says a short 'didn't catch that' line to the caller.
+                    # NEVER invents a caller transcript in Mock mode (transcript stays '', stt block stays honest),
+                    # and ALWAYS runs TTS when wantAudio=True so real Bulbul speaks the retry line when key is set.
+                    want_audio = bool(body.get("wantAudio", True))
+                    with transaction(conn) as c:
+                        out = engine.process_user_turn(conn, sref, "", input_mode="voice", ai=self.app.ai_gateway)
+                    out.update(self.send_tts_in_payload(
+                        out["reply_ml"], want_audio,
+                        str(body.get("voice") or DEFAULT_TTS_VOICE),
+                        body.get("pace") or DEFAULT_TTS_PACE,
+                    ))
+                    out["session_key"] = sref
+                    out["transcript"] = ""
+                    out["stt"] = stt_res
+                    out["stt_note_ml"] = stt_res.get("error_ml") or ""
+                    out["is_hearing_retry"] = True
+                    out["ok"] = True
+                    self.send_json(200, out)
                     return
                 want_audio = bool(body.get("wantAudio", True))
                 with transaction(conn) as c:
                     out = engine.process_user_turn(conn, sref, transcript, input_mode="voice", ai=self.app.ai_gateway)
-                out.update(self.send_tts_in_payload(out["reply_ml"], want_audio, str(body.get("voice") or DEFAULT_TTS_VOICE)))
+                out.update(self.send_tts_in_payload(out["reply_ml"], want_audio, str(body.get("voice") or DEFAULT_TTS_VOICE), body.get("pace") or DEFAULT_TTS_PACE))
                 out["stt"] = stt_res
                 out["transcript"] = transcript
                 out["ok"] = True

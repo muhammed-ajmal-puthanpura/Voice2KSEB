@@ -20,7 +20,7 @@ import threading
 import time
 from typing import Any
 
-from .config import DEFAULT_TTS_VOICE, LLM_MODEL, STT_MODEL, TTS_VOICES, TTS_MODEL, load_env_key
+from .config import DEFAULT_TTS_PACE, DEFAULT_TTS_VOICE, LLM_MODEL, STT_MODEL, TTS_VOICES, TTS_MODEL, load_env_key
 
 STT_KEYTERMS = [
     "KSEB", "കെഎസ്ഇബി", "കെ എസ് ഇ ബി", "1912", "9496001912", "9496010101",
@@ -32,24 +32,54 @@ ALLOWED_STT_EXTS = {".webm", ".wav", ".mp3", ".m4a", ".mp4", ".ogg", ".opus", ".
 
 
 def clean_for_speech(text: str) -> str:
+    """Prepare spoken Malayalam for Bulbul TTS (also safe as browser speechSynthesis input).
+
+    Removes URLs, bare domains, markdown, reference-code dashes, screen/form jargon, and
+    maps common abbreviations to natural Malayalam pronunciation (never reads 'w-s-s-dot-k-s-e-b').
+    """
     t = (text or "").strip()
-    t = re.sub(r"https?://[^\s\)]+", " ഔദ്യോഗിക വെബ്സൈറ്റ് ", t)
-    t = t.replace("**", "").replace("*", "").replace("`", "")
+    if not t:
+        return ""
+
+    # Turn VK/GD reference codes into natural spoken Malayalam (no long 'പൂജ്യം' chains):
+    from .voice_persona import speak_ref_ml as _sp_ref
+    t = re.sub(r"\b(?:VK|GD)-\d{1,4}-[A-Za-z0-9\-]+\b", lambda m: f" {_sp_ref(m.group(0))} ", t)
+    t = re.sub(r"\bFIC[-\s]*\d+\b", " ഡെമോ ഓഫീസ് ", t)
+
+    # URLs & bare domains:
+    t = re.sub(r"https?://[^\s\)\,]+", " ഡബ്ല്യു എസ് എസ് ഔദ്യോഗിക വെബ്സൈറ്റ് ", t)
+    t = re.sub(r"(?:www\.)?(?:wss\.)?kseb\.in\S*", " ഡബ്ല്യു എസ് എസ് ഔദ്യോഗിക വെബ്സൈറ്റ് ", t)
+
+    # Never speak UI instructions or internal mapping group codes on a phone:
+    for bad in ("Group A", "Group B", "SIMULATED", "SYNTHETIC", "FICTIONAL", "official_application_submitted"):
+        t = t.replace(bad, "")
+
+    # Strip markdown & structural punctuation that TTS otherwise reads aloud:
+    t = t.replace("**", "").replace("*", "").replace("`", "").replace("'", "").replace('"', "")
     t = t.replace("—", ", ").replace("–", ", ").replace("|", ". ")
+    t = t.replace("…", ", ").replace("...", ", ")
     t = re.sub(r"^[#>\-\s]+", "", t, flags=re.MULTILINE)
-    t = t.replace("•", "").replace("✓", "")
-    t = re.sub(r"\n+", ". ", t)
-    t = re.sub(r"\s{2,}", " ", t).strip()
-    # Split abbreviations of KSEB for Malayalam voice clarity
-    t = re.sub(r"\bKSEB\b", "കെഎസ്ഇബി", t)
-    t = re.sub(r"\bWhatsApp\b", "വാട്ട്‌സാപ്പ്", t)
+    t = t.replace("•", ", ").replace("✓", "").replace("✔", "").replace("📞", "").replace("🎙️", "").replace("🔎", "").replace("💾", "").replace("✅", "")
+    t = re.sub(r"[\r\n]+", ". ", t)
+    t = t.replace("(", ", ").replace(")", ", ")
+    t = re.sub(r"(?:,\s*){2,}", ", ", t)
+    t = re.sub(r"\s+([,.?!])", r"\1", t)
+    t = re.sub(r"\s{2,}", " ", t).strip(" ,")
+
+    # Abbreviations -> Malayalam letters so pronunciation is crystal clear:
+    t = re.sub(r"\bKSEB\b", "കെ എസ് ഇ ബി", t)
+    t = re.sub(r"\bWhatsApp\b", "വാട്ട്‌സാപ്പ്", t, flags=re.I)
     t = re.sub(r"\bSMS\b", "മെസ്സേജ്", t)
     t = re.sub(r"\bWSS\b", "ഡബ്ല്യു എസ് എസ്", t)
-    if len(t) > 2200:
-        cut = t[:2200]
-        last_dot = cut.rfind(".")
+    t = re.sub(r"\bIVR\b", "ഐ വി ആർ", t)
+    t = t.replace("ഡബ്ല്യു എസ് എസ് ഡബ്ല്യു എസ് എസ്", "ഡബ്ല്യു എസ് എസ്")
+
+    if len(t) > 1800:
+        cut = t[:1800]
+        last_dot = max(cut.rfind(". "), cut.rfind("? "))
         t = cut[: last_dot + 1] if last_dot > 800 else cut
-    return t
+    out = t.strip(" ,")
+    return out + ("." if out and out[-1] not in ".?" else "")
 
 
 class SarvamGateway:
@@ -124,7 +154,7 @@ class SarvamGateway:
                 "provider": "mock",
                 "simulated": True,
                 "mock_mode": True,
-                "error_ml": "SARVAM_API_KEY ക്രമീകരിച്ചിട്ടില്ലാത്തതിനാൽ ഫയൽ/മൈക്രോഫോൺ ഓഡിയോ റെക്കഗ്നൈസ് ചെയ്യാൻ കഴിയില്ല. ടൈപ്പ് ചെയ്യുക അല്ലെങ്കിൽ സ്ക്രീനിലെ ഡെമോ വാക്കുകൾ ഉപയോഗിക്കുക.",
+                "error_ml": "Mock മോഡിൽ മൈക്രോഫോൺ ഓഡിയോയിൽ നിന്ന് യഥാർത്ഥ തിരിച്ചറിയൽ നടത്താൻ കഴിയില്ല — Malayalam STT-ക്കായി SARVAM_API_KEY വേണം.",
                 "ms": 0,
             }
         try:
@@ -154,7 +184,7 @@ class SarvamGateway:
             "ms": int((time.time() - t0) * 1000),
         }
 
-    def synthesize(self, text: str, voice: str = DEFAULT_TTS_VOICE, pace: float = 1.0) -> dict[str, Any]:
+    def synthesize(self, text: str, voice: str = DEFAULT_TTS_VOICE, pace: float = DEFAULT_TTS_PACE) -> dict[str, Any]:
         clean = clean_for_speech(text)
         if not clean:
             return {"audio_b64": "", "mime_type": "audio/wav", "provider": "mock", "simulated": True, "ms": 0}
@@ -165,7 +195,7 @@ class SarvamGateway:
                 "provider": "mock",
                 "simulated": True,
                 "ms": 0,
-                "note_ml": "Mock ടെക്സ്റ്റ് മോഡ് — യഥാർത്ഥ Sarvam ശബ്ദം കേൾക്കാൻ SARVAM_API_KEY ചേർക്കുക. ടെക്സ്റ്റ് മറുപടി യഥാർത്ഥമാണ്.",
+                "note_ml": "Mock TTS ആയതിനാൽ Sarvam ഓഡിയോ ഉണ്ടാക്കിയിട്ടില്ല — യഥാർത്ഥ Bulbul v3 മലയാളം ശബ്ദം കേൾക്കാൻ SARVAM_API_KEY ചേർക്കുക (ടെസ്റ്റ് ബെഞ്ചിൽ ബ്രൗസർ ശബ്ദം പ്രത്യേകം ലേബൽ ചെയ്ത് കേൾക്കാം).",
             }
         safe_voice = voice if voice in TTS_VOICES else DEFAULT_TTS_VOICE
         safe_pace = max(0.5, min(2.0, float(pace or 1.0)))

@@ -111,7 +111,7 @@ def main(argv: list[str] | None = None) -> int:
 
     sep = "=" * 72
     print("\n" + sep)
-    print("  Voice-to-KSEB — Malayalam Voice & Text Complaint / Guidance (PROTOTYPE)")
+    print("  Voice-to-KSEB — Malayalam Phone-Call Voice Agent (Web UI = Phone Call Simulator, PROTOTYPE)")
     print("  സ്വതന്ത്ര ഡെമോ പ്ലാറ്റ്ഫോം — ഇത് ഔദ്യോഗിക KSEB വെബ്സൈറ്റ് അല്ല!")
     print(sep)
     print(f"  Open in browser : http://localhost:{args.port}")

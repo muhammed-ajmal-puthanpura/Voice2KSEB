@@ -16,8 +16,14 @@ WEB_DIR = PKG_DIR / "web"
 STT_MODEL = "saaras:v4"
 LLM_MODEL = "sarvam-105b-conversations"
 TTS_MODEL = "bulbul:v3"
-TTS_VOICES = {"shubh", "pooja", "ishita", "kavitha", "gokul", "aditya"}
+# Verified against sarvamai SDK TextToSpeechSpeaker literals for model 'bulbul:v3' (37 plain speakers).
+TTS_VOICES = {
+    "shubh", "kavitha", "ishita", "shreya", "pooja", "gokul", "anand", "aditya",
+    "ritu", "priya", "neha", "rahul", "rohan", "simran", "kavya", "roopa", "vijay",
+    "varun", "tanya", "manan",
+}
 DEFAULT_TTS_VOICE = "shubh"
+DEFAULT_TTS_PACE = 1.06  # brisk, conversational phone cadence inside Bulbul's 0.5–2.0 range
 
 # Standalone platform complaint statuses (per Master Development Prompt section 9 & 11).
 STATUSES = ("Registered", "Under Review", "In Progress", "Resolved", "Closed")
