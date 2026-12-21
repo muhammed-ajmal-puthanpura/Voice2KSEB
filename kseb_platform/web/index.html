@@ -331,6 +331,7 @@ details.voice-tools summary{font-size:12px}
           <div class="call-timer" id="callTimer">00:00</div>
           <div class="call-status-line" id="callStatusText">കോൾ ഓഫ് ആണ് — <b>Start Call</b> അമർത്തിയാൽ ടെസ്റ്റ് കോൾ തുടങ്ങും</div>
           <div class="call-voice-badge" id="callVoiceBadge">ശബ്ദം: കോൾ തുടങ്ങുമ്പോൾ ഓൺ ആകും</div>
+          <div class="call-voice-badge" id="llmClassifierBadge" style="display:block;margin:0 auto 10px">🧠 Classifier: പരിശോധിക്കുന്നു…</div>
           <div class="call-btns">
             <button type="button" class="call-btn cb-start" id="btnCallStart" onclick="startCallSim()">📞 Start Call</button>
             <button type="button" class="call-btn cb-talk" id="btnCallSpeak" onclick="talkInCallSim()" disabled>🎙️ Speak</button>
@@ -365,6 +366,9 @@ details.voice-tools summary{font-size:12px}
             <li><b>🎙️ Speak — സംസാരിക്കാൻ മൈക്ക്:</b> ഏജന്റ് സംസാരിക്കുമ്പോൾ മൈക്ക് അമർത്തിയാൽ (<b>barge-in</b>) ഏജന്റിന്റെ ശബ്ദം നിർത്തും! സർവർ Sarvam Saaras v4 STT ഉപയോഗിക്കുമ്പോൾ (Live mode) മൈക്രോഫോൺ ഓഡിയോ നേരിട്ട് <code>/api/voice/turn</code> ലേക്ക് പോകും. Mock മോഡിൽ സർവർ മൈക്രോഫോൺ ഓഡിയോയിൽ നിന്ന് വ്യാജ ട്രാൻസ്ക്രിപ്റ്റ് ഉണ്ടാക്കില്ല — അപ്പോൾ കീഴെയുള്ള 'Test Caller Phrases' ഉപയോഗിച്ച് ടെസ്റ്റ് ചെയ്യൂ.</li>
             <li><b>🧪 ടെസ്റ്റ് ബെഞ്ച് നിയന്ത്രണങ്ങൾ:</b> ചാറ്റിൽ കാണുന്ന ബട്ടണുകൾ, കാർഡുകൾ, 13 അക്ക നമ്പർ ടാപ്പുകൾ എല്ലാം <i>നിങ്ങൾ ടെസ്റ്റർ ആയി ഉപഭോക്താവിന്റെ വാക്കുകൾ സിമുലേറ്റ് ചെയ്യാനുള്ള ഉപകരണങ്ങളാണ്</i> — ഫോൺ ഏജന്റ് അതൊന്നും സംസാരിക്കില്ല! ഏജന്റ് ഫോണിൽ പറയുന്നത് കാർഡിന്റെ മുകളിലെ മലയാളം വാചകം മാത്രമാണ്.</li>
           </ul>
+          <div style="margin-bottom:8px;padding:8px 11px;border-radius:9px;background:rgba(0,0,0,.2);font-size:12.5px;color:#e0f2fe">
+            <b>🧠 ഏത് മോഡൽ കളാസിഫൈ ചെയ്യുന്നു?</b> <code>SARVAM_API_KEY</code> ഉള്ള Live മോഡിൽ ഓരോ മറുപടിയും <b>sarvam-105b-conversations</b> (LLM) അർത്ഥം മനസ്സിലാക്കി Master Mapping കാറ്റഗറി/സബ്കാറ്റഗറിയിൽ ഫിറ്റ് ചെയ്യും. API key ഇല്ലാത്ത Mock മോഡിൽ ഓഫ്‌ലൈൻ keyword rules ആണ് ഉപയോഗിക്കുന്നത് — അത് ഓരോ സംഭാഷണത്തിന്റെയും താഴെ ടെസ്റ്റർക്ക് കാണാം.
+          </div>
           <div style="font-size:12px;background:rgba(0,0,0,.22);padding:8px 11px;border-radius:9px;color:#d1fae5">
             <b>Live Bulbul ശബ്ദത്തിനായി:</b> <code>pip install -r requirements-sarvam.txt</code> → <code>SARVAM_API_KEY</code> എന്ന എൻവയോൺമെന്റ് വേരിയബിൾ സെറ്റ് ചെയ്ത് <code>python run_platform.py</code> വീണ്ടും റൺ ചെയ്യൂ.
           </div>
@@ -776,7 +780,20 @@ async function boot() {
     if (h.ai.mode === "mock") {
       pill.textContent = "⚪ Mock AI Mode (SARVAM_API_KEY ഇല്ല — ക്ലിക്ക് ചെയ്ത് കാണൂ)";
     } else {
-      pill.textContent = "🟢 Sarvam Live Mode (saaras:v4 · bulbul:v3 · sarvam-105b)";
+      pill.textContent = "🟢 Sarvam Live Mode (saaras:v4 · bulbul:v3 · sarvam-105b-conversations)";
+    }
+    var clsBadge = document.getElementById("llmClassifierBadge");
+    if (clsBadge) {
+      if (h.ai.llm_classifier_enabled) {
+        clsBadge.textContent = "🧠 Classifier: sarvam-105b-conversations (LLM ലൈവ്)";
+        clsBadge.style.color = "#86efac";
+      } else if (h.ai.mode === "mock") {
+        clsBadge.textContent = "🧠 Classifier: Keyword Rules (Mock — SARVAM_API_KEY ഇല്ലാത്തതിനാൽ LLM ഓഫ്)";
+        clsBadge.style.color = "#fde68a";
+      } else {
+        clsBadge.textContent = "🧠 Classifier: Keyword Rules (KSEB_LLM_CLASSIFY=0)";
+        clsBadge.style.color = "#fde68a";
+      }
     }
     if (h.workflow_states && h.workflow_states.length === 13) {
       STATES_13 = h.workflow_states.slice();
@@ -927,6 +944,14 @@ function appendBubble(role, text, opts) {
       stSp.style.fontSize = "10.5px";
       stSp.textContent = "• " + opts.stateLabel;
       meta.appendChild(stSp);
+    }
+    if (opts.classifierProvider) {
+      var cpSp = document.createElement("span");
+      cpSp.style.fontSize = "10px";
+      cpSp.style.color = String(opts.classifierProvider).indexOf("sarvam-105b") !== -1 ? "#047857" : (String(opts.classifierProvider).indexOf("error") !== -1 ? "#b45309" : "#64748b");
+      cpSp.textContent = "• 🧠 " + opts.classifierProvider;
+      if (opts.llmErrorNote) cpSp.title = "LLM error (fallback to keyword rules): " + opts.llmErrorNote;
+      meta.appendChild(cpSp);
     }
   } else {
     meta.innerHTML = tagHtml;
@@ -1256,7 +1281,9 @@ function handleTurnResult(o) {
     stateLabel: o.state_label_ml || STATE_LABELS_ML[o.state],
     extraHtml: uiHtml || null,
     wide: !!(uiHtml && uiHtml.length > 80),
-    realAudio: (o.audio_b64 ? { audio_b64: o.audio_b64, audio_mime: o.audio_mime } : null)
+    realAudio: (o.audio_b64 ? { audio_b64: o.audio_b64, audio_mime: o.audio_mime } : null),
+    classifierProvider: o.classifier_provider || null,
+    llmErrorNote: o.llm_error_note || null
   };
   appendBubble("assistant", o.reply_ml || o.reply_text || "", opts);
   if (App.wantAudio || App.inCall) {

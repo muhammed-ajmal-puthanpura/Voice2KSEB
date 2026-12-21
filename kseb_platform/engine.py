@@ -523,7 +523,7 @@ def _do_emergency(conn: sqlite3.Connection, session: dict, trigger_text: str) ->
         + "ഈ പ്ലാറ്റ്ഫോം നിങ്ങൾക്കു വേണ്ടി ഫോൺ കോൾ ചെയ്തോ ട്രാൻസ്ഫർ ചെയ്തോ കൊടുക്കുന്നില്ല — നിങ്ങൾ തന്നെ 9496010101 അല്ലെങ്കിൽ 112 എന്ന നമ്പറിൽ ഉടൻ വിളിക്കണം."
     )
     # Use digits clearly so TTS reads clean emergency numbers, then summary card
-    return build_result(
+    out_em = build_result(
         conn, session, reply,
         escalation=esc,
         ui_card={
@@ -546,6 +546,8 @@ def _do_emergency(conn: sqlite3.Connection, session: dict, trigger_text: str) ->
         },
         quick_replies=["പുതിയ വിഷയം ചോദിക്കണം"],
     )
+    out_em["classifier_provider"] = "deterministic_emergency_guard"
+    return out_em
 
 
 def _do_human_support(conn: sqlite3.Connection, session: dict, reason_extra: str = "") -> dict:
@@ -1284,7 +1286,98 @@ def _finish_guidance_without_saving(conn: sqlite3.Connection, session: dict) -> 
 # Classification turn (from ISSUE_IDENTIFICATION / CLASSIFICATION / FOLLOW_UP)
 # ---------------------------------------------------------------------------
 
+def _with_cls_provider(out: dict[str, Any], label: str, extra: dict | None = None) -> dict[str, Any]:
+    out["classifier_provider"] = label
+    if extra:
+        for k, v in extra.items():
+            out[k] = v
+    return out
+
+
 def _start_classification_turn(conn: sqlite3.Connection, session: dict, text: str, ai: Any = None) -> dict:
+    """Classify a caller's problem — LLM-first (`sarvam-105b-conversations`) in Live Sarvam mode,
+    deterministic Malayalam/Manglish keyword rules in Mock mode or when LLM is unreachable."""
+    from .llm_classifier import LLM_MODEL, classify_by_llm, llm_classification_enabled
+
+    kw_res = classify(text, tax := load_taxonomy(conn))
+
+    # Hard deterministic emergency safety NEVER delegated to LLM (instant escalation, zero latency):
+    if kw_res.get("emergency"):
+        out = _do_emergency(conn, session, text)
+        return _with_cls_provider(out, "deterministic_emergency_guard")
+
+    is_pure_num = text.strip().isdigit() and len(text.strip()) >= 6
+    if llm_classification_enabled(ai) and not is_pure_num:
+        llm_out = classify_by_llm(conn, tax, ai, text)
+        if llm_out is not None:
+            prov = str(llm_out.get("provider") or f"Sarvam {LLM_MODEL}")
+            if llm_out.get("outcome") == "matched":
+                cat_db = dict(llm_out["category"])
+                sub_db = llm_out.get("subcategory")
+                if sub_db is not None:
+                    out = _bind_category_and_sub(conn, session, cat_db, dict(sub_db), text, ai=ai)
+                    return _with_cls_provider(out, prov)
+
+                # LLM found the category meaning but caller didn't give enough detail for exact subtype:
+                # enter choose_subcategory with clean Malayalam phone prompt (never guess wrong subtype!).
+                non_ph = [dict(s) for s in tax["subs_by_cat"].get(int(cat_db["id"]), []) if not s.get("is_placeholder")]
+                subs_for_ui = [_compact_sub(s, conn) for s in non_ph]
+                slots_now = dict(session.get("slots") or {})
+                if len(text.strip()) >= 3:
+                    slots_now["user_description"] = text.strip()[:500]
+                slots_now["_candidate_sub_ids"] = [int(s["id"]) for s in non_ph]
+                slots_now["_candidate_cat_id"] = int(cat_db["id"])
+                _apply_fields(
+                    conn, session,
+                    {"category_id": int(cat_db["id"]), "subcategory_id": None, "slots": slots_now, "pending_question": "choose_subcategory"},
+                )
+                _go(conn, session, "CLASSIFICATION")
+                cat_hint_en = cat_db["name"]
+                reply = f"ഞാൻ പ്രശ്നത്തിന്റെ തരം മനസ്സിലാക്കി — ഇത് {cat_db['display_name_ml']} വരുന്നതാണ്. ഇതിൽ കൃത്യമായി ഏത് കാര്യമാണ് നിങ്ങൾക്ക് പ്രശ്നമെന്ന് പറയൂ?"
+                out = build_result(
+                    conn, session, reply,
+                    sub_candidates=subs_for_ui,
+                    quick_replies=[
+                        s["name_ml"] if any("\u0d00" <= ch <= "\u0d7f" for ch in str(s.get("name_ml") or "")) else s["display_name_en"]
+                        for s in non_ph[:5]
+                    ],
+                    ui_card={
+                        "type": "choose_subcategory",
+                        "category_ordinal": cat_db["ordinal"],
+                        "category_name_official": cat_hint_en,
+                        "category_ml": cat_db["display_name_ml"],
+                        "subcategories": subs_for_ui,
+                    },
+                    spoken_override_ml=f"ഇത് {cat_db['display_name_ml'].split('(')[0].strip()} കാര്യത്തിലാണല്ലോ. ഇതിൽ കൃത്യമായി ഏത് കാര്യമാണ് പ്രശ്നമെന്ന് ഒന്ന് പറയൂ.",
+                )
+                return _with_cls_provider(out, prov)
+
+            # outcome == "unclear": LLM understood it is chit-chat / non-electricity / too vague right now.
+            # Never let keyword rules hallucinate a random category from stray syllables!
+            slots_now = dict(session.get("slots") or {})
+            for k in ("_candidate_sub_ids", "_candidate_cat_id"):
+                slots_now.pop(k, None)
+            _apply_fields(conn, session, {"category_id": None, "subcategory_id": None, "slots": slots_now, "pending_question": ""})
+            _go(conn, session, "ISSUE_IDENTIFICATION")
+            out = build_result(
+                conn, session,
+                "നിങ്ങൾ വൈദ്യുതി സംബന്ധിച്ച് ഏത് പ്രശ്നത്തിനാണ് വിളിച്ചതെന്ന് ഒന്ന് പറയൂ — ഉദാഹരണത്തിന് വീട്ടിൽ കറന്റില്ല, തെരുവ് വിളക്ക് കത്തുന്നില്ല, അല്ലെങ്കിൽ ബിൽ പ്രശ്നം എന്ന് പറഞ്ഞാൽ ഞാൻ ഉടൻ സഹായിക്കാം.",
+                ui_card={"type": "phone_conversation"},
+                quick_replies=["വീട്ടിൽ കറന്റില്ല", "തെരുവ് വിളക്ക് കത്തുന്നില്ല", "ബിൽ പ്രശ്നം ഉണ്ട്"],
+                spoken_override_ml="നിങ്ങളുടെ വൈദ്യുതി പ്രശ്നം എന്താണെന്ന് ഒന്ന് പറയൂ — കറന്റില്ലാത്ത പ്രശ്നമോ, ബിൽ പ്രശ്നമോ, പുതിയ കണക്ഷനോ വേണ്ടതോ?",
+            )
+            return _with_cls_provider(out, prov)
+
+        # LLM call failed/timed out/hallucinated category ID -> honest fallback to deterministic rules:
+        err = getattr(ai, "last_llm_error", None)
+        out_kw = _start_classification_turn_keyword(conn, session, text, ai=ai)
+        return _with_cls_provider(out_kw, "keyword_fallback_after_llm_error", ({"llm_error_note": str(err)[:180]} if err else None))
+
+    out_kw = _start_classification_turn_keyword(conn, session, text, ai=ai)
+    return _with_cls_provider(out_kw, "keyword_rules" if (ai is None or getattr(ai, "mode", "mock") != "sarvam") else "keyword_rules")
+
+
+def _start_classification_turn_keyword(conn: sqlite3.Connection, session: dict, text: str, ai: Any = None) -> dict:
     tax = load_taxonomy(conn)
     # Keep description context on slots (clean, user text)
     slots = dict(session.get("slots") or {})
@@ -1474,6 +1567,10 @@ def _handle_pending(conn: sqlite3.Connection, session: dict, text: str, ai: Any)
         if chosen is not None:
             # Check if that category needs sub choice -> _start_category_direct handles cleanly
             return _choose_category_by_id(conn, session, int(chosen["id"]), context_text=text, ai=ai)
+        from .llm_classifier import llm_classification_enabled as _llm_on
+        if _llm_on(ai):
+            # LLM classifies natural Malayalam reply to our question (or switches topic cleanly):
+            return _fresh_issue_from_clean_state(conn, session, text, ai)
         # Did user type a fresh full problem instead of picking candidate? Try fresh classification if clear score
         ranked = score_categories(text)
         if ranked and ranked[0][1] >= 25:
@@ -1489,7 +1586,40 @@ def _handle_pending(conn: sqlite3.Connection, session: dict, text: str, ai: Any)
             chosen_sub = _resolve_sub_from_text(text, subs)
             if chosen_sub is not None:
                 cat_db = dict(conn.execute("SELECT * FROM complaint_categories WHERE id=?", (chosen_sub["category_id"],)).fetchone())
-                return _bind_category_and_sub(conn, session, cat_db, chosen_sub, text, ai=ai)
+                return _with_cls_provider(_bind_category_and_sub(conn, session, cat_db, chosen_sub, text, ai=ai), "exact_name_match")
+
+            from .llm_classifier import LLM_MODEL, classify_by_llm, llm_classification_enabled as _llm_on_sub
+            if _llm_on_sub(ai):
+                from .voice_persona import guidance_topic_ml as _gt_ml
+                prov_label = LLM_MODEL
+                # 1) First let LLM pick strictly among the candidate subtype IDs we just presented (understands spoken paraphrases):
+                cand_lines = "\n".join(
+                    f"sub_id={s['id']}: {_gt_ml(s.get('display_name_en') or s.get('name_en'), s.get('category_name') or '', 0)} ({s['display_name_en']})"
+                    for s in subs
+                )
+                pick_sub = ai.llm_disambiguate_choice(
+                    text,
+                    allowed_category_ids=[int(session.get("category_id") or 0)],
+                    allowed_subcategory_ids=[int(s["id"]) for s in subs],
+                    candidates_context=(
+                        f"Caller is answering our spoken question asking which subtype of '{subs[0].get('category_name') or ''}' their issue is.\n"
+                        f"Subcategories (Malayalam meaning + official name):\n{cand_lines}"
+                    ),
+                )
+                if pick_sub and pick_sub.get("subcategory_id") in [int(s["id"]) for s in subs]:
+                    sid_ch = int(pick_sub["subcategory_id"])
+                    srow = dict(conn.execute("SELECT * FROM complaint_subcategories WHERE id=?", (sid_ch,)).fetchone())
+                    c_row = dict(conn.execute("SELECT * FROM complaint_categories WHERE id=?", (int(srow["category_id"]),)).fetchone())
+                    return _with_cls_provider(_bind_category_and_sub(conn, session, c_row, srow, text, ai=ai), prov_label)
+
+                # 2) Otherwise see if caller described a completely new problem in another category/subcategory:
+                llm_new = classify_by_llm(conn, load_taxonomy(conn), ai, text, context_hint="Caller was previously being asked about one subtype, but may be describing a different electricity issue now.")
+                if llm_new and llm_new.get("outcome") == "matched" and llm_new.get("subcategory") is not None:
+                    ns = dict(llm_new["subcategory"])
+                    nc = dict(llm_new["category"])
+                    cur_cat_id = int(session.get("category_id") or 0)
+                    if int(nc["id"]) != cur_cat_id or int(ns["id"]) not in [int(x) for x in sids]:
+                        return _with_cls_provider(_bind_category_and_sub(conn, session, nc, ns, text, ai=ai), prov_label)
             # If user typed a brand-new unrelated fault that clearly classifies to a strong OTHER category, switch topic cleanly
             tax = load_taxonomy(conn)
             res_new = classify(text, tax)
