@@ -40,25 +40,61 @@ SESSION_TTL_SECONDS = 12 * 60 * 60  # 12 hours
 PBKDF2_ITERATIONS = 200_000
 
 
+def clean_api_key_value(raw: str) -> str:
+    """Normalize common copy/paste formats around a Sarvam subscription key (never logs it)."""
+    v = (raw or "").strip()
+    if len(v) >= 2 and v[0] == v[-1] and v[0] in ("\"", "'"):
+        v = v[1:-1].strip()
+    # Strip optional trailing comment like `SARVAM_API_KEY=sk_... # my key`:
+    for sep in (" #", "\t#"):
+        if sep in v:
+            v = v.split(sep, 1)[0].strip()
+    # Some users paste "Bearer sk_..." from curl docs — SDK already sets api-subscription-key header:
+    if v.lower().startswith("bearer "):
+        v = v[len("bearer "):].strip()
+        if len(v) >= 2 and v[0] == v[-1] and v[0] in ("\"", "'"):
+            v = v[1:-1].strip()
+    return v.strip()
+
+
+def read_dotenv_key(root_dir: Path | None = None) -> str:
+    """Read SARVAM_API_KEY from `.env` in ROOT_DIR (or given dir) without touching os.environ."""
+    base = root_dir if root_dir is not None else ROOT_DIR
+    env_file = base / ".env"
+    if not env_file.is_file():
+        return ""
+    try:
+        text = env_file.read_text(encoding="utf-8-sig")
+    except Exception:
+        return ""
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        if line.startswith("export "):
+            line = line[len("export "):].strip()
+        if "=" not in line:
+            continue
+        k_name, right = line.split("=", 1)
+        if k_name.strip() == "SARVAM_API_KEY":
+            val = clean_api_key_value(right)
+            if val:
+                return val
+    return ""
+
+
 def load_env_key() -> str:
     """Load SARVAM_API_KEY from process environment or .env next to project root.
 
+    Standard precedence: an already-set non-empty process environment variable wins over `.env`.
     Never logs or returns the key to any frontend route.
     """
     env_file = ROOT_DIR / ".env"
     if env_file.is_file():
-        try:
-            text = env_file.read_text(encoding="utf-8-sig")
-        except Exception:
-            text = ""
-        for raw in text.splitlines():
-            line = raw.strip()
-            if line.startswith("SARVAM_API_KEY="):
-                val = line.split("=", 1)[1].strip().strip('"').strip("'")
-                if val:
-                    os.environ.setdefault("SARVAM_API_KEY", val)
-                    break
-    return os.environ.get("SARVAM_API_KEY", "").strip()
+        val = read_dotenv_key(ROOT_DIR)
+        if val and not os.environ.get("SARVAM_API_KEY", "").strip():
+            os.environ["SARVAM_API_KEY"] = val
+    return clean_api_key_value(os.environ.get("SARVAM_API_KEY", ""))
 
 
 OFFICIAL_CHANNELS = {

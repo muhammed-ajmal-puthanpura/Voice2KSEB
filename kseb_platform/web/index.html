@@ -368,6 +368,11 @@ details.voice-tools summary{font-size:12px}
           </ul>
           <div style="margin-bottom:8px;padding:8px 11px;border-radius:9px;background:rgba(0,0,0,.2);font-size:12.5px;color:#e0f2fe">
             <b>🧠 ഏത് മോഡൽ കളാസിഫൈ ചെയ്യുന്നു?</b> <code>SARVAM_API_KEY</code> ഉള്ള Live മോഡിൽ ഓരോ മറുപടിയും <b>sarvam-105b-conversations</b> (LLM) അർത്ഥം മനസ്സിലാക്കി Master Mapping കാറ്റഗറി/സബ്കാറ്റഗറിയിൽ ഫിറ്റ് ചെയ്യും. API key ഇല്ലാത്ത Mock മോഡിൽ ഓഫ്‌ലൈൻ keyword rules ആണ് ഉപയോഗിക്കുന്നത് — അത് ഓരോ സംഭാഷണത്തിന്റെയും താഴെ ടെസ്റ്റർക്ക് കാണാം.
+            <div style="margin-top:8px">
+              <button type="button" class="btn btn-o btn-sm" onclick="runKeyCheck()">🔑 Sarvam API Key ടെസ്റ്റ് ചെയ്യൂ</button>
+              <div style="font-size:11px;color:#bae6fd;margin-top:5px">HTTP <code>403 invalid_api_key_error</code> വന്നാൽ അത് Sarvam സെർവർ നൽകുന്നത് ആണ്: കീ അസാധുവാണ്/അപൂർണ്ണമാണ് എന്ന്. <code>indus.sarvam.ai/key-management</code>-ൽ പുതിയ key ഉണ്ടാക്കി <code>.env</code>-ൽ <code>SARVAM_API_KEY=sk_...</code> എന്ന് ചേർത്ത് സർവർ വീണ്ടും റൺ ചെയ്യൂ (ജനറേറ്റ് ചെയ്യുമ്പോൾ ഒരിക്കൽ മാത്രമേ പൂർണ്ണമായ key കാണൂ).</div>
+            </div>
+            <div id="keyCheckResult" style="display:none;margin-top:8px;padding:8px;border-radius:8px;background:rgba(255,255,255,.08);font-size:12px;line-height:1.5"></div>
           </div>
           <div style="font-size:12px;background:rgba(0,0,0,.22);padding:8px 11px;border-radius:9px;color:#d1fae5">
             <b>Live Bulbul ശബ്ദത്തിനായി:</b> <code>pip install -r requirements-sarvam.txt</code> → <code>SARVAM_API_KEY</code> എന്ന എൻവയോൺമെന്റ് വേരിയബിൾ സെറ്റ് ചെയ്ത് <code>python run_platform.py</code> വീണ്ടും റൺ ചെയ്യൂ.
@@ -784,7 +789,10 @@ async function boot() {
     }
     var clsBadge = document.getElementById("llmClassifierBadge");
     if (clsBadge) {
-      if (h.ai.llm_classifier_enabled) {
+      if (h.ai.key_warning_ml) {
+        clsBadge.textContent = "🧠 Classifier: Keyword Fallback — API കീ സെർവർ അംഗീകരിച്ചില്ല (403)";
+        clsBadge.style.color = "#fca5a5";
+      } else if (h.ai.llm_classifier_enabled) {
         clsBadge.textContent = "🧠 Classifier: sarvam-105b-conversations (LLM ലൈവ്)";
         clsBadge.style.color = "#86efac";
       } else if (h.ai.mode === "mock") {
@@ -953,6 +961,14 @@ function appendBubble(role, text, opts) {
       if (opts.llmErrorNote) cpSp.title = "LLM error (fallback to keyword rules): " + opts.llmErrorNote;
       meta.appendChild(cpSp);
     }
+    if (opts.ttsWarning) {
+      var twSp = document.createElement("span");
+      twSp.style.fontSize = "10px";
+      twSp.style.color = "#b45309";
+      twSp.textContent = "• 🔇 Bulbul ഓഡിയോ ഇല്ല (hover for reason)";
+      twSp.title = opts.ttsWarning;
+      meta.appendChild(twSp);
+    }
   } else {
     meta.innerHTML = tagHtml;
   }
@@ -1106,6 +1122,41 @@ function playAgentAudio(b64, mime, replyText, ttsText) {
     playB64Audio(b64, mime);
   } else {
     speakBrowserFallback(ttsText || replyText || "");
+  }
+}
+
+async function runKeyCheck() {
+  var box = document.getElementById("keyCheckResult");
+  if (!box) return;
+  box.style.display = "block";
+  box.style.color = "#e0f2fe";
+  box.textContent = "Sarvam API-യിൽ ചെറിയ ഒരു LLM പരിശോധന നടത്തുന്നു… (Mock മോഡിൽ API-ലേക്ക് അയക്കില്ല)";
+  try {
+    var o = await apiFetch("/api/ai/check-key", "POST", {});
+    var html = '<div style="color:' + (o.key_valid ? "#86efac" : "#fcd34d") + ';font-weight:600">' + esc(o.message_ml || "") + "</div>";
+    var kd = o.key_diag || null;
+    if (kd) {
+      html += '<div style="margin-top:6px;font-size:11.5px;color:#cbd5e1">Key ലോഡ് ആയിട്ടുണ്ടോ: <b>' + (kd.key_present ? ("അതെ (" + kd.key_length + " അക്ഷരം — രഹസ്യമായി സൂക്ഷിക്കുന്നു)") : "ഇല്ല (missing)") + "</b></div>";
+      html += '<div style="font-size:11.5px;color:#cbd5e1">Key വായിച്ചത്: <code>' + esc(kd.key_source || "") + "</code></div>";
+      var warns = kd.warnings_ml || [];
+      if (warns.length) {
+        html += '<ul style="margin:5px 0 0 16px;padding:0;color:#fbbf24;font-size:11.5px">';
+        for (var i = 0; i < warns.length; i++) html += "<li>" + esc(warns[i]) + "</li>";
+        html += "</ul>";
+      }
+      if (o.request_id) {
+        html += '<div style="margin-top:5px;font-size:11px;color:#94a3b8">Sarvam request_id (support-ന് കൊടുക്കാൻ): <code>' + esc(o.request_id) + "</code></div>";
+      }
+    }
+    box.innerHTML = html;
+    var badge = document.getElementById("llmClassifierBadge");
+    if (badge && o.key_valid) {
+      badge.textContent = "🧠 Classifier: sarvam-105b-conversations (LLM ലൈവ് — Key Test Pass ✔)";
+      badge.style.color = "#86efac";
+    }
+  } catch (e) {
+    box.style.color = "#fca5a5";
+    box.textContent = "Key ടെസ്റ്റ് പൂർത്തിയാകില്ല: " + e.message;
   }
 }
 
@@ -1283,7 +1334,8 @@ function handleTurnResult(o) {
     wide: !!(uiHtml && uiHtml.length > 80),
     realAudio: (o.audio_b64 ? { audio_b64: o.audio_b64, audio_mime: o.audio_mime } : null),
     classifierProvider: o.classifier_provider || null,
-    llmErrorNote: o.llm_error_note || null
+    llmErrorNote: o.llm_error_note || null,
+    ttsWarning: (o.tts_provider === "sarvam_tts_error" ? (o.tts_note || "Sarvam TTS ലഭ്യമല്ല — browser fallback ശബ്ദം (Bulbul അല്ല) ഉപയോഗിക്കുന്നു") : null)
   };
   appendBubble("assistant", o.reply_ml || o.reply_text || "", opts);
   if (App.wantAudio || App.inCall) {

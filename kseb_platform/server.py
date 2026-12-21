@@ -24,7 +24,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlparse
 
-from .ai import SarvamGateway
+from .ai import SarvamGateway, api_error_kind, friendly_ai_error_ml
 from .auth import (
     ROLES,
     AuthError,
@@ -184,7 +184,19 @@ def make_handler_class():
                     "tts_simulated": False, "tts_text": clean_txt,
                     "tts_note": "Audio playback disabled or empty reply.",
                 }
-            syn = self.app.ai_gateway.synthesize(clean_txt, voice=voice, pace=pace_val)
+            try:
+                syn = self.app.ai_gateway.synthesize(clean_txt, voice=voice, pace=pace_val)
+            except Exception as e:
+                # TTS failure (e.g. SARVAM_API_KEY rejected with 403 invalid_api_key_error) must NEVER
+                # crash a chat turn with HTTP 500 or print a giant headers stack trace. Never fake audio!
+                msg_ml = friendly_ai_error_ml(e)
+                return {
+                    "audio_b64": "", "audio_mime": "audio/wav",
+                    "tts_provider": "sarvam_tts_error",
+                    "tts_simulated": False, "tts_text": clean_txt,
+                    "tts_note": msg_ml,
+                    "tts_error_kind": api_error_kind(e),
+                }
             return {
                 "audio_b64": syn.get("audio_b64") or "",
                 "audio_mime": syn.get("mime_type") or "audio/wav",
@@ -474,7 +486,8 @@ def make_handler_class():
                 except ValueError as e:
                     raise ServiceError(str(e), 400)
                 except Exception as e:
-                    raise ServiceError(f"STT സേവനം തകരാറിലാണ്: {type(e).__name__}. ടെസ്റ്റ് ബെഞ്ചിൽ ടെക്സ്റ്റ് ടൈപ്പ് ചെയ്യൂ.", 502)
+                    msg_ml = friendly_ai_error_ml(e)
+                    raise ServiceError(msg_ml, 502, extra={"ai_error_kind": api_error_kind(e), "ai_error_ml": msg_ml})
                 stt_res["ok"] = True
                 stt_res["ai_mode"] = self.app.ai_gateway.mode
                 self.send_json(200, stt_res)
@@ -489,9 +502,16 @@ def make_handler_class():
                 try:
                     res = self.app.ai_gateway.synthesize(text[:1800], voice=str(body.get("voice") or DEFAULT_TTS_VOICE), pace=body.get("pace") or DEFAULT_TTS_PACE)
                 except Exception as e:
-                    raise ServiceError(f"TTS സേവനം ലഭ്യമല്ല ({type(e).__name__}) — ടെക്സ്റ്റ് മറുപടി ഫലം ഉണ്ട്.", 502)
+                    msg_ml = friendly_ai_error_ml(e)
+                    raise ServiceError(msg_ml, 502, extra={"ai_error_kind": api_error_kind(e), "ai_error_ml": msg_ml})
                 res["ok"] = True
                 self.send_json(200, res)
+                return
+
+            if method == "POST" and path == "/api/ai/check-key":
+                out = self.app.ai_gateway.check_api_key()
+                out["ok"] = True
+                self.send_json(200, out)
                 return
 
             if method == "POST" and path == "/api/voice/turn":
@@ -505,7 +525,8 @@ def make_handler_class():
                         mock_transcript=mock_t,
                     )
                 except Exception as e:
-                    raise ServiceError(f"Voice input error: {e}", 502)
+                    msg_ml = friendly_ai_error_ml(e)
+                    raise ServiceError(msg_ml, 502, extra={"ai_error_kind": api_error_kind(e), "ai_error_ml": msg_ml})
                 sref = body.get("session_key") or body.get("sessionId")
                 if not sref:
                     sref = engine.create_session(conn)["session_key"]

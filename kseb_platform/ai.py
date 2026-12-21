@@ -7,8 +7,13 @@
   * TTS returns `audio_b64=""` with `provider="mock"`, `simulated=True` — the UI shows text and
     says honestly that Malayalam voice synthesis needs SARVAM_API_KEY (never claims audio is real).
 - Never imports `sarvamai` unless real mode is used (so platform works with stdlib-only Python).
-- LLM is ONLY an optional helper for disambiguating between backend-supplied candidate IDs.
-  It NEVER changes workflow state, NEVER decides verification, and NEVER creates complaints.
+- In Live mode (`SARVAM_API_KEY` set), `sarvam-105b-conversations` is the PRIMARY classifier brain
+  (`llm_classify_issue`, plus `llm_disambiguate_choice` for candidate subtype choices). It NEVER
+  directly changes workflow state, NEVER decides verification, and NEVER creates complaints —
+  `engine.py` binds validated IDs through the locked Master Mapping state machine.
+- Auth failures: Sarvam returns HTTP 403 (`invalid_api_key_error`) for missing/malformed/unknown
+  keys, HTTP 402 (`insufficient_quota_error`) for empty credits. Errors are sanitized so raw
+  headers/request dumps never hit API JSON or UI text, and TTS/STT/LLM failures never fake audio or transcripts.
 """
 
 from __future__ import annotations
@@ -17,10 +22,136 @@ import base64
 import json
 import re
 import threading
+import os
 import time
 from typing import Any
 
-from .config import DEFAULT_TTS_PACE, DEFAULT_TTS_VOICE, LLM_MODEL, STT_MODEL, TTS_VOICES, TTS_MODEL, load_env_key
+from .config import (
+    DEFAULT_TTS_PACE,
+    DEFAULT_TTS_VOICE,
+    LLM_MODEL,
+    STT_MODEL,
+    TTS_VOICES,
+    TTS_MODEL,
+    clean_api_key_value,
+    load_env_key,
+)
+
+
+def extract_api_error_details(exc: Exception) -> dict[str, Any]:
+    """Pull status_code / error.code / short message / request_id from Sarvam SDK ApiError.
+
+    Never returns response headers or raw request dumps (prevents dumping 'headers: {...}' into UI).
+    """
+    status = getattr(exc, "status_code", None)
+    if not isinstance(status, int):
+        status = getattr(exc, "status", None)
+        if not isinstance(status, int):
+            status = None
+    body = getattr(exc, "body", None)
+    code = ""
+    message = ""
+    req_id = ""
+    if isinstance(body, dict):
+        err = body.get("error")
+        if isinstance(err, dict):
+            code = str(err.get("code") or err.get("type") or "")
+            message = str(err.get("message") or "")
+            req_id = str(err.get("request_id") or "")
+        elif isinstance(err, str):
+            message = err
+        if not message and isinstance(body.get("detail"), str):
+            message = str(body.get("detail"))
+        if not req_id:
+            req_id = str(body.get("request_id") or "")
+    raw = str(exc or "")
+    if (not code or not message or status is None) and raw:
+        if not code:
+            m_code = re.search(r"['\"]code['\"]\s*:\s*['\"]([A-Za-z0-9_]+)['\"]", raw)
+            if m_code:
+                code = m_code.group(1)
+        if not message:
+            m_msg = re.search(r"['\"]message['\"]\s*:\s*['\"]([^'\"]{3,160})['\"]", raw)
+            if m_msg:
+                message = m_msg.group(1)
+        if not req_id:
+            m_req = re.search(r"['\"]request_id['\"]\s*:\s*['\"]([A-Za-z0-9_\-]+)['\"]", raw)
+            if m_req:
+                req_id = m_req.group(1)
+        if status is None:
+            m_st = re.search(r"status_code[:=]\s*(\d{3})", raw)
+            if m_st:
+                status = int(m_st.group(1))
+    clean_msg = (message or "").split("headers:")[0].strip()[:160]
+    return {"status_code": status, "code": code[:80], "message": clean_msg, "request_id": req_id[:80]}
+
+
+def api_error_kind(exc: Exception, info: dict[str, Any] | None = None) -> str:
+    """Classify Sarvam exception into actionable categories for tester guidance."""
+    info = info or extract_api_error_details(exc)
+    st = info.get("status_code")
+    code = (info.get("code") or "").lower()
+    msg = (info.get("message") or "").lower()
+    ename = type(exc).__name__.lower()
+    if code == "insufficient_quota_error" or st == 402:
+        return "no_credits"
+    if code == "invalid_api_key_error" or "invalid or missing authentication credentials" in msg or "api key is invalid" in msg or st == 401:
+        return "invalid_api_key"
+    if st == 429 or "rate_limit" in code:
+        return "rate_limit"
+    if st == 403:
+        return "permission_denied"
+    if "timeout" in ename:
+        return "timeout"
+    if "connection" in ename or "network" in ename or isinstance(exc, OSError):
+        return "network"
+    return "other"
+
+
+def friendly_error_summary(exc: Exception) -> str:
+    """Compact non-header error summary for `last_llm_error` / `llm_error_note`."""
+    info = extract_api_error_details(exc)
+    kind = api_error_kind(exc, info)
+    if kind == "invalid_api_key":
+        return "HTTP 403 invalid_api_key_error: Invalid or missing authentication credentials"
+    st_part = f"HTTP {info['status_code']} " if info.get("status_code") else ""
+    if info.get("code") or info.get("message"):
+        msg = (info.get("message") or "").strip()
+        tail = f": {msg}" if msg else ""
+        return (st_part + (info.get("code") or "API error") + tail)[:200]
+    txt = str(exc or "").split("headers:")[0].strip().replace("\n", " ")[:100]
+    return f"{type(exc).__name__}: {txt}" if txt else type(exc).__name__
+
+
+def friendly_ai_error_ml(exc: Exception) -> str:
+    """Clear Malayalam explanation for TESTER status/error fields (never bot spoken reply)."""
+    kind = api_error_kind(exc)
+    return message_ml_for_kind(kind, exc)
+
+
+def message_ml_for_kind(kind: str, exc: Exception | None = None) -> str:
+    if kind == "invalid_api_key":
+        return (
+            "SARVAM_API_KEY Sarvam സെർവർ അംഗീകരിച്ചില്ല (HTTP 403 invalid_api_key_error — Invalid or missing authentication credentials). "
+            "API കീ അസാധുവാണ്, റദ്ദാക്കപ്പെട്ടതാണ്, അല്ലെങ്കിൽ മാസ്ക് ചെയ്ത ഭാഗം ഉൾപ്പെടെ മാത്രം കോപ്പി ചെയ്തതാണ്. "
+            "Sarvam Key Management (indus.sarvam.ai/key-management)-ൽ നിന്ന് പുതിയ API Subscription Key ഉണ്ടാക്കി, "
+            ".env-ൽ SARVAM_API_KEY=sk_... ആയി (Bearer പണിയേണ്ട) ഇട്ട് run_platform.py വീണ്ടും റൺ ചെയ്യൂ."
+        )
+    if kind == "no_credits":
+        return (
+            "Sarvam ക്രെഡിറ്റ് ബാലൻസ് തീർന്നു (HTTP 402 insufficient_quota_error — No credits available). "
+            "Sarvam Dashboard → Settings → Billing-ൽ ക്രെഡിറ്റ് ചേർക്കൂ — ഇത് കീയുടെ അംഗീകാര പ്രശ്നമല്ല."
+        )
+    if kind == "rate_limit":
+        return "Sarvam റേറ്റ് ലിമിറ്റ് (HTTP 429) — കുറച്ച് സമയം കാത്തിരുന്ന് വീണ്ടും ശ്രമിക്കൂ."
+    if kind == "permission_denied":
+        return "Sarvam ഈ റിസോഴ്സിനുള്ള ആക്സസ് അംഗീകരിച്ചില്ല (HTTP 403). കീയ്ക്ക് ഈ മോഡൽ ഉപയോഗിക്കാനുള്ള അനുമതി/ടയർ ഉണ്ടെന്ന് Dashboard-ൽ പരിശോധിക്കൂ."
+    if kind == "timeout":
+        return "Sarvam API-ൽ നിന്ന് സമയത്തിനകം മറുപടി ലഭിച്ചില്ല (timeout) — നെറ്റ്‌വർക്ക് പരിശോധിച്ച് വീണ്ടും ശ്രമിക്കൂ."
+    if kind == "network":
+        return "Sarvam സെർവറുമായി ബന്ധപ്പെടാൻ കഴിഞ്ഞില്ല (network error) — ഇന്റർനെറ്റ് കണക്ഷൻ പരിശോധിക്കൂ."
+    ename = type(exc).__name__ if exc is not None else "API error"
+    return f"Sarvam സേവനം താത്കാലികമായി പ്രശ്നമുണ്ട് ({ename}) — ടെക്സ്റ്റ് മറുപടി തുടരും; വീണ്ടും ശ്രമിക്കൂ അല്ലെങ്കിൽ ടെക്സ്റ്റ് ടൈപ്പ് ചെയ്യൂ."
 
 STT_KEYTERMS = [
     "KSEB", "കെഎസ്ഇബി", "കെ എസ് ഇ ബി", "1912", "9496001912", "9496010101",
@@ -86,19 +217,26 @@ class SarvamGateway:
     """Thread-safe lazy Sarvam client wrapper."""
 
     def __init__(self, api_key: str | None = None, force_mode: str | None = None):
-        import os
+        env_had_key = bool(os.environ.get("SARVAM_API_KEY", "").strip())
         if force_mode in ("mock", "sarvam"):
             self.mode = force_mode
-            self._api_key = api_key if api_key is not None else load_env_key()
+            raw_k = api_key if api_key is not None else load_env_key()
         else:
-            self._api_key = api_key if api_key is not None else load_env_key()
-            if os.environ.get("KSEB_FORCE_MOCK_AI") == "1" or not self._api_key:
+            raw_k = api_key if api_key is not None else load_env_key()
+            if os.environ.get("KSEB_FORCE_MOCK_AI") == "1" or not raw_k:
                 self.mode = "mock"
             else:
                 self.mode = "sarvam"
+        self._api_key = clean_api_key_value(raw_k or "")
+        self._key_source_label = (
+            "explicit constructor argument" if api_key is not None else
+            ("OS / PowerShell environment variable (overrides .env)" if env_had_key else
+             (".env file (loaded into process)" if self._api_key else "none (no key loaded)"))
+        )
         self._client = None
         self._lock = threading.Lock()
         self.last_llm_error: str | None = None
+        self.last_key_issue: dict[str, Any] | None = None
 
     def _client_instance(self):
         if self.mode != "sarvam":
@@ -128,11 +266,108 @@ class SarvamGateway:
             "llm_classifier_enabled": llm_cls_on,
             "classifier_label": (LLM_MODEL if llm_cls_on else ("keyword_rules" if self.mode != "sarvam" else "keyword_rules (LLM disabled via KSEB_LLM_CLASSIFY=0)")),
             "provider": "Sarvam AI (Saaras v4 STT / Bulbul v3 TTS / sarvam-105b-conversations LLM)" if self.mode == "sarvam" else "Mock (SARVAM_API_KEY not set)",
+            "last_key_issue": self.last_key_issue,
+            "key_warning_ml": (self.last_key_issue.get("message_ml") if self.last_key_issue else ""),
             "message_ml": (
                 "ശബ്ദം കേൾക്കാൻ (Saaras v4) കൂടി മലയാളം ശബ്ദം സംസാരിക്കാൻ (Bulbul v3) കൂടി Sarvam AI റെഡിയാണ്."
                 if self.mode == "sarvam" else
                 "SARVAM_API_KEY ക്രമീകരിച്ചിട്ടില്ല — അതിനാൽ ഇപ്പോൾ Mock ടെക്സ്റ്റ് മോഡിലാണ്. ടൈപ്പ് ചെയ്തോ ഡെമോ ഫ്രേസുകൾ ഉപയോഗിച്ചോ പ്ലാറ്റ്ഫോം പരിശോധിക്കാം."
             ),
+        }
+
+    def _note_api_exception(self, exc: Exception) -> None:
+        """Remember user-relevant key/quota problems so /api/health can show honest warnings offline."""
+        kind = api_error_kind(exc)
+        if kind in ("invalid_api_key", "no_credits", "permission_denied"):
+            info = extract_api_error_details(exc)
+            self.last_key_issue = {
+                "kind": kind,
+                "code": info.get("code") or ("invalid_api_key_error" if kind == "invalid_api_key" else ""),
+                "status_code": info.get("status_code"),
+                "message_ml": message_ml_for_kind(kind, exc),
+                "request_id": info.get("request_id") or "",
+            }
+
+    def key_diagnostics(self) -> dict[str, Any]:
+        """Non-secret diagnostic facts about which key value was loaded and common pitfalls.
+
+        Never returns the API key value or any substring of it — only lengths and booleans.
+        """
+        from . import config as _cfg
+        dotenv_key = _cfg.read_dotenv_key(_cfg.ROOT_DIR)
+        os_env_present = bool(os.environ.get("SARVAM_API_KEY", "").strip())
+        env_differs = bool(os_env_present and dotenv_key and clean_api_key_value(os.environ.get("SARVAM_API_KEY", "")) != dotenv_key)
+        txt_env_exists = (_cfg.ROOT_DIR / ".env.txt").is_file()
+        active_key = self._api_key or ""
+        warnings_ml: list[str] = []
+        if env_differs:
+            warnings_ml.append(
+                "ശ്രദ്ധിക്കൂ: Windows environment-ൽ ഒരു പഴയ/മറ്റൊരു SARVAM_API_KEY സെറ്റ് ചെയ്തിട്ടുണ്ട് — അത് .env ഫയലിലെ മൂല്യത്തെ മറികടക്കുന്നു (process environment ഓവർറൈഡ് ചെയ്യും)! "
+                "പുതിയ PowerShell വിൻഡോ തുറക്കൂ അല്ലെങ്കിൽ പഴയ environment വാല്യു ക്ലിയർ ചെയ്ത് run_platform.py റൺ ചെയ്യൂ."
+            )
+        if txt_env_exists:
+            warnings_ml.append("റിപോസിറ്ററി ഫോൾഡറിൽ `.env.txt` കാണുന്നു — ഫയലിന്റെ പേര് `.env` ആണെന്ന് ഉറപ്പാക്കൂ (അല്ലെങ്കിൽ `.env` ഫയൽ വായിക്കപ്പെടില്ല).")
+        if active_key and not active_key.startswith("sk_"):
+            warnings_ml.append("ലോഡ് ആയ കീ `sk_` എന്നതിൽ തുടങ്ങുന്നില്ല — Sarvam Key Management-ൽ നിന്ന് പൂർണ്ണമായ Subscription Key കോപ്പി ചെയ്തതാണോയെന്ന് പരിശോധിക്കൂ (ജനറേറ്റ് ചെയ്യുമ്പോൾ ഒരിക്കൽ മാത്രമേ പൂർണ്ണമായ key കാണിച്ചിരിക്കുക).")
+        return {
+            "key_present": bool(active_key),
+            "key_length": len(active_key),
+            "starts_with_sk": active_key.startswith("sk_"),
+            "has_internal_whitespace": bool(re.search(r"\s", active_key)),
+            "key_source": self._key_source_label,
+            "os_env_var_non_empty": os_env_present,
+            "dotenv_file_key_present": bool(dotenv_key),
+            "dotenv_len_differs_from_active": bool(dotenv_key and len(dotenv_key) != len(active_key)),
+            "dotenv_differs_from_env_value": env_differs,
+            "env_txt_file_present": txt_env_exists,
+            "warnings_ml": warnings_ml,
+        }
+
+    def check_api_key(self) -> dict[str, Any]:
+        """Explicit user-triggered API key test (1 tiny sarvam-105b-conversations call in Live mode).
+
+        Never calls Sarvam in Mock mode. Returns safe diagnostic booleans/lengths only — never the key.
+        """
+        diag = self.key_diagnostics()
+        if self.mode != "sarvam":
+            return {
+                "key_valid": False,
+                "mode": self.mode,
+                "checked_api": False,
+                "key_diag": diag,
+                "message_ml": (
+                    "ഇപ്പോൾ Mock മോഡിലാണ് (ഈ സർവർ പ്രോസസ്സിൽ സാധുവായ SARVAM_API_KEY ലോഡ് ആയിട്ടില്ല) — അതിനാൽ LLM ടെസ്റ്റ് ചെയ്യുന്നില്ല. "
+                    "SARVAM_API_KEY കൃത്യമായി സെറ്റ് ചെയ്ത് run_platform.py വീണ്ടും റൺ ചെയ്ത ശേഷം ഈ ബട്ടൺ അമർത്തൂ."
+                ),
+            }
+        self.last_llm_error = None
+        res = self.llm_classify_issue(
+            "വീട്ടിൽ കറന്റില്ല",
+            catalogue_text="category_id=1 NO POWER subcategory_id=1 NO POWER",
+            allowed_category_ids=[1],
+            allowed_subcategory_ids=[1],
+        )
+        if res is not None:
+            self.last_key_issue = None
+            return {
+                "key_valid": True,
+                "mode": self.mode,
+                "checked_api": True,
+                "llm_model": LLM_MODEL,
+                "key_diag": diag,
+                "message_ml": f"✔ API കീ സാധുവാണ്! {LLM_MODEL} ലൈവിൽ പ്രവർത്തിക്കുന്നു — കോൾ ടെസ്റ്റിൽ ഈ മോഡൽ ക്ലാസിഫൈ ചെയ്യും.",
+            }
+        msg_ml = (self.last_key_issue or {}).get("message_ml") or message_ml_for_kind("other", None)
+        if self.last_llm_error and not (self.last_key_issue):
+            msg_ml = f"API ടെസ്റ്റ് വിജയിച്ചില്ല ({self.last_llm_error}). API കീയും credits/tier അവകാശവും പരിശോധിക്കൂ."
+        return {
+            "key_valid": False,
+            "mode": self.mode,
+            "checked_api": True,
+            "key_diag": diag,
+            "llm_error_summary": self.last_llm_error,
+            "request_id": (self.last_key_issue or {}).get("request_id", ""),
+            "message_ml": msg_ml,
         }
 
     def transcribe(
@@ -176,14 +411,19 @@ class SarvamGateway:
             ext = ".webm"
         mt = (mime_type or "audio/webm").split(";")[0].strip() or "audio/webm"
         t0 = time.time()
-        resp = self._client_instance().speech_to_text.transcribe(
-            file=(f"voice{ext}", raw, mt),
-            model=STT_MODEL,
-            language_code="ml-IN",
-            mode="codemix",
-            keyterms=STT_KEYTERMS,
-            request_options={"timeout_in_seconds": 60},
-        )
+        try:
+            resp = self._client_instance().speech_to_text.transcribe(
+                file=(f"voice{ext}", raw, mt),
+                model=STT_MODEL,
+                language_code="ml-IN",
+                mode="codemix",
+                keyterms=STT_KEYTERMS,
+                request_options={"timeout_in_seconds": 60},
+            )
+        except Exception as exc:
+            self._note_api_exception(exc)
+            raise
+        self.last_key_issue = None
         return {
             "transcript": (getattr(resp, "transcript", None) or "").strip(),
             "provider": f"Sarvam {STT_MODEL}",
@@ -208,17 +448,22 @@ class SarvamGateway:
         safe_voice = voice if voice in TTS_VOICES else DEFAULT_TTS_VOICE
         safe_pace = max(0.5, min(2.0, float(pace or 1.0)))
         t0 = time.time()
-        resp = self._client_instance().text_to_speech.convert(
-            text=clean,
-            language_code="ml-IN",
-            model=TTS_MODEL,
-            speaker=safe_voice,
-            pace=safe_pace,
-            enable_preprocessing=True,
-            output_audio_codec="wav",
-            speech_sample_rate=22050,
-            request_options={"timeout_in_seconds": 90},
-        )
+        try:
+            resp = self._client_instance().text_to_speech.convert(
+                text=clean,
+                language_code="ml-IN",
+                model=TTS_MODEL,
+                speaker=safe_voice,
+                pace=safe_pace,
+                enable_preprocessing=True,
+                output_audio_codec="wav",
+                speech_sample_rate=22050,
+                request_options={"timeout_in_seconds": 90},
+            )
+        except Exception as exc:
+            self._note_api_exception(exc)
+            raise
+        self.last_key_issue = None
         audios = getattr(resp, "audios", None) or []
         return {
             "audio_b64": audios[0] if audios else "",
@@ -273,8 +518,10 @@ class SarvamGateway:
             if cid_ok is False or sid_ok is False:
                 return None
             return {"category_id": cid, "subcategory_id": sid}
-        except Exception:
+        except Exception as exc:
             # LLM helper failures must NEVER break deterministic backend workflow
+            self.last_llm_error = friendly_error_summary(exc)
+            self._note_api_exception(exc)
             return None
 
     def llm_classify_issue(
@@ -387,6 +634,7 @@ class SarvamGateway:
                 conf = max(0.0, min(1.0, conf))
             except Exception:
                 conf = 0.8
+            self.last_key_issue = None
             return {
                 "category_id": cid,
                 "subcategory_id": sid,
@@ -397,5 +645,6 @@ class SarvamGateway:
             }
         except Exception as exc:
             # Fallback path stays deterministic and never crashes the call
-            self.last_llm_error = f"{type(exc).__name__}: {str(exc)[:180]}"
+            self.last_llm_error = friendly_error_summary(exc)
+            self._note_api_exception(exc)
             return None
