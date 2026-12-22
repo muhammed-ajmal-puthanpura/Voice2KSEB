@@ -321,6 +321,94 @@ class ConsumersAndFollowupSqliteTests(unittest.TestCase):
         self.assertEqual(st_g, 200)
         self.assertEqual(d_g["complaint_id"], cid1)
 
+    def test_07_new_issues_route_to_corresponding_section_via_area_phone_or_consumer(self):
+        # (a) English "Thalassery" and tester-style strings now map to SEC-03 (Thalassery Town):
+        for loc in ("Thalassery", "Thalassery test road, sector 3", "Thalassery Town", "Tellicherry"):
+            _, r = http_req(self.port, "POST", "/complaints", {
+                "consumer_number": "5551234567", "complaint_category": "NO POWER", "location": loc
+            })
+            soid = self.db_query("SELECT section_office_id FROM complaints WHERE complaint_id=?", (r["complaint_id"],))[0]["section_office_id"]
+            self.assertEqual(soid, 3, f"Expected {loc!r} -> SEC-03, got {soid}")
+
+        # (b) Malayalam localities map to their section offices:
+        ml_cases = [
+            ("ധർമ്മാടം", 2), ("പൊക്കുന്ന്", 2), ("ചോക്ലി", 2),
+            ("തലശ്ശേരി", 3), ("തലശേരി", 3), ("തലശ്ശേരി വടക്ക്", 1),
+            ("ലോഗേശ്വരം", 1), ("നീർക്കുന്നം", 1),
+            ("അഞ്ചരക്കണ്ടി", 4), ("മാമ്പലം", 4), ("കണ്ണവം", 4),
+            ("പിന്നറായി", 5), ("കീഴല്ലൂർ", 5), ("കാദിരൂർ", 5),
+            ("പേരാവൂർ", 6), ("കൂട്ടുപുഴ", 6), ("കാനിച്ചാർ", 6),
+        ]
+        for loc, expected_oid in ml_cases:
+            _, r = http_req(self.port, "POST", "/complaints", {
+                "complaint_category": "NO POWER", "location": loc  # no consumer number at all!
+            })
+            soid = self.db_query("SELECT section_office_id FROM complaints WHERE complaint_id=?", (r["complaint_id"],))[0]["section_office_id"]
+            self.assertEqual(soid, expected_oid, f"Malayalam {loc!r} should route to office {expected_oid}, got {soid}")
+
+        # Specific locality beats generic "Thalassery" in same location string:
+        for loc, expected_oid in (("Dharmadam, Thalassery", 2), ("Dharmadam beach road", 2), ("Logeshwaram, Thalassery", 1), ("Pinarayi, Kannur road", 5)):
+            _, r = http_req(self.port, "POST", "/complaints", {"complaint_category": "LOW VOLTAGE", "location": loc})
+            soid = self.db_query("SELECT section_office_id FROM complaints WHERE complaint_id=?", (r["complaint_id"],))[0]["section_office_id"]
+            self.assertEqual(soid, expected_oid, f"{loc!r} should map to office {expected_oid}")
+
+        # Area passed inside description OR `area` field alias OR `ward` alias:
+        _, rd = http_req(self.port, "POST", "/complaints", {"complaint_category": "NO POWER", "description": "ഞങ്ങളുടെ പിന്നറായിൽ കറന്റ് ഇല്ല"})
+        self.assertEqual(self.db_query("SELECT section_office_id FROM complaints WHERE complaint_id=?", (rd["complaint_id"],))[0]["section_office_id"], 5)
+        _, ra = http_req(self.port, "POST", "/complaints", {"complaint_category": "NO POWER", "area": "Peravoor town"})
+        self.assertEqual(self.db_query("SELECT section_office_id FROM complaints WHERE complaint_id=?", (ra["complaint_id"],))[0]["section_office_id"], 6)
+
+        # Phone fallback: caller doesn't give consumer number, gives phone registered in consumers table -> their office:
+        known_phone = self.db_query("SELECT phone FROM consumers WHERE section_office_id=5 LIMIT 1")[0]["phone"]
+        _, rp = http_req(self.port, "POST", "/complaints", {"complaint_category": "NO POWER", "contact_number": "+91 " + known_phone})
+        self.assertEqual(self.db_query("SELECT section_office_id FROM complaints WHERE complaint_id=?", (rp["complaint_id"],))[0]["section_office_id"], 5)
+
+        # Malayalam numerals in consumer_number map via consumers master:
+        cn1 = demo_consumer_number(1, 4)
+        ml_cn = "".join(chr(0x0D66 + int(c)) if c.isdigit() else c for c in cn1)
+        _, rm = http_req(self.port, "POST", "/complaints", {"consumer_number": ml_cn, "complaint_category": "NO POWER"})
+        self.assertEqual(self.db_query("SELECT section_office_id FROM complaints WHERE complaint_id=?", (rm["complaint_id"],))[0]["section_office_id"], 1)
+
+        # Unknown place outside the 6 demo areas -> Unassigned Pool (never rejected), and auto-route leaves true unknowns alone:
+        _, ru0 = http_req(self.port, "POST", "/complaints", {"consumer_number": "9990001112", "complaint_category": "NO POWER", "location": "Kasaragod distant town"})
+        cid_un = ru0["complaint_id"]
+        self.assertIsNone(self.db_query("SELECT section_office_id FROM complaints WHERE complaint_id=?", (cid_un,))[0]["section_office_id"])
+
+        # Auto-route endpoint RBAC:
+        self.assertEqual(http_req(self.port, "POST", "/api/officer/route-unassigned", {})[0], 401)
+        t1 = self.login("sec1")
+        self.assertEqual(http_req(self.port, "POST", "/api/officer/route-unassigned", {}, token=t1)[0], 403)
+
+        # Put 2 directly-created unassigned rows with recoverable area into DB (simulate older unassigned rows) and auto-route:
+        from samvaad_backend.db import insert_complaint
+        # Force insert with section_office_id NULL after disabling location? Insert via SQL to simulate old rows:
+        c = sqlite3.connect(str(self.db_path))
+        try:
+            for ref, loc in (("KSEB-OLD-TEST-1", "Dharmadam market"), ("KSEB-OLD-TEST-2", "Peravoor junction")):
+                c.execute("INSERT INTO complaints (complaint_id, status, consumer_number, complaint_category, description, location, raw_json, created_at, section_office_id) VALUES (?,?,?,?,?,?,?,?,NULL)",
+                          (ref, "registered", "", "NO POWER", "Old unassigned test", loc, "{}", "2026-12-01T00:00:00Z"))
+            c.commit()
+        finally:
+            c.close()
+
+        ta = self.login("admin")
+        st_ar, r_ar = http_req(self.port, "POST", "/api/officer/route-unassigned", {}, token=ta)
+        self.assertEqual(st_ar, 200, r_ar)
+        self.assertGreaterEqual(r_ar["routed"], 2)
+        self.assertEqual(self.db_query("SELECT section_office_id FROM complaints WHERE complaint_id='KSEB-OLD-TEST-1'")[0]["section_office_id"], 2)
+        self.assertEqual(self.db_query("SELECT section_office_id FROM complaints WHERE complaint_id='KSEB-OLD-TEST-2'")[0]["section_office_id"], 6)
+        # Truly unknown place stays safely in Unassigned Pool:
+        self.assertIsNone(self.db_query("SELECT section_office_id FROM complaints WHERE complaint_id=?", (cid_un,))[0]["section_office_id"])
+
+        # /tester raw tester HTML includes demo consumer numbers & mapping display helper:
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+        conn.request("GET", "/tester")
+        thtml = conn.getresponse().read().decode("utf-8")
+        conn.close()
+        self.assertIn("POST /complaints", thtml)
+        self.assertIn("DEMO_ROUTE_SAMPLES", thtml)
+        self.assertIn("6000500001", thtml)
+
 
 # ==============================================================================
 # 2) Simulated mysql.connector driver backed by an isolated per-DB SQLite store

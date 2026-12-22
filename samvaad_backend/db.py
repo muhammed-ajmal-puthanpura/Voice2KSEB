@@ -68,7 +68,7 @@ FIELD_ALIASES: dict[str, tuple[str, ...]] = {
     "description": ("description", "complaint_description", "complaintDescription", "details", "issue_description", "issue", "summary", "message"),
     "contact_number": ("contact_number", "contactNumber", "phone_number", "phoneNumber", "mobile_number", "mobileNumber", "mobile", "phone", "caller_phone", "callerPhone", "caller_number", "callback_number"),
     "caller_name": ("caller_name", "callerName", "name", "consumer_name", "consumerName", "customer_name", "customerName"),
-    "location": ("location", "address", "area", "place", "locality", "landmark", "location_text"),
+    "location": ("location", "address", "area", "place", "locality", "landmark", "location_text", "ward", "panchayat", "village", "town"),
     "call_id": ("call_id", "callId", "sarvam_call_id", "sarvamCallId", "interaction_id", "interactionId"),
 }
 
@@ -165,26 +165,17 @@ def insert_complaint(db_path: Any, payload: dict[str, Any]) -> dict[str, Any]:
             s_office: int | None = None
             route_source = "unassigned"
             if "section_office_id" in conn.table_columns("complaints"):
-                cn = fields.get("consumer_number") or ""
-                if cn:
-                    try:
-                        from .consumers_db import lookup_office_id_for_consumer_conn
-                        s_office = lookup_office_id_for_consumer_conn(conn, cn)
-                        if s_office is not None:
-                            route_source = "consumer_number"
-                    except Exception:
-                        s_office = None
-                if s_office is None:
-                    try:
-                        from .officer_db import suggest_office_for_location
-                        s_office = (
-                            suggest_office_for_location(conn, fields["location"])
-                            or suggest_office_for_location(conn, fields["description"])
-                        )
-                        if s_office is not None:
-                            route_source = "location_fallback"
-                    except Exception:
-                        s_office = None
+                try:
+                    from .consumers_db import resolve_section_office_for_fields
+                    s_office, route_source = resolve_section_office_for_fields(
+                        conn,
+                        consumer_number=fields.get("consumer_number") or "",
+                        location=fields.get("location") or "",
+                        description=fields.get("description") or "",
+                        contact_number=fields.get("contact_number") or "",
+                    )
+                except Exception:
+                    s_office, route_source = None, "unassigned"
 
             if not getattr(conn, "is_mysql", False):
                 # Serialize the ID assignment on SQLite so simultaneous callers never collide.

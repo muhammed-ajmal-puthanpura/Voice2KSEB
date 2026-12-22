@@ -626,6 +626,7 @@ OFFICER_DASHBOARD_HTML = r"""<!doctype html>
               <option value="">All categories</option>
             </select>
             <button id="resetFiltersBtn" class="btn btn-ghost btn-sm hidden" style="height:38px" onclick="resetFilters()">Clear filters</button>
+            <button id="routeUnassignedBtn" class="btn btn-soft-blue btn-sm hidden" style="height:38px" onclick="routeUnassignedNow(this)" title="Automatically place unassigned complaints into matching section offices using consumer number, phone or area">Auto-route Unassigned</button>
           </div>
           <div id="activeChips" class="active-chips hidden"></div>
         </div>
@@ -1223,6 +1224,20 @@ function clearSearch() {
   loadList();
 }
 
+async function routeUnassignedNow(btn) {
+  if (btn) btn.disabled = true;
+  try {
+    var d = await api("/api/officer/route-unassigned", "POST", {});
+    toast("Moved " + (d.routed || 0) + " unassigned complaint" + ((d.routed === 1) ? "" : "s") + " to their matching section office" +
+      (d.still_unassigned ? (" (" + d.still_unassigned + " still have no matching consumer or area)") : "") + ".", d.routed ? "success" : "info");
+    await loadList(true);
+  } catch (e) {
+    toast("Could not auto-route: " + (e.message || "error"), "error");
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
 function resetFilters() {
   App.q = ""; App.status = ""; App.category = "";
   document.getElementById("searchInput").value = "";
@@ -1236,6 +1251,8 @@ function resetFilters() {
 function renderFilterState() {
   var hasF = !!(App.q || App.status || App.category);
   document.getElementById("resetFiltersBtn").classList.toggle("hidden", !hasF);
+  var ruBtn = document.getElementById("routeUnassignedBtn");
+  if (ruBtn) ruBtn.classList.toggle("hidden", !(App.user && App.user.role === "super_admin" && App.scope === "unassigned"));
   var chips = "";
   if (App.q) chips += '<span class="f-chip">Search: “' + esc(App.q.length > 28 ? App.q.slice(0, 28) + "…" : App.q) + '”<button onclick="clearSearch()">×</button></span>';
   if (App.status) chips += '<span class="f-chip">Status: ' + esc(STATUS_LABELS[App.status] || App.status) + '<button onclick="App.status=\'\';document.getElementById(\'statusFilter\').value=\'\';loadList()">×</button></span>';

@@ -9,6 +9,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import re
 import secrets
 import sqlite3
 import time
@@ -26,36 +27,75 @@ ALLOWED_STATUSES: dict[str, str] = {
     "closed": "Closed",
 }
 
+# Specific area/locality names -> section office (English + Malayalam + common spelling variants).
+# Checked FIRST so locality names like Dharmadam, Logeshwaram, Pinarayi win over generic "Thalassery".
+SPECIFIC_AREA_KEYWORDS: dict[int, list[str]] = {
+    1: [  # SEC-01 Thalassery North
+        "thalassery north", "tellicherry north", "north thalassery", "logeshwaram", "logeswaram",
+        "neerkunnam", "palayam",
+        "തലശ്ശേരി വടക്ക്", "വടക്ക് തലശ്ശേരി", "തലശ്ശേരി നോർത്ത്", "തലശ്ശേരി നോര്ത്ത്",
+        "ലോഗേശ്വരം", "നീർക്കുന്നം", "പാളയം", "പാലയം",
+    ],
+    2: [  # SEC-02 Thalassery South
+        "thalassery south", "tellicherry south", "south thalassery", "dharmadam", "chokli", "pokkunnu", "pokunnu",
+        "തലശ്ശേരി തെക്ക്", "തെക്ക് തലശ്ശേരി", "തലശ്ശേരി സൗത്ത്", "തലശ്ശേരി സൌത്ത്",
+        "ധർമ്മാടം", "ധർമദം", "ധർമ്മടം", "ചോക്ലി", "പൊക്കുന്ന്", "പൊക്കുന്",
+    ],
+    3: [  # SEC-03 Tellicherry Seaport (specific roads/landmarks & town label)
+        "tellicherry seaport", "thalassery seaport", "seaport", "port road", "beach road", "fort road",
+        "tellicherry town", "thalassery town",
+        "തലശ്ശേരി നഗരം", "തലശ്ശേരി ടൗൺ", "തലശ്ശേരി ടവ്വ്ൻ", "തലശ്ശേരി കോട്ട", "കോട്ട റോഡ്", "ബീച്ച് റോഡ്", "ഫോർട്ട് റോഡ്", "സീപോർട്ട്",
+    ],
+    4: [  # SEC-04 Anjarakandy
+        "anjarakandy", "anjara kandy", "kannavam", "mambalam", "anjara",
+        "അഞ്ചരക്കണ്ടി", "ആഞ്ചരക്കണ്ടി", "കണ്ണവം", "മാമ്പലം", "മമ്പലം",
+    ],
+    5: [  # SEC-05 Pinarayi
+        "pinarayi", "pinnarayi", "keezhallur", "kizhallur", "kadirur",
+        "പിന്നറായി", "കീഴല്ലൂർ", "കീഴല്ലുര്", "കാദിരൂർ", "കാദിരൂര്",
+    ],
+    6: [  # SEC-06 Peravoor
+        "peravoor", "peravor", "kanichar", "koottupuzha",
+        "പേരാവൂർ", "പേരാവൂര്", "കാനിച്ചാർ", "കൂട്ടുപുഴ",
+    ],
+}
+
+# General town/city names checked ONLY after no specific locality matched:
+# Plain "Thalassery" / "Tellicherry" / "തലശ്ശേരി" -> SEC-03 (Thalassery/Tellicherry Town, per its area_text).
+GENERIC_AREA_KEYWORDS: dict[int, list[str]] = {
+    3: ["thalassery", "tellicherry", "തലശ്ശേരി", "തലശേരി", "തലശെരി", "തെലിച്ചേരി"],
+}
+
 DEMO_SECTION_OFFICES: list[dict[str, Any]] = [
     {
         "id": 1, "code": "SEC-01", "name": "Thalassery North Demo Section", "username": "sec1",
         "area_text": "Thalassery North, Logeshwaram, Neerkunnam, Palayam",
-        "keywords": ["thalassery north", "logeshwaram", "neerkunnam", "palayam", "തലശ്ശേരി വടക്ക്", "പാളയം"],
+        "keywords": list(SPECIFIC_AREA_KEYWORDS[1]),
     },
     {
         "id": 2, "code": "SEC-02", "name": "Thalassery South Demo Section", "username": "sec2",
         "area_text": "Thalassery South, Dharmadam, Chokli Road, Pokkunnu",
-        "keywords": ["thalassery south", "dharmadam", "chokli", "pokkunnu", "തലശ്ശേരി തെക്ക്", "ധർമ്മാടം", "ധർമദം", "ചോക്ലി"],
+        "keywords": list(SPECIFIC_AREA_KEYWORDS[2]),
     },
     {
         "id": 3, "code": "SEC-03", "name": "Tellicherry Seaport Demo Section", "username": "sec3",
         "area_text": "Tellicherry / Thalassery Town, Beach Road, Fort Road, Seaport",
-        "keywords": ["seaport", "port road", "beach road", "fort road", "tellicherry", "തലശ്ശേരി", "തലശേരി", "തലശ്ശേരി നഗരം", "ബീച്ച് റോഡ്"],
+        "keywords": list(SPECIFIC_AREA_KEYWORDS[3]) + list(GENERIC_AREA_KEYWORDS[3]),
     },
     {
         "id": 4, "code": "SEC-04", "name": "Anjarakandy Demo Section", "username": "sec4",
         "area_text": "Anjarakandy, Kannavam, Mambalam",
-        "keywords": ["anjarakandy", "kannavam", "mambalam", "anjara", "അഞ്ചരക്കണ്ടി", "കണ്ണവം"],
+        "keywords": list(SPECIFIC_AREA_KEYWORDS[4]),
     },
     {
         "id": 5, "code": "SEC-05", "name": "Pinarayi Demo Section", "username": "sec5",
         "area_text": "Pinarayi, Keezhallur, Kadirur",
-        "keywords": ["pinarayi", "keezhallur", "kadirur", "പിന്നറായി", "കാദിരൂർ"],
+        "keywords": list(SPECIFIC_AREA_KEYWORDS[5]),
     },
     {
         "id": 6, "code": "SEC-06", "name": "Peravoor Demo Section", "username": "sec6",
         "area_text": "Peravoor, Kanichar Road, Koottupuzha Road",
-        "keywords": ["peravoor", "kanichar", "koottupuzha", "പേരാവൂർ", "കാനിച്ചാർ"],
+        "keywords": list(SPECIFIC_AREA_KEYWORDS[6]),
     },
 ]
 
@@ -195,10 +235,40 @@ def suggest_office_for_location(conn: sqlite3.Connection, location_text: str) ->
     loc = (location_text or "").strip().lower()
     if not loc:
         return None
-    for o in DEMO_SECTION_OFFICES:
-        for kw in o["keywords"]:
-            if kw.lower() in loc:
-                return int(o["id"])
+
+    # Direct section label like "SEC-04" or "section 4":
+    m = re.search(r"\bsec(?:tion)?[\s\-]*0?([1-6])\b", loc)
+    if m:
+        return int(m.group(1))
+
+    extra_specific: dict[int, list[str]] = {}
+    # Also pick up area_text phrases stored in section_offices table (excluding generic town words):
+    try:
+        generic_words = {g.lower() for kws in GENERIC_AREA_KEYWORDS.values() for g in kws}
+        for r in conn.execute("SELECT id, area_text FROM section_offices").fetchall():
+            oid = int(r["id"] if hasattr(r, "keys") else r[0])
+            a_txt = r["area_text"] if hasattr(r, "keys") else r[1]
+            if not a_txt:
+                continue
+            for part in str(a_txt).split(","):
+                p = part.strip().lower()
+                if len(p) >= 4 and p not in generic_words and "/" not in p and oid in (1, 2, 3, 4, 5, 6):
+                    extra_specific.setdefault(oid, []).append(p)
+    except Exception:
+        extra_specific = {}
+
+    # Pass 1: specific localities / landmarks in office order (1..6)
+    for oid in (1, 2, 3, 4, 5, 6):
+        for kw in list(SPECIFIC_AREA_KEYWORDS.get(oid, [])) + extra_specific.get(oid, []):
+            if kw and kw.lower() in loc:
+                return oid
+
+    # Pass 2: general town names (e.g. plain "Thalassery" or "Tellicherry" -> SEC-03 Thalassery Town)
+    for oid, kws in GENERIC_AREA_KEYWORDS.items():
+        for kw in kws:
+            if kw and kw.lower() in loc:
+                return oid
+
     return None
 
 

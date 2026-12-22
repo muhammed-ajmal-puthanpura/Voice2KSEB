@@ -173,21 +173,40 @@ async function postJson(path, payload) {
   return { status: r.status, body: d };
 }
 
+var DEMO_ROUTE_SAMPLES = [
+  { cn: "6000100001", loc: "Logeshwaram, Thalassery North", label: "SEC-01 Thalassery North (login: sec1 / kseb123)" },
+  { cn: "6000200001", loc: "Dharmadam, Thalassery South", label: "SEC-02 Thalassery South (login: sec2 / kseb123)" },
+  { cn: "6000300001", loc: "Fort Road, Tellicherry Town", label: "SEC-03 Tellicherry Seaport (login: sec3 / kseb123)" },
+  { cn: "6000400001", loc: "Anjarakandy market road", label: "SEC-04 Anjarakandy (login: sec4 / kseb123)" },
+  { cn: "6000500001", loc: "Pinarayi panchayat road", label: "SEC-05 Pinarayi (login: sec5 / kseb123)" },
+  { cn: "6000600001", loc: "Kanichar Road, Peravoor", label: "SEC-06 Peravoor (login: sec6 / kseb123)" }
+];
+
 async function sendTestComplaint() {
   var n = Math.floor(1000 + Math.random() * 9000);
   var cats = ["NO POWER", "Street Light Not Working", "Low Voltage", "Billing - Excess Bill", "Meter Fault", "Pole Leaning"];
   var cat = cats[n % cats.length];
+  var pick = DEMO_ROUTE_SAMPLES[Math.floor(Math.random() * DEMO_ROUTE_SAMPLES.length)];
   var payload = {
-    consumer_number: cat === "Street Light Not Working" ? "" : "6699010000" + String(n).slice(0, 4),
+    consumer_number: cat === "Street Light Not Working" ? "" : pick.cn,
     complaint_category: cat,
-    description: "Test call complaint: caller reported " + cat.toLowerCase() + " and needs KSEB support.",
+    description: "Test call complaint from " + pick.loc + ": caller reported " + cat.toLowerCase() + ".",
     contact_number: "9" + String(Math.floor(100000000 + Math.random() * 899999999)),
-    caller_name: "Test Caller " + (n % 7 + 1),
-    location: "Thalassery test road, sector " + (n % 5 + 1)
+    caller_name: "Demo Caller",
+    location: pick.loc
   };
   if (!payload.consumer_number) delete payload.consumer_number;
   var res = await postJson("/complaints", payload);
-  document.getElementById("testOut").textContent = "POST /complaints → HTTP " + res.status + "\n" + JSON.stringify(res.body, null, 2);
+  var extraLine = "";
+  if (res.body && res.body.complaint_id) {
+    try {
+      var st = await fetch("/complaints/status?complaint_id=" + encodeURIComponent(res.body.complaint_id)).then(function (r) { return r.json(); });
+      extraLine = "\n\nRouted to Section Office: " + (st.section_office_name || "Unassigned Pool") +
+        (st.section_office_code ? " (" + st.section_office_code + ")" : "") +
+        "\nOpen / (Officer Dashboard) -> sign in as the Section Officer for that office to see it in their queue.";
+    } catch (e) {}
+  }
+  document.getElementById("testOut").textContent = "POST /complaints → HTTP " + res.status + "\n" + JSON.stringify(res.body, null, 2) + extraLine;
   await loadData();
 }
 

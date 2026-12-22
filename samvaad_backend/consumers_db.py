@@ -11,6 +11,7 @@ No linemen, WhatsApp or rewards logic here (intentionally excluded for this vers
 from __future__ import annotations
 
 import re
+import unicodedata
 from typing import Any
 
 from .db_backend import MySQLConfig, clean_str, open_db_conn
@@ -64,16 +65,41 @@ def demo_consumer_number(office_id: int, seq: int) -> str:
     return cn
 
 
+def to_ascii_digits(text: Any) -> str:
+    """Convert Malayalam/Arabic-Indic/Devanagari numerals (e.g. '൬൦൦') to ASCII '0'-'9'."""
+    out = []
+    for ch in str(text or ""):
+        if "0" <= ch <= "9":
+            out.append(ch)
+        else:
+            try:
+                d = unicodedata.digit(ch)
+                if 0 <= d <= 9:
+                    out.append(str(d))
+                    continue
+            except (TypeError, ValueError):
+                pass
+            out.append(ch)
+    return "".join(out)
+
+
 def normalize_consumer_number(cn: Any) -> str:
-    s = clean_str(cn)
+    s = to_ascii_digits(clean_str(cn))
     # Remove spaces and hyphens that voice users sometimes put between groups of digits.
-    return re.sub(r"[\s\-]", "", s)
+    return re.sub(r"[\s\-]", "", s).strip()
+
+
+def normalize_phone_key(phone: Any) -> str:
+    digits = re.sub(r"\D", "", to_ascii_digits(phone))
+    if len(digits) >= 10:
+        return digits[-10:]
+    return digits
 
 
 def office_candidates_for_number(cn: Any) -> tuple[str, str]:
     raw = clean_str(cn)
     compact = normalize_consumer_number(cn)
-    return (raw or compact, compact or raw)
+    return (compact or raw, raw or compact)
 
 
 def ensure_consumers_schema(conn: Any) -> None:
@@ -119,6 +145,112 @@ def lookup_office_id_for_consumer_conn(conn: Any, consumer_number: Any) -> int |
     if r is None or r["section_office_id"] is None:
         return None
     return int(r["section_office_id"])
+
+
+def lookup_office_id_for_phone_conn(conn: Any, phone: Any) -> int | None:
+    """Resolve section office from `consumers` table by registered callback phone number."""
+    key = normalize_phone_key(phone)
+    if len(key) < 8:
+        return None
+    rows = conn.execute("SELECT phone, section_office_id FROM consumers WHERE phone IS NOT NULL").fetchall()
+    for r in rows:
+        ph = r["phone"]
+        soid = r["section_office_id"]
+        if ph and soid is not None and normalize_phone_key(ph) == key:
+            return int(soid)
+    return None
+
+
+def resolve_section_office_for_fields(
+    conn: Any,
+    *,
+    consumer_number: Any = "",
+    location: Any = "",
+    description: Any = "",
+    contact_number: Any = "",
+) -> tuple[int | None, str]:
+    """Single shared resolver so new complaints and 'Auto-route Unassigned' behave identically.
+
+    Priority order:
+      1. consumer_number in `consumers` master table -> its section_office_id
+      2. contact_number (caller phone) registered in `consumers.phone` -> that office
+      3. location keywords (English + Malayalam) -> matching office
+      4. description keywords (if area mentioned inside complaint text) -> matching office
+      5. Unassigned Pool (section_office_id = NULL) — complaint is still saved (never rejected).
+    """
+    cn = clean_str(consumer_number)
+    if cn:
+        try:
+            oid = lookup_office_id_for_consumer_conn(conn, cn)
+            if oid is not None:
+                return oid, "consumer_number"
+        except Exception:
+            pass
+
+    ph = clean_str(contact_number)
+    if ph:
+        try:
+            oid = lookup_office_id_for_phone_conn(conn, ph)
+            if oid is not None:
+                return oid, "consumer_phone"
+        except Exception:
+            pass
+
+    try:
+        from .officer_db import suggest_office_for_location
+        loc_txt = clean_str(location)
+        if loc_txt:
+            oid = suggest_office_for_location(conn, loc_txt)
+            if oid is not None:
+                return oid, "location"
+        desc_txt = clean_str(description)
+        if desc_txt:
+            oid = suggest_office_for_location(conn, desc_txt)
+            if oid is not None:
+                return oid, "description_area"
+    except Exception:
+        pass
+
+    return None, "unassigned"
+
+
+def route_unassigned_complaints(target: Any, actor_name: str = "admin") -> dict[str, Any]:
+    """Move existing Unassigned Pool complaints (section_office_id IS NULL) into their matching section office."""
+    now = _utc_now()
+    routed = 0
+    details: list[dict[str, Any]] = []
+    with open_db_conn(target) as conn:
+        rows = conn.execute(
+            "SELECT id, complaint_id, status, consumer_number, contact_number, location, description FROM complaints WHERE section_office_id IS NULL ORDER BY id ASC"
+        ).fetchall()
+        for r in rows:
+            oid, source = resolve_section_office_for_fields(
+                conn,
+                consumer_number=r["consumer_number"],
+                location=r["location"],
+                description=r["description"],
+                contact_number=r["contact_number"],
+            )
+            if oid is None:
+                continue
+            conn.execute("UPDATE complaints SET section_office_id=?, updated_at=? WHERE id=?", (oid, now, int(r["id"])))
+            try:
+                conn.execute(
+                    "INSERT INTO complaint_status_history (complaint_id, old_status, new_status, old_office_id, new_office_id, remark, changed_by, created_at) VALUES (?,?,?,?,?,?,?,?)",
+                    (r["complaint_id"], r["status"], r["status"], None, oid, f"Auto-routed to section office ({source})", actor_name, now),
+                )
+            except Exception:
+                pass
+            routed += 1
+            if len(details) < 50:
+                details.append({"complaint_id": r["complaint_id"], "section_office_id": oid, "matched_by": source})
+    return {
+        "ok": True,
+        "checked": len(rows),
+        "routed": routed,
+        "still_unassigned": len(rows) - routed,
+        "details": details,
+    }
 
 
 def _office_maps(conn: Any) -> tuple[dict[int, dict[str, Any]], dict[int, str]]:
@@ -251,7 +383,9 @@ def _clean_consumer_row_fields(body: dict[str, Any]) -> tuple[str, str, Any, str
     name = clean_str(body.get("consumer_name") or body.get("consumerName") or body.get("name"))[:200]
     off_val = body.get("section_office_id", body.get("section_office", body.get("office_id", body.get("office"))))
     area = clean_str(body.get("area") or body.get("location") or body.get("address"))[:200]
-    phone = clean_str(body.get("phone") or body.get("contact_number"))[:32]
+    raw_ph = clean_str(body.get("phone") or body.get("contact_number"))
+    pkey = normalize_phone_key(raw_ph)
+    phone = (pkey if len(pkey) >= 8 else to_ascii_digits(raw_ph))[:32]
     return cn, name, off_val, area, phone
 
 

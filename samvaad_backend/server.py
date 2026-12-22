@@ -605,6 +605,15 @@ class SamvaadBackendHandler(BaseHTTPRequestHandler):
             self._send_json(200, {"ok": True, "complaint_id": cid, "status": out_c["status"], "office_name": office_name})
             return
 
+        if path == "/api/officer/route-unassigned" and method == "POST":
+            if user.get("role") != "super_admin":
+                self._send_json(403, {"ok": False, "error": "Only the Supervising Officer (admin) can auto-route the Unassigned Pool."})
+                return
+            actor = f"{user.get('full_name') or 'Admin'} ({user.get('username') or 'admin'})"
+            out_ru = consumers_db.route_unassigned_complaints(db, actor)
+            self._send_json(200, out_ru)
+            return
+
         # Consumer master management:
         #   - Supervising Officer (admin) sees all offices' consumers and can add/update/delete/import CSV.
         #   - Section Officers (sec1..sec6) can VIEW (read-only) consumers of their OWN section office

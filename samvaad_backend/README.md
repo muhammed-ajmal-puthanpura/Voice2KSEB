@@ -234,9 +234,18 @@ A real login-protected desk for Section Officers to **find** complaints coming f
 
 ### How office assignment works for Samvaad complaints (Consumer Master first!)
 1. Samvaad calls `POST /complaints` with `Auth: None` and gets back **only** `{"complaint_id": "KSEB-...", "status": "registered"}` — exact response unchanged! (`is_official_kseb_ticket` stays `0` in the DB.)
-2. **Step A — Consumer Number lookup:** if `consumer_number` is passed and exists in the `consumers` master table, the complaint is routed to **that consumer's `section_office_id`** (this wins even if `location` text mentions another town).
-3. **Step B — Location fallback:** if consumer number is missing, unknown, or not in the `consumers` table yet, it tries `location` (then `description`) keywords via `officer_db.suggest_office_for_location` against the 6 demo offices.
-4. **Step C — Unassigned Pool:** if still unmatched, `section_office_id` is saved as `NULL` (**Unassigned Pool**) — a complaint is **never rejected** because a consumer number is missing or unknown.
+2. **Step A — Consumer Number lookup:** if `consumer_number` is passed and exists in the `consumers` master table, the complaint is routed to **that consumer's `section_office_id`** (this wins even if `location` text mentions another town). Malayalam numerals (`൬൦൦...`) and spaces/hyphens are normalized automatically.
+3. **Step A2 — Caller phone lookup:** if `consumer_number` was missing or not in `consumers`, it checks whether `contact_number` matches a phone number in the `consumers` master table, and routes to that consumer's office.
+4. **Step B — Area / locality keywords (English + Malayalam):** checks `location` (also accepts `address`, `area`, `place`, `locality`, `landmark`, `ward`, `panchayat`, `village`, `town`) and then `description`:
+   - **Specific locality wins first** (`officer_db.SPECIFIC_AREA_KEYWORDS` + `area_text` towns in `section_offices`):
+     - `SEC-01` Thalassery North: `Thalassery North`, `Logeshwaram`, `Neerkunnam`, `Palayam`, `തലശ്ശേരി വടക്ക്`, `ലോഗേശ്വരം`, `നീർക്കുന്നം`, `പാളയം`
+     - `SEC-02` Thalassery South: `Thalassery South`, `Dharmadam`, `Chokli`, `Pokkunnu`, `ധർമ്മാടം`, `ചോക്ലി`, `പൊക്കുന്ന്` (so `"Dharmadam, Thalassery"` correctly goes to **SEC-02**, not SEC-03!)
+     - `SEC-03` Tellicherry Seaport: `Tellicherry/Thalassery Seaport`, `Port Road`, `Beach Road`, `Fort Road`, `Tellicherry Town`, `Thalassery Town` (`തലശ്ശേരി നഗരം`)
+     - `SEC-04` Anjarakandy: `Anjarakandy`, `Kannavam`, `Mambalam` (`അഞ്ചരക്കണ്ടി`, `കണ്ണവം`, `മാമ്പലം`)
+     - `SEC-05` Pinarayi: `Pinarayi`, `Keezhallur`, `Kadirur` (`പിന്നറായി`, `കീഴല്ലൂർ`, `കാദിരൂർ`)
+     - `SEC-06` Peravoor: `Peravoor`, `Kanichar`, `Koottupuzha` (`പേരാവൂർ`, `കാനിച്ചാർ`, `കൂട്ടുപുഴ`)
+   - **Generic town names last:** plain `"Thalassery"` / `"Tellicherry"` / `"തലശ്ശേരി"` / `"തലശേരി"` go to `SEC-03` (its `area_text` includes Thalassery/Tellicherry Town).
+5. **Step C — Unassigned Pool:** only if none of the above match (e.g., a location outside these 6 demo areas and an unmapped consumer number), `section_office_id` is saved as `NULL` (**Unassigned Pool**) — a complaint is **never rejected** because a consumer number is missing or unknown. `admin` (`super_admin`) also has an **"Auto-route Unassigned"** button on the Unassigned Pool filter bar (`POST /api/officer/route-unassigned`) that re-checks all currently unassigned complaints against the current `consumers` master table, phone numbers, and updated area keywords — useful after adding real consumers via CSV!
 5. Section officers **only** see/update complaints in their own section office (`section_office_id = their office`, plus viewing/claiming from the Unassigned pool) — enforced in SQL and API, not just hidden in HTML. Only `admin` (`super_admin`) can reassign a complaint to any other section office.
 
 ### Consumers & Mapping tab (in `/officer` dashboard)
