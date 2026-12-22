@@ -97,6 +97,12 @@ class OfficerDashboardTests(unittest.TestCase):
         self.assertIn("Thalassery North", me["user"]["section_office_name"])
         self.assertEqual(len(me["offices"]), 6)
 
+        st_b, dash_b = self.req("GET", "/api/officer/dashboard", token=tok)
+        self.assertEqual(st_b, 200)
+        self.assertIn("badges", dash_b)
+        self.assertIn("my_office", dash_b["badges"])
+        self.assertIn("unassigned", dash_b["badges"])
+
         st, r2 = self.req("POST", "/api/officer/logout", {}, token=tok)
         self.assertEqual(st, 200)
         st, after = self.req("GET", "/api/officer/dashboard", token=tok)

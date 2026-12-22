@@ -404,12 +404,23 @@ def list_for_officer(
         cat_sql += " ORDER BY c.complaint_category"
         categories = [r[0] for r in conn.execute(cat_sql, cat_params).fetchall() if r[0]]
 
+        # Lightweight sidebar badge counters (always scoped to what this officer is allowed to see):
+        my_param = int(my_office) if my_office is not None else -1
+        my_count = int(conn.execute("SELECT COUNT(*) FROM complaints WHERE section_office_id=?", (my_param,)).fetchone()[0])
+        unassigned_count = int(conn.execute("SELECT COUNT(*) FROM complaints WHERE section_office_id IS NULL").fetchone()[0])
+        all_count = int(conn.execute("SELECT COUNT(*) FROM complaints").fetchone()[0]) if is_super else my_count
+
     return {
         "ok": True,
         "scope": effective_scope,
         "stats": stats,
         "categories": categories,
         "count": len(items),
+        "badges": {
+            "my_office": my_count,
+            "unassigned": unassigned_count,
+            "all": all_count,
+        },
         "complaints": items,
     }
 

@@ -170,6 +170,12 @@ python -m unittest discover -s tests_platform -p "test_samvaad_backend.py" -v
 
 A real login-protected desk for Section Officers to **find** complaints coming from your Samvaad voice agent, see caller details + linked call transcripts, and update status / staff / section office.
 
+**Included UI features (offline-ready — no CDNs/fonts required):**
+- Modern dark sidebar navigation with section office shortcuts and live queue counters (`badges` in `/api/officer/dashboard`), plus clean one-click demo login cards.
+- Clickable summary KPI cards (Total / Registered / Assigned / In Progress / Resolved / Closed) that filter the table, instant debounced search (press `/` to focus the search box, `Esc` to close the drawer), status & category filters with removable filter chips, and an **Export CSV** button (UTF-8 BOM so Malayalam opens cleanly in Excel).
+- Slide-over detail drawer with queue **Prev / Next** navigation (`3/16` counter), quick one-click status buttons, staff assignment & remarks form, **Call Transcript** tab showing Malayalam conversation bubbles (Samvaad Voice Agent vs Caller) + AI call summary + recording link (when present), and **Raw Data** tab with one-click copy.
+- Auto-refreshes silently every 15 seconds (pauses while the detail drawer is open so editing is never interrupted), loading skeletons, and responsive layout for laptops (1366px), desktops and mobile phones.
+
 ### Demo logins (passwords hashed in DB; change before any real use)
 
 | Username | Password | Role & Section Office | What they see |

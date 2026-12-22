@@ -1,234 +1,754 @@
-"""Section Officer Portal HTML (served at GET / and GET /officer — self-contained, no CDNs)."""
+"""Section Officer Desk HTML (served at GET / and GET /officer).
+
+Self-contained offline UI: inline CSS + inline vanilla JS + inline SVG icons.
+No external fonts, stylesheets, scripts or CDNs. Storage access is wrapped in try/catch
+so it works even inside sandboxed preview iframes where sessionStorage throws SecurityError.
+"""
 
 OFFICER_DASHBOARD_HTML = r"""<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Section Officer Desk — Complaint Management</title>
+<title>KSEB Section Officer Desk</title>
 <style>
-  :root { --navy:#0b2545; --blue:#1d4ed8; --blue-soft:#eff6ff; --teal:#0d9488; --bg:#f1f5f9; --ink:#0f172a; --muted:#64748b; --line:#e2e8f0; --green:#15803d; --amber:#b45309; --red:#b91c1c; }
-  * { box-sizing:border-box; }
-  body { margin:0; font-family:"Segoe UI", system-ui, -apple-system, sans-serif; background:var(--bg); color:var(--ink); font-size:14px; }
-  button { font-family:inherit; cursor:pointer; }
-  input, select, textarea { font-family:inherit; font-size:14px; padding:9px 11px; border:1px solid #cbd5e1; border-radius:8px; background:#fff; color:var(--ink); }
-  input:focus, select:focus, textarea:focus { outline:2px solid #93c5fd; border-color:var(--blue); }
-  .hidden { display:none !important; }
+  :root {
+    --bg: #f3f5fa;
+    --surface: #ffffff;
+    --surface-soft: #f8fafc;
+    --border: #e4e8f0;
+    --border-strong: #cbd5e1;
+    --text: #0f172a;
+    --text-2: #334155;
+    --muted: #64748b;
+    --muted-2: #94a3b8;
+    --brand: #1d4ed8;
+    --brand-dark: #1e40af;
+    --brand-soft: #eff6ff;
+    --brand-ring: rgba(37, 99, 235, .14);
+    --sidebar-bg: #0b1528;
+    --sidebar-panel: #101e38;
+    --sidebar-text: #cbd5e1;
+    --green: #16a34a;
+    --amber: #d97706;
+    --red: #dc2626;
+    --shadow-sm: 0 1px 2px rgba(15, 23, 42, .04), 0 1px 3px rgba(15, 23, 42, .05);
+    --shadow-md: 0 4px 12px rgba(15, 23, 42, .06), 0 2px 4px rgba(15, 23, 42, .04);
+    --radius: 12px;
+  }
 
-  /* Login */
-  #loginView { min-height:100vh; background:linear-gradient(135deg, #0b2545 0%, #13315c 55%, #0f766e 100%); padding:30px 16px; }
-  .login-card { max-width:980px; margin:0 auto; background:#fff; border-radius:18px; box-shadow:0 25px 60px rgba(0,0,0,.3); overflow:hidden; }
-  .login-top { background:var(--navy); color:#f8fafc; padding:24px 28px; }
-  .login-top h1 { margin:0 0 6px; font-size:24px; }
-  .login-top p { margin:3px 0; color:#cbd5e1; font-size:14px; }
-  .demo-badge { display:inline-block; background:#f59e0b; color:#1e293b; font-weight:700; font-size:11px; padding:3px 10px; border-radius:999px; margin-top:8px; }
-  .login-body { display:grid; grid-template-columns:1fr; gap:24px; padding:24px 28px; }
-  @media (min-width:820px){ .login-body { grid-template-columns:1fr 1.2fr; } }
-  .btn { background:var(--blue); color:#fff; border:none; padding:10px 16px; border-radius:8px; font-weight:600; font-size:14px; }
-  .btn:hover { background:#1e40af; }
-  .btn-teal { background:var(--teal); }
-  .btn-teal:hover { background:#0f766e; }
-  .btn-gray { background:#e2e8f0; color:#1e293b; }
-  .btn-gray:hover { background:#cbd5e1; }
-  .btn-outline { background:#fff; color:var(--blue); border:1px solid #93c5fd; }
-  .btn-sm { padding:6px 11px; font-size:12px; border-radius:6px; }
-  .quick-card { text-align:left; background:#f8fafc; border:1px solid var(--line); border-radius:10px; padding:10px 12px; margin-bottom:8px; width:100%; transition:.15s; }
-  .quick-card:hover { border-color:var(--blue); background:var(--blue-soft); }
-  .err-box { background:#fef2f2; color:#991b1b; border:1px solid #fecaca; padding:9px 12px; border-radius:8px; font-size:13px; margin-top:10px; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    font-family: "Inter", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Nirmala UI", "Noto Sans Malayalam", sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    font-size: 14px;
+    line-height: 1.45;
+    -webkit-font-smoothing: antialiased;
+  }
+  .ml { font-family: "Nirmala UI", "Noto Sans Malayalam", "Inter", system-ui, "Segoe UI", sans-serif; }
+  button { font-family: inherit; cursor: pointer; }
+  button:disabled { cursor: not-allowed; opacity: .62; }
+  a { color: var(--brand); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  .hidden { display: none !important; }
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace; font-size: 12.5px; }
+  .num { font-variant-numeric: tabular-nums; }
+  .muted { color: var(--muted); }
 
-  /* App */
-  header.appbar { background:var(--navy); color:#fff; padding:13px 22px; display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:12px; }
-  header.appbar h1 { margin:0; font-size:18px; }
-  header.appbar .sub { font-size:12px; color:#cbd5e1; margin-top:2px; }
-  .wrap { max-width:1380px; margin:0 auto; padding:18px 20px 40px; }
-  .office-banner { background:#fff; border-left:5px solid var(--teal); padding:12px 16px; border-radius:10px; margin-bottom:14px; display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:10px; box-shadow:0 1px 3px rgba(0,0,0,.05); }
-  .tabs { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:14px; align-items:center; }
-  .tab-btn { background:#fff; border:1px solid var(--line); color:#334155; padding:8px 15px; border-radius:999px; font-weight:600; font-size:13px; }
-  .tab-btn.active { background:var(--blue); border-color:var(--blue); color:#fff; }
-  .stats { display:grid; grid-template-columns:repeat(auto-fit, minmax(140px, 1fr)); gap:10px; margin-bottom:14px; }
-  .stat { background:#fff; border:1px solid var(--line); border-radius:12px; padding:12px 14px; cursor:pointer; text-align:left; }
-  .stat .n { font-size:24px; font-weight:800; }
-  .stat .l { font-size:12px; color:var(--muted); margin-top:2px; }
-  .stat.active { border:2px solid var(--blue); background:var(--blue-soft); }
-  .panel { background:#fff; border:1px solid var(--line); border-radius:12px; padding:16px; box-shadow:0 1px 3px rgba(0,0,0,.04); }
-  .filters { display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin-bottom:6px; }
-  .filters input[type="text"] { flex:1; min-width:260px; }
-  .hint { font-size:12px; color:var(--muted); margin:6px 0 12px; }
-  .tbl-wrap { overflow-x:auto; }
-  table { width:100%; border-collapse:collapse; font-size:13px; }
-  th { background:#f8fafc; text-align:left; padding:10px 9px; border-bottom:2px solid var(--line); color:#475569; font-size:12px; white-space:nowrap; }
-  td { padding:10px 9px; border-bottom:1px solid #f1f5f9; vertical-align:middle; }
-  tr.row:hover td { background:#f8fafc; }
-  .ref-id { font-weight:700; color:var(--blue); white-space:nowrap; }
-  .mono { font-family:Consolas, monospace; font-size:12.5px; }
-  .pill { display:inline-block; padding:3px 10px; border-radius:999px; font-size:11.5px; font-weight:700; white-space:nowrap; }
-  .s-registered { background:#dbeafe; color:#1e40af; }
-  .s-assigned { background:#fef3c7; color:#92400e; }
-  .s-in_progress { background:#ffedd5; color:#9a3412; }
-  .s-resolved { background:#dcfce7; color:#166534; }
-  .s-closed { background:#e2e8f0; color:#334155; }
-  .muted { color:var(--muted); font-size:12px; }
+  svg.ic { display: inline-block; vertical-align: middle; flex-shrink: 0; }
 
-  /* Modal */
-  #modalOverlay { position:fixed; inset:0; background:rgba(15,23,42,.55); display:none; align-items:flex-start; justify-content:center; padding:24px 12px; z-index:50; overflow-y:auto; }
-  .modal { background:#fff; border-radius:14px; width:100%; max-width:940px; box-shadow:0 30px 80px rgba(0,0,0,.35); overflow:hidden; }
-  .modal-head { background:var(--navy); color:#fff; padding:14px 20px; display:flex; justify-content:space-between; align-items:center; }
-  .modal-body { padding:20px; max-height:80vh; overflow-y:auto; }
-  .kv-grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(200px, 1fr)); gap:10px; background:#f8fafc; border:1px solid var(--line); border-radius:10px; padding:12px; margin-bottom:14px; }
-  .kv .k { font-size:11.5px; color:var(--muted); text-transform:uppercase; letter-spacing:.3px; }
-  .kv .v { font-weight:600; margin-top:2px; word-break:break-word; }
-  .sect { border:1px solid var(--line); border-radius:10px; padding:14px; margin-bottom:14px; }
-  .sect h3 { margin:0 0 10px; font-size:15px; color:var(--navy); }
-  .form-grid { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
-  @media (max-width:640px){ .form-grid { grid-template-columns:1fr; } }
-  .form-grid label { display:block; font-size:12px; font-weight:600; color:#475569; margin-bottom:4px; }
-  .form-grid select, .form-grid input, .form-grid textarea { width:100%; }
-  .full { grid-column:1/-1; }
-  .timeline { margin:0; padding-left:18px; }
-  .timeline li { margin-bottom:8px; font-size:13px; }
-  .hist-time { color:var(--muted); font-size:11.5px; }
-  .transcript { background:#0f172a; color:#e2e8f0; padding:11px 13px; border-radius:8px; white-space:pre-wrap; font-size:12.5px; line-height:1.6; max-height:240px; overflow:auto; }
-  #toast { position:fixed; bottom:22px; left:50%; transform:translateX(-50%); background:#0f172a; color:#fff; padding:11px 20px; border-radius:10px; font-weight:600; font-size:13px; box-shadow:0 8px 30px rgba(0,0,0,.3); display:none; z-index:100; }
+  /* Inputs & buttons */
+  .inp {
+    width: 100%; height: 38px; padding: 0 12px; font-size: 13.5px; font-family: inherit;
+    border: 1px solid var(--border-strong); border-radius: 8px; background: #fff; color: var(--text);
+    transition: border-color .15s, box-shadow .15s;
+  }
+  .inp::placeholder { color: #94a3b8; }
+  .inp:focus { outline: none; border-color: #3b82f6; box-shadow: 0 0 0 3px var(--brand-ring); }
+  select.inp { cursor: pointer; padding-right: 30px; appearance: none; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%2364748b' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 10px center; }
+  textarea.inp { height: auto; min-height: 72px; padding: 9px 12px; resize: vertical; line-height: 1.5; }
+
+  .btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+    height: 38px; padding: 0 15px; border-radius: 8px; border: 1px solid transparent;
+    font-size: 13.5px; font-weight: 600; line-height: 1; white-space: nowrap;
+    transition: background .14s, border-color .14s, box-shadow .14s, transform .1s;
+  }
+  .btn:active:not(:disabled) { transform: translateY(1px); }
+  .btn-primary { background: var(--brand); color: #fff; box-shadow: 0 1px 2px rgba(29, 78, 216, .28); }
+  .btn-primary:hover:not(:disabled) { background: var(--brand-dark); }
+  .btn-dark { background: #0f172a; color: #fff; }
+  .btn-dark:hover:not(:disabled) { background: #1e293b; }
+  .btn-outline { background: #fff; color: var(--text-2); border-color: var(--border-strong); box-shadow: 0 1px 2px rgba(15,23,42,.03); }
+  .btn-outline:hover:not(:disabled) { background: #f8fafc; border-color: #94a3b8; color: var(--text); }
+  .btn-ghost { background: transparent; color: var(--text-2); }
+  .btn-ghost:hover:not(:disabled) { background: #eef2f7; color: var(--text); }
+  .btn-soft-blue { background: var(--brand-soft); color: var(--brand); border-color: #dbeafe; }
+  .btn-soft-blue:hover:not(:disabled) { background: #dbeafe; }
+  .btn-sm { height: 32px; padding: 0 11px; font-size: 12.5px; border-radius: 7px; }
+  .btn-xs { height: 27px; padding: 0 9px; font-size: 11.5px; border-radius: 6px; }
+
+  /* ================= LOGIN ================= */
+  #loginView {
+    min-height: 100vh; display: flex; align-items: center; justify-content: center;
+    padding: 32px 18px;
+    background: radial-gradient(circle at 15% 20%, #1e3a8a 0%, transparent 45%),
+                radial-gradient(circle at 85% 80%, #0e7490 0%, transparent 40%),
+                linear-gradient(135deg, #070f22 0%, #0c1b36 100%);
+  }
+  .login-shell {
+    width: 100%; max-width: 1060px; display: grid; grid-template-columns: 1fr;
+    background: #fff; border-radius: 22px; overflow: hidden;
+    box-shadow: 0 40px 100px rgba(2, 6, 23, .55), 0 0 0 1px rgba(255, 255, 255, .08);
+  }
+  @media (min-width: 920px) { .login-shell { grid-template-columns: .92fr 1.08fr; } }
+  .login-hero {
+    position: relative; color: #e2e8f0; padding: 42px 38px;
+    background: linear-gradient(165deg, #0f2147 0%, #0b172e 100%);
+    display: flex; flex-direction: column; justify-content: space-between; gap: 28px; overflow: hidden;
+  }
+  .login-hero::before {
+    content: ""; position: absolute; inset: 0; pointer-events: none; opacity: .45;
+    background-image: radial-gradient(rgba(148, 163, 184, .22) 1px, transparent 1px); background-size: 24px 24px;
+    mask-image: linear-gradient(to bottom, rgba(0,0,0,.8), transparent 90%);
+  }
+  .login-hero > * { position: relative; z-index: 1; }
+  .brand-lockup { display: flex; align-items: center; gap: 13px; }
+  .brand-mark {
+    width: 44px; height: 44px; border-radius: 12px; display: flex; align-items: center; justify-content: center;
+    background: linear-gradient(135deg, #2563eb 0%, #06b6d4 100%); color: #fff;
+    box-shadow: 0 8px 24px rgba(37, 99, 235, .4);
+  }
+  .brand-name { font-weight: 800; font-size: 19px; color: #fff; letter-spacing: -.2px; }
+  .brand-sub { font-size: 12px; color: #93c5fd; font-weight: 600; letter-spacing: .8px; text-transform: uppercase; margin-top: 1px; }
+  .hero-headline { font-size: 29px; line-height: 1.2; font-weight: 800; color: #fff; letter-spacing: -.7px; margin: 22px 0 12px; }
+  .hero-desc { color: #94a3b8; font-size: 14px; line-height: 1.65; margin: 0 0 26px; max-width: 360px; }
+  .hero-features { list-style: none; margin: 0; padding: 0; display: grid; gap: 14px; }
+  .hero-features li { display: flex; align-items: flex-start; gap: 11px; font-size: 13.5px; color: #dbeafe; }
+  .hero-features .hf-ic { width: 26px; height: 26px; border-radius: 8px; background: rgba(59, 130, 246, .16); color: #60a5fa; display: flex; align-items: center; justify-content: center; flex-shrink: 0; margin-top: -2px; }
+  .hero-disclaimer {
+    font-size: 11.5px; color: #94a3b8; background: rgba(15, 23, 42, .45); border: 1px solid rgba(148, 163, 184, .14);
+    padding: 10px 12px; border-radius: 10px; line-height: 1.5;
+  }
+  .hero-disclaimer b { color: #cbd5e1; }
+
+  .login-panel { padding: 38px 38px 28px; background: #fff; }
+  .login-panel h2 { margin: 0 0 6px; font-size: 22px; font-weight: 800; color: var(--text); letter-spacing: -.4px; }
+  .login-sub { color: var(--muted); font-size: 13.5px; margin: 0 0 22px; }
+  .fld-label { display: flex; justify-content: space-between; font-size: 12.5px; font-weight: 600; color: var(--text-2); margin-bottom: 6px; }
+  .input-wrap { position: relative; margin-bottom: 14px; }
+  .input-wrap > svg { position: absolute; left: 12px; top: 12px; color: #94a3b8; pointer-events: none; }
+  .input-wrap .inp { padding-left: 38px; }
+  .input-wrap .pass-toggle { position: absolute; right: 6px; top: 5px; height: 28px; width: 30px; border: none; background: transparent; color: #64748b; border-radius: 6px; display: flex; align-items: center; justify-content: center; }
+  .input-wrap .pass-toggle:hover { background: #f1f5f9; }
+  .pw-input { padding-right: 40px !important; }
+  .err-box {
+    background: #fef2f2; color: #b91c1c; border: 1px solid #fecaca; padding: 10px 12px;
+    border-radius: 8px; font-size: 13px; margin-top: 12px; display: flex; align-items: center; gap: 8px;
+  }
+  .divider { display: flex; align-items: center; gap: 12px; margin: 24px 0 14px; color: var(--muted); font-size: 11.5px; font-weight: 600; letter-spacing: .6px; text-transform: uppercase; }
+  .divider::before, .divider::after { content: ""; flex: 1; height: 1px; background: var(--border); }
+
+  #quickLogins .quick-card {
+    text-align: left; background: #fff; border: 1px solid var(--border); border-radius: 11px;
+    padding: 11px 13px; width: 100%; transition: all .14s; display: flex; align-items: center; gap: 11px; color: var(--text);
+  }
+  #quickLogins .quick-card:hover { border-color: #93c5fd; background: #f8fbff; box-shadow: 0 4px 12px rgba(37, 99, 235, .08); transform: translateY(-1px); }
+  #quickLogins .quick-card.admin-card { background: linear-gradient(90deg, #eff6ff 0%, #ffffff 100%); border-color: #bfdbfe; margin-bottom: 14px; padding: 12px 14px; }
+  #quickLogins .quick-card.admin-card:hover { background: #eff6ff; border-color: #60a5fa; }
+  .quick-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+  @media (max-width: 520px) { .quick-grid { grid-template-columns: 1fr; } .login-panel { padding: 28px 20px 22px; } .login-hero { padding: 30px 24px; } }
+  .q-ico { width: 34px; height: 34px; border-radius: 9px; display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 12px; flex-shrink: 0; }
+  .q-title { font-weight: 600; font-size: 12.5px; color: var(--text); line-height: 1.3; }
+  .q-sub { font-size: 11px; color: var(--muted); margin-top: 2px; }
+  .login-foot { margin-top: 20px; padding-top: 14px; border-top: 1px solid var(--border); display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); }
+
+  /* ================= APP SHELL ================= */
+  .app-shell { display: flex; min-height: 100vh; }
+  .sidebar {
+    width: 256px; background: var(--sidebar-bg); color: var(--sidebar-text);
+    position: fixed; inset: 0 auto 0 0; z-index: 40; display: flex; flex-direction: column;
+    border-right: 1px solid rgba(255, 255, 255, .05); transition: transform .2s ease;
+  }
+  .sb-brand { padding: 20px 20px 18px; display: flex; align-items: center; gap: 11px; border-bottom: 1px solid rgba(255, 255, 255, .07); }
+  .sb-brand .brand-mark { width: 36px; height: 36px; border-radius: 10px; box-shadow: none; }
+  .sb-brand-title { color: #f8fafc; font-weight: 800; font-size: 14.5px; line-height: 1.25; letter-spacing: -.1px; }
+  .sb-brand-sub { color: #7dd3fc; font-size: 10.5px; font-weight: 600; text-transform: uppercase; letter-spacing: .7px; margin-top: 2px; }
+  .sb-scroll { flex: 1; overflow-y: auto; padding: 14px 12px 18px; }
+  .sb-scroll::-webkit-scrollbar { width: 5px; }
+  .sb-scroll::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, .12); border-radius: 4px; }
+  .sb-group-label { font-size: 10.5px; font-weight: 700; letter-spacing: .9px; text-transform: uppercase; color: #64748b; padding: 16px 11px 7px; }
+  .sb-item {
+    display: flex; align-items: center; gap: 10px; width: 100%; border: none; background: transparent;
+    color: #cbd5e1; padding: 9px 11px; border-radius: 8px; font-size: 13px; font-weight: 500; text-align: left;
+    margin-bottom: 2px; transition: background .12s, color .12s;
+  }
+  .sb-item:hover { background: rgba(255, 255, 255, .06); color: #fff; }
+  .sb-item.active { background: rgba(59, 130, 246, .18); color: #fff; font-weight: 600; }
+  .sb-item.active svg.ic { color: #60a5fa; }
+  .sb-item svg.ic { color: #94a3b8; }
+  .sb-badge { margin-left: auto; font-size: 11px; font-weight: 700; padding: 1px 7px; border-radius: 999px; background: rgba(255, 255, 255, .1); color: #e2e8f0; min-width: 20px; text-align: center; }
+  .sb-item.active .sb-badge { background: #3b82f6; color: #fff; }
+  .sb-badge.amber { background: rgba(245, 158, 11, .2); color: #fcd34d; }
+  .sb-office-code { font-size: 10px; font-weight: 700; font-family: ui-monospace, Menlo, monospace; color: #94a3b8; background: rgba(255, 255, 255, .06); padding: 2px 5px; border-radius: 4px; flex-shrink: 0; }
+  .sb-item.active .sb-office-code { background: rgba(59, 130, 246, .35); color: #bfdbfe; }
+  .sb-myoffice-card { margin: 10px 4px 2px; padding: 12px; border-radius: 10px; background: rgba(255, 255, 255, .045); border: 1px solid rgba(255, 255, 255, .07); }
+  .sb-footer { padding: 12px 16px 14px; border-top: 1px solid rgba(255, 255, 255, .07); font-size: 11.5px; color: #94a3b8; }
+  .sb-status-row { display: flex; align-items: center; gap: 7px; margin-bottom: 7px; color: #cbd5e1; font-size: 11.5px; }
+  .dot-live { width: 7px; height: 7px; border-radius: 50%; background: #22c55e; box-shadow: 0 0 0 3px rgba(34, 197, 94, .18); }
+  .sb-footer a { color: #93c5fd; font-size: 11.5px; }
+
+  .main-col { flex: 1; margin-left: 256px; min-width: 0; display: flex; flex-direction: column; }
+
+  /* Topbar */
+  .topbar {
+    position: sticky; top: 0; z-index: 25; height: 66px; background: rgba(255, 255, 255, .92);
+    backdrop-filter: blur(8px); border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: space-between; padding: 0 28px; gap: 16px;
+  }
+  .topbar-left { display: flex; align-items: center; gap: 12px; min-width: 0; }
+  .crumb-title { font-weight: 700; font-size: 15px; color: var(--text); }
+  .crumb-sub { font-size: 12px; color: var(--muted); display: flex; align-items: center; gap: 6px; }
+  .topbar-right { display: flex; align-items: center; gap: 9px; }
+  .mobile-menu-btn { display: none; }
+
+  .user-chip { display: flex; align-items: center; gap: 9px; padding: 4px 8px 4px 5px; border-radius: 10px; border: 1px solid var(--border); background: #fff; }
+  .avatar { display: inline-flex; align-items: center; justify-content: center; border-radius: 50%; font-weight: 700; flex-shrink: 0; }
+  .user-meta { line-height: 1.2; }
+  .user-name { font-size: 12.5px; font-weight: 600; color: var(--text); }
+
+  /* Page content */
+  .content { padding: 24px 28px 48px; max-width: 1520px; width: 100%; margin: 0 auto; }
+  .page-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 14px; margin-bottom: 20px; }
+  .page-title { margin: 0; font-size: 23px; font-weight: 800; letter-spacing: -.45px; color: var(--text); }
+  .page-sub { margin: 5px 0 0; color: var(--muted); font-size: 13px; }
+  .scope-pills { display: inline-flex; background: #e8edf5; padding: 3px; border-radius: 9px; gap: 3px; }
+  .scope-pill { border: none; background: transparent; padding: 6px 12px; border-radius: 7px; font-size: 12.5px; font-weight: 600; color: #475569; display: inline-flex; align-items: center; gap: 6px; transition: all .13s; }
+  .scope-pill.active { background: #fff; color: var(--brand); box-shadow: 0 1px 3px rgba(15, 23, 42, .12); }
+
+  /* Stat cards */
+  .stats-grid { display: grid; grid-template-columns: repeat(6, minmax(130px, 1fr)); gap: 13px; margin-bottom: 20px; }
+  @media (max-width: 1240px) { .stats-grid { grid-template-columns: repeat(3, 1fr); } }
+  @media (max-width: 700px) { .stats-grid { grid-template-columns: repeat(2, 1fr); } }
+  .stat-card {
+    background: #fff; border: 1px solid var(--border); border-radius: var(--radius); padding: 15px 16px;
+    text-align: left; box-shadow: var(--shadow-sm); position: relative; transition: all .15s; display: block; width: 100%;
+  }
+  .stat-card:hover { border-color: #cbd5e1; box-shadow: var(--shadow-md); transform: translateY(-1px); }
+  .stat-card.active { border-color: var(--sc, var(--brand)); box-shadow: 0 0 0 3px color-mix(in srgb, var(--sc, var(--brand)) 12%, transparent); }
+  .stat-top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+  .stat-icon { width: 32px; height: 32px; border-radius: 8px; display: flex; align-items: center; justify-content: center; }
+  .stat-dot { font-size: 11px; font-weight: 700; color: var(--muted-2); }
+  .stat-val { font-size: 28px; font-weight: 800; letter-spacing: -.8px; color: var(--text); line-height: 1.1; font-variant-numeric: tabular-nums; }
+  .stat-lbl { font-size: 12px; color: var(--muted); font-weight: 500; margin-top: 5px; }
+
+  /* Panel */
+  .card { background: #fff; border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow-sm); overflow: hidden; }
+  .card-head { padding: 15px 18px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+  .card-title { font-weight: 700; font-size: 14.5px; color: var(--text); display: flex; align-items: center; gap: 9px; }
+  .count-chip { background: #f1f5f9; color: #475569; font-weight: 700; font-size: 11.5px; padding: 2px 8px; border-radius: 999px; }
+
+  .filter-strip { background: #fafbfd; border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); padding: 12px 18px; }
+  .filter-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+  .search-box { position: relative; flex: 1; min-width: 250px; max-width: 540px; }
+  .search-box > svg.search-l { position: absolute; left: 12px; top: 11px; color: #94a3b8; pointer-events: none; }
+  .search-box .inp { padding-left: 38px; padding-right: 64px; background: #fff; height: 40px; }
+  .search-clear { position: absolute; right: 36px; top: 8px; width: 24px; height: 24px; border: none; border-radius: 50%; background: #f1f5f9; color: #64748b; display: flex; align-items: center; justify-content: center; }
+  .search-kbd { position: absolute; right: 10px; top: 10px; font-size: 11px; color: #94a3b8; border: 1px solid var(--border); border-radius: 4px; padding: 1px 6px; background: #f8fafc; font-family: monospace; pointer-events: none; }
+  .active-chips { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 10px; }
+  .f-chip { display: inline-flex; align-items: center; gap: 6px; background: #eff6ff; color: #1d4ed8; border: 1px solid #dbeafe; border-radius: 999px; padding: 3px 10px; font-size: 12px; font-weight: 600; }
+  .f-chip button { border: none; background: transparent; color: inherit; padding: 0; display: flex; font-size: 14px; line-height: 1; }
+
+  /* Table */
+  .tbl-wrap { overflow-x: auto; }
+  table.data { width: 100%; border-collapse: collapse; font-size: 13px; table-layout: fixed; }
+  table.data thead th {
+    background: #fbfcfe; text-align: left; font-size: 11px; font-weight: 700; text-transform: uppercase;
+    letter-spacing: .45px; color: #64748b; padding: 11px 12px; border-bottom: 1px solid var(--border); white-space: nowrap; overflow: hidden;
+  }
+  table.data tbody td { padding: 12px 12px; border-bottom: 1px solid #f1f5f9; vertical-align: middle; overflow: hidden; }
+  .stat-card:focus { outline: none; }
+  .stat-card:focus-visible { box-shadow: 0 0 0 3px var(--brand-ring); }
+  @media (min-width: 1024px) { #scopeTabs { display: none !important; } }
+  tr.data-row { cursor: pointer; transition: background .12s; }
+  tr.data-row:hover td { background: #f8fbff; }
+  tr.data-row:focus-visible { outline: 2px solid #3b82f6; outline-offset: -2px; }
+  tr.data-row:last-child td { border-bottom: none; }
+  .ref-id { font-weight: 700; color: var(--brand); font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12.5px; white-space: nowrap; }
+  .caller-cell { display: flex; align-items: center; gap: 10px; }
+  .c-name { display: block; width: 100%; font-weight: 600; color: var(--text); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .c-phone { display: block; width: 100%; color: var(--muted); font-size: 11.5px; margin-top: 1px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .c-cn { display: block; width: 100%; color: #475569; font-size: 11px; margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .cat-title { display: block; width: 100%; font-weight: 600; color: var(--text); font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .cat-desc { display: block; width: 100%; color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 3px; }
+  .loc-cell { display: block; width: 100%; color: var(--text-2); font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  .pill { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; font-size: 11.5px; font-weight: 600; white-space: nowrap; line-height: 1.2; }
+  .pill-dot { width: 6px; height: 6px; border-radius: 50%; flex-shrink: 0; }
+  .p-registered { background: #eff6ff; color: #1d4ed8; border: 1px solid #dbeafe; }
+  .p-registered .pill-dot { background: #3b82f6; }
+  .p-assigned { background: #fffbeb; color: #b45309; border: 1px solid #fde68a; }
+  .p-assigned .pill-dot { background: #f59e0b; }
+  .p-in_progress { background: #fff7ed; color: #c2410c; border: 1px solid #fed7aa; }
+  .p-in_progress .pill-dot { background: #f97316; }
+  .p-resolved { background: #f0fdf4; color: #15803d; border: 1px solid #bbf7d0; }
+  .p-resolved .pill-dot { background: #22c55e; }
+  .p-closed { background: #f8fafc; color: #475569; border: 1px solid #e2e8f0; }
+  .p-closed .pill-dot { background: #94a3b8; }
+
+  .office-tag { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-2); font-weight: 500; white-space: nowrap; max-width: 100%; overflow: hidden; }
+  .office-tag span.lbl { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .office-dot { width: 7px; height: 7px; border-radius: 2px; flex-shrink: 0; }
+  .office-none { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; font-weight: 600; color: #b45309; background: #fffbeb; border: 1px dashed #fcd34d; padding: 3px 9px; border-radius: 6px; white-space: nowrap; }
+
+  .tbl-foot { padding: 11px 18px; border-top: 1px solid var(--border); background: #fbfcfe; display: flex; justify-content: space-between; flex-wrap: wrap; gap: 10px; font-size: 12px; color: var(--muted); }
+
+  .empty-box { text-align: center; padding: 54px 20px; }
+  .empty-ic { width: 58px; height: 58px; border-radius: 16px; background: #f1f5f9; color: #64748b; display: inline-flex; align-items: center; justify-content: center; margin-bottom: 14px; }
+  .empty-title { font-size: 15px; font-weight: 700; color: var(--text); margin-bottom: 5px; }
+  .empty-desc { font-size: 13px; color: var(--muted); max-width: 420px; margin: 0 auto 18px; }
+
+  @keyframes shimmer { 0% { background-position: -400px 0; } 100% { background-position: 400px 0; } }
+  .skel { height: 13px; border-radius: 6px; background: linear-gradient(90deg, #f1f5f9 25%, #e2e8f0 37%, #f1f5f9 63%); background-size: 800px 100%; animation: shimmer 1.3s infinite; }
+
+  /* ================= SLIDE-OVER DRAWER ================= */
+  #modalOverlay {
+    position: fixed; inset: 0; background: rgba(15, 23, 42, .42); backdrop-filter: blur(2px);
+    display: none; justify-content: flex-end; z-index: 80;
+  }
+  .drawer {
+    width: 100%; max-width: 700px; height: 100%; background: #f8fafc; display: flex; flex-direction: column;
+    box-shadow: -20px 0 60px rgba(15, 23, 42, .28); animation: slideIn .2s cubic-bezier(.16, 1, .3, 1);
+  }
+  @keyframes slideIn { from { transform: translateX(60px); opacity: .6; } to { transform: translateX(0); opacity: 1; } }
+  .drawer-head { background: #fff; border-bottom: 1px solid var(--border); padding: 18px 24px 0; }
+  .drawer-top-line { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+  .drawer-id { font-size: 20px; font-weight: 800; color: var(--text); letter-spacing: -.4px; font-family: ui-monospace, Menlo, monospace; margin: 0; }
+  .drawer-close { width: 32px; height: 32px; border-radius: 8px; border: 1px solid var(--border); background: #fff; color: #475569; display: inline-flex; align-items: center; justify-content: center; }
+  .drawer-close:hover { background: #f1f5f9; color: var(--text); }
+  .drawer-tabs { display: flex; gap: 20px; margin-top: 14px; }
+  .drawer-nav { display: flex; align-items: center; gap: 5px; }
+  .dn-btn { width: 30px; height: 30px; border-radius: 7px; border: 1px solid var(--border); background: #fff; color: #475569; display: inline-flex; align-items: center; justify-content: center; }
+  .dn-btn:hover:not(:disabled) { background: #f1f5f9; color: var(--text); }
+  .dn-pos { font-size: 11.5px; color: var(--muted); padding: 0 4px; font-variant-numeric: tabular-nums; }
+  .dtab-btn { background: transparent; border: none; padding: 10px 2px 11px; font-size: 13px; font-weight: 600; color: var(--muted); border-bottom: 2px solid transparent; display: inline-flex; align-items: center; gap: 7px; }
+  .dtab-btn.active { color: var(--brand); border-bottom-color: var(--brand); }
+  .dtab-btn:hover { color: var(--text); }
+  .drawer-body { flex: 1; overflow-y: auto; padding: 20px 24px 36px; }
+
+  .d-card { display: block; background: #fff; border: 1px solid var(--border); border-radius: 11px; padding: 16px 18px; margin-bottom: 14px; box-shadow: 0 1px 2px rgba(15,23,42,.02); }
+  .d-card-title { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .6px; color: #64748b; margin: 0 0 13px; display: flex; align-items: center; gap: 8px; }
+  .kv-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 20px; }
+  @media (max-width: 560px) { .kv-grid { grid-template-columns: 1fr; } }
+  .kv-k { font-size: 11px; text-transform: uppercase; letter-spacing: .4px; color: var(--muted); font-weight: 600; margin-bottom: 3px; }
+  .kv-v { font-size: 13.5px; font-weight: 600; color: var(--text); word-break: break-word; }
+  .span-2 { grid-column: 1 / -1; }
+
+  .quote-box { background: #f8fafc; border-left: 3px solid #3b82f6; border-radius: 0 8px 8px 0; padding: 12px 14px; font-size: 14px; line-height: 1.65; color: #1e293b; white-space: pre-wrap; }
+
+  .quick-status-row { display: flex; flex-wrap: wrap; gap: 7px; }
+  .form-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 13px; }
+  @media (max-width: 560px) { .form-2 { grid-template-columns: 1fr; } }
+  .span-full { grid-column: 1 / -1; }
+  .form-lbl { display: block; font-size: 12px; font-weight: 600; color: var(--text-2); margin-bottom: 6px; }
+
+  .timeline { list-style: none; margin: 0; padding: 0; position: relative; }
+  .tl-item { position: relative; padding: 0 0 18px 28px; }
+  .tl-item:last-child { padding-bottom: 2px; }
+  .tl-item::before { content: ""; position: absolute; left: 8px; top: 16px; bottom: -2px; width: 2px; background: #e2e8f0; }
+  .tl-item:last-child::before { display: none; }
+  .tl-dot { position: absolute; left: 1px; top: 3px; width: 16px; height: 16px; border-radius: 50%; background: #fff; border: 3px solid #94a3b8; }
+  .tl-item.first .tl-dot { border-color: #2563eb; background: #dbeafe; }
+  .tl-head { font-size: 12.5px; font-weight: 600; color: var(--text-2); display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+  .tl-remark { margin-top: 6px; font-size: 13px; color: #334155; background: #f8fafc; border: 1px solid #f1f5f9; padding: 8px 11px; border-radius: 7px; white-space: pre-wrap; }
+  .tl-meta { font-size: 11.5px; color: var(--muted); margin-top: 5px; }
+
+  .rel-item { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 9px 11px; border-radius: 8px; border: 1px solid #f1f5f9; background: #fafbfd; margin-bottom: 7px; cursor: pointer; }
+  .rel-item:hover { background: var(--brand-soft); border-color: #dbeafe; }
+
+  /* Transcript chat bubbles */
+  .call-meta-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; background: #f8fafc; border-radius: 9px; padding: 12px; border: 1px solid var(--border); margin-bottom: 14px; }
+  .cm-k { font-size: 10.5px; color: var(--muted); text-transform: uppercase; letter-spacing: .4px; }
+  .cm-v { font-weight: 700; font-size: 13px; color: var(--text); margin-top: 2px; }
+  .chat-list { display: flex; flex-direction: column; gap: 12px; }
+  .bubble-row { display: flex; gap: 9px; align-items: flex-start; }
+  .bubble-row.caller { flex-direction: row-reverse; }
+  .b-avatar { width: 28px; height: 28px; border-radius: 50%; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+  .b-agent .b-avatar { background: #e0e7ff; color: #3730a3; }
+  .bubble-row.caller .b-avatar { background: #ccfbf1; color: #0f766e; }
+  .bubble-row:not(.caller) .b-avatar { background: #e0e7ff; color: #3730a3; }
+  .bubble-wrap { max-width: 82%; }
+  .bubble-row.caller .bubble-wrap { display: flex; flex-direction: column; align-items: flex-end; }
+  .b-who { font-size: 10.5px; font-weight: 600; color: var(--muted); margin: 0 3px 4px; }
+  .b-body { padding: 10px 13px; border-radius: 13px; font-size: 13.5px; line-height: 1.6; word-break: break-word; white-space: pre-wrap; font-family: "Nirmala UI", "Noto Sans Malayalam", system-ui, sans-serif; }
+  .b-agent .b-body { background: #fff; border: 1px solid var(--border); color: #1e293b; border-top-left-radius: 4px; }
+  .bubble-row.caller .b-body { background: #eaf2ff; color: #0f172a; border-top-right-radius: 4px; }
+
+  .raw-pre { margin: 0; background: #0f172a; color: #e2e8f0; border-radius: 9px; padding: 14px; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 11.5px; line-height: 1.6; overflow: auto; max-height: 420px; white-space: pre-wrap; word-break: break-word; }
+
+  /* Toasts */
+  #toast { position: fixed; top: 18px; right: 20px; z-index: 200; display: flex; flex-direction: column; gap: 9px; pointer-events: none; max-width: min(400px, calc(100vw - 36px)); }
+  .toast-msg { pointer-events: auto; display: flex; align-items: center; gap: 10px; background: #0f172a; color: #f8fafc; padding: 12px 15px; border-radius: 10px; box-shadow: 0 12px 32px rgba(15, 23, 42, .28); font-size: 13px; font-weight: 500; animation: toastIn .18s ease; }
+  .toast-msg.t-success { border-left: 4px solid #22c55e; }
+  .toast-msg.t-error { border-left: 4px solid #ef4444; }
+  .toast-msg.t-info { border-left: 4px solid #3b82f6; }
+  @keyframes toastIn { from { opacity: 0; transform: translateY(-8px); } to { opacity: 1; transform: translateY(0); } }
+
+  @media (max-width: 1023px) {
+    .sidebar { transform: translateX(-100%); box-shadow: 0 0 50px rgba(0,0,0,.3); }
+    .sidebar.open { transform: translateX(0); }
+    .main-col { margin-left: 0; }
+    .mobile-menu-btn { display: inline-flex; }
+    .topbar { padding: 0 16px; }
+    .content { padding: 20px 16px 40px; }
+    .user-meta { display: none; }
+  }
+  @media (max-width: 760px) {
+    .topbar { height: auto; min-height: 60px; flex-wrap: nowrap; padding: 10px 12px; gap: 8px; }
+    .topbar-left { flex: 1; min-width: 0; gap: 8px; }
+    .crumb-title { font-size: 13.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .crumb-sub { display: none; }
+    .topbar-right { gap: 6px; flex-shrink: 0; }
+    .refresh-lbl { display: none; }
+    .sim-lbl-full { display: none !important; }
+    .sim-lbl-short { display: inline !important; }
+    .user-chip { padding: 2px; border: none; background: transparent; }
+    #topAvatar { width: 28px !important; height: 28px !important; }
+    .page-title { font-size: 20px; }
+    .content { padding: 16px 12px 32px; }
+    table.data { min-width: 900px; }
+    .tbl-wrap { -webkit-overflow-scrolling: touch; }
+    #toast { left: 12px; right: 12px; max-width: none; top: 10px; }
+    .card-head { padding: 13px 14px; }
+    .filter-strip { padding: 11px 12px; }
+    .filter-row .inp[style*="width:auto"] { flex: 1 1 45%; min-width: 0 !important; width: auto !important; }
+    .drawer-head { padding: 14px 16px 0; }
+    .drawer-tabs { gap: 14px; }
+    .drawer-body { padding: 14px 14px 28px; }
+    .d-card { padding: 14px; }
+  }
 </style>
 </head>
 <body>
 
-<!-- LOGIN -->
+<!-- ================= LOGIN SCREEN ================= -->
 <div id="loginView">
-  <div class="login-card">
-    <div class="login-top">
-      <h1>⚡ KSEB Section Officer Desk</h1>
-      <p>Complaint Management for Section Officers &amp; Supervising Officers</p>
-      <p>സെക്ഷൻ ഓഫീസർ ഡെസ്ക് — പരാതികൾ കണ്ടെത്താനും പരിശോധിച്ച് അപ്‌ഡേറ്റ് ചെയ്യാനും</p>
-      <span class="demo-badge">PROJECT DEMO PORTAL — Fictional section offices (not official KSEB portal)</span>
-    </div>
-    <div class="login-body">
+  <div class="login-shell">
+    <div class="login-hero">
       <div>
-        <h3 style="margin:0 0 12px;color:var(--navy)">Sign in</h3>
-        <div style="margin-bottom:10px">
-          <label style="display:block;font-size:12px;font-weight:600;margin-bottom:4px">Username</label>
-          <input id="loginUser" type="text" placeholder="e.g. sec2 or admin" style="width:100%">
+        <div class="brand-lockup">
+          <div class="brand-mark">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2L4.09 12.35a1 1 0 0 0 .77 1.65H11l-1 8 9.91-11.35a1 1 0 0 0-.77-1.65H13z"/></svg>
+          </div>
+          <div>
+            <div class="brand-name">KSEB Section Officer Desk</div>
+            <div class="brand-sub">Complaint Management Portal</div>
+          </div>
         </div>
-        <div style="margin-bottom:12px">
-          <label style="display:block;font-size:12px;font-weight:600;margin-bottom:4px">Password</label>
-          <input id="loginPass" type="password" placeholder="Password" style="width:100%" onkeydown="if(event.key==='Enter') doLogin()">
-        </div>
-        <button class="btn" style="width:100%" onclick="doLogin()">Sign in to Desk →</button>
-        <div id="loginErr" class="err-box hidden"></div>
-        <p class="muted" style="margin-top:16px">Default demo passwords:<br>• Section Officers (<code>sec1</code>–<code>sec6</code>): <code>kseb123</code><br>• Supervising Officer (<code>admin</code>): <code>admin123</code></p>
-        <p class="muted"><a href="/tester" target="_blank" style="color:var(--blue)">🧪 Open Raw API Tester (/tester) ↗</a> to send test webhooks or API payloads.</p>
+        <h1 class="hero-headline">Complaints from your voice agent, organized by section.</h1>
+        <p class="hero-desc">A dedicated workspace for Section Officers and Supervising Officers to find, investigate and resolve electricity complaints arriving from Samvaad calls.</p>
+        <ul class="hero-features">
+          <li>
+            <span class="hf-ic"><svg class="ic" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></svg></span>
+            <span><b>Live from Samvaad</b> — complaints saved the moment the caller registers them on the call.</span>
+          </li>
+          <li>
+            <span class="hf-ic"><svg class="ic" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg></span>
+            <span><b>Office-level access control</b> — each Section Officer sees their own section office queue.</span>
+          </li>
+          <li>
+            <span class="hf-ic"><svg class="ic" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg></span>
+            <span><b>Full accountability</b> — status history, crew assignment and linked caller transcripts.</span>
+          </li>
+        </ul>
       </div>
-      <div>
-        <h3 style="margin:0 0 8px;color:var(--navy)">One-click demo login</h3>
-        <div class="muted" style="margin-bottom:10px">Pick an officer card to sign in as that section office:</div>
-        <div id="quickLogins"></div>
+      <div class="hero-disclaimer">
+        <b>Prototype environment:</b> Section offices (SEC-01 to SEC-06) and reference numbers (KSEB-10001+) are demo records stored in your local database (<code>is_official_kseb_ticket = 0</code>), not official KSEB WSS tickets.
+      </div>
+    </div>
+
+    <div class="login-panel">
+      <h2>Sign in to your desk</h2>
+      <p class="login-sub">Enter your credentials, or use a one-click demo account below.</p>
+
+      <label class="fld-label" for="loginUser">Username</label>
+      <div class="input-wrap">
+        <svg class="ic" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+        <input id="loginUser" class="inp" type="text" placeholder="e.g. sec2 or admin" autocomplete="username">
+      </div>
+
+      <label class="fld-label" for="loginPass">Password</label>
+      <div class="input-wrap">
+        <svg class="ic" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+        <input id="loginPass" class="inp pw-input" type="password" placeholder="Enter your password" autocomplete="current-password" onkeydown="if(event.key==='Enter') doLogin()">
+        <button type="button" class="pass-toggle" title="Show or hide password" onclick="togglePassVisible()">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+        </button>
+      </div>
+
+      <button id="loginBtn" class="btn btn-primary" style="width:100%;height:40px;margin-top:4px;font-size:14px" onclick="doLogin()">Sign in to dashboard</button>
+      <div id="loginErr" class="err-box hidden"></div>
+
+      <div class="divider">One-click demo accounts</div>
+      <div id="quickLogins"></div>
+
+      <div class="login-foot">
+        <span>Demo passwords: <code>admin</code> → <b>admin123</b> · <code>sec1–sec6</code> → <b>kseb123</b></span>
+        <a href="/tester" target="_blank">Raw API Tester ↗</a>
       </div>
     </div>
   </div>
 </div>
 
-<!-- APP -->
-<div id="appView" class="hidden">
-  <header class="appbar">
-    <div>
-      <h1>⚡ KSEB Section Officer Desk</h1>
-      <div class="sub" id="whoAmI">Loading…</div>
-    </div>
-    <div style="display:flex;flex-wrap:wrap;gap:8px">
-      <button class="btn btn-teal" onclick="simulateComplaint()">🧪 Simulate Samvaad Complaint</button>
-      <button class="btn btn-gray" onclick="loadList()">🔄 Refresh</button>
-      <button class="btn btn-gray" onclick="doLogout()">Sign out</button>
-    </div>
-  </header>
-
-  <div class="wrap">
-    <div class="office-banner">
+<!-- ================= APP SCREEN ================= -->
+<div id="appView" class="app-shell hidden">
+  <aside class="sidebar" id="sidebar">
+    <div class="sb-brand">
+      <div class="brand-mark">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2L4.09 12.35a1 1 0 0 0 .77 1.65H11l-1 8 9.91-11.35a1 1 0 0 0-.77-1.65H13z"/></svg>
+      </div>
       <div>
-        <b id="officeTitle">—</b>
-        <div class="muted" id="officeSub">—</div>
-      </div>
-      <div class="muted">Office assignment is enforced on server for section officers. Demo refs are stored in this backend DB (<code>is_official_kseb_ticket = 0</code>).</div>
-    </div>
-
-    <div class="tabs" id="scopeTabs"></div>
-
-    <div class="stats" id="statsRow"></div>
-
-    <div class="panel">
-      <div class="filters">
-        <input type="text" id="searchInput" placeholder="🔍 Find complaint by KSEB-… ID, Consumer No, Phone, Caller Name, Place or Complaint text…" oninput="onSearchInput()" onkeydown="if(event.key==='Enter') loadList()">
-        <select id="statusFilter" onchange="App.status=this.value; loadList()">
-          <option value="">All statuses</option>
-          <option value="registered">Registered (New)</option>
-          <option value="assigned">Assigned to Staff</option>
-          <option value="in_progress">In Progress</option>
-          <option value="resolved">Resolved</option>
-          <option value="closed">Closed</option>
-        </select>
-        <select id="catFilter" onchange="App.category=this.value; loadList()">
-          <option value="">All categories</option>
-        </select>
-        <button class="btn btn-sm" onclick="loadList()">Search</button>
-        <button class="btn btn-gray btn-sm" onclick="resetFilters()">Reset</button>
-      </div>
-      <div class="hint">💡 ഉപഭോക്തൃ നമ്പർ, ഫോൺ നമ്പർ, KSEB നമ്പർ അല്ലെങ്കിൽ പേര് ടൈപ്പ് ചെയ്താൽ ഉടൻ ഫിൽട്ടർ ആകും. Click any row's <b>Open</b> to view details, transcript &amp; update status.</div>
-
-      <div class="tbl-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th>Ref ID</th>
-              <th>Consumer #</th>
-              <th>Category</th>
-              <th>Caller &amp; Phone</th>
-              <th>Location</th>
-              <th>Section Office</th>
-              <th>Status</th>
-              <th>Received</th>
-              <th></th>
-            </tr>
-          </thead>
-          <tbody id="rowsBody"><tr><td colspan="9" class="muted">Loading complaints…</td></tr></tbody>
-        </table>
+        <div class="sb-brand-title">Section Officer Desk</div>
+        <div class="sb-brand-sub">KSEB · Demo Console</div>
       </div>
     </div>
+
+    <div class="sb-scroll" id="sidebarNav"></div>
+
+    <div class="sb-footer">
+      <div class="sb-status-row"><span class="dot-live"></span><span id="sbSyncText">Connected to local SQLite DB</span></div>
+      <div style="display:flex;justify-content:space-between;align-items:center">
+        <span class="muted" style="color:#64748b">Demo build v2.0</span>
+        <a href="/tester" target="_blank">API Tester ↗</a>
+      </div>
+    </div>
+  </aside>
+
+  <div class="main-col">
+    <header class="topbar">
+      <div class="topbar-left">
+        <button class="btn btn-outline btn-sm mobile-menu-btn" onclick="toggleSidebar()" title="Menu">
+          <svg class="ic" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+        </button>
+        <div>
+          <div class="crumb-title" id="crumbTitle">Complaint Queue</div>
+          <div class="crumb-sub"><span class="dot-live" style="width:6px;height:6px"></span><span id="lastSyncLabel">Auto-refresh on</span></div>
+        </div>
+      </div>
+      <div class="topbar-right">
+        <button class="btn btn-outline btn-sm" onclick="refreshNow(this)" title="Refresh complaints list now">
+          <svg id="refreshIcon" class="ic" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 2v6h-6M3 12a9 9 0 0 1 15-6.7L21 8M3 22v-6h6M21 12a9 9 0 0 1-15 6.7L3 16"/></svg>
+          <span class="refresh-lbl">Refresh</span>
+        </button>
+        <button class="btn btn-primary btn-sm" onclick="simulateComplaint()" title="Generate a realistic sample complaint from Samvaad">
+          <svg class="ic" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>
+          <span class="sim-lbl-full">Simulate Samvaad Complaint</span><span class="sim-lbl-short" style="display:none">Simulate</span>
+        </button>
+        <div class="user-chip">
+          <div id="topAvatar" class="avatar" style="width:30px;height:30px;font-size:11px;background:#dbeafe;color:#1e40af">A</div>
+          <div class="user-meta" id="whoAmI">—</div>
+          <button class="btn btn-ghost btn-sm" style="padding:0 6px;margin-left:2px" onclick="doLogout()" title="Sign out">
+            <svg class="ic" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <main class="content">
+      <div class="page-head">
+        <div>
+          <h1 class="page-title" id="officeTitle">Complaint Queue</h1>
+          <p class="page-sub" id="officeSub">Loading workspace…</p>
+          <!-- Element kept accessible for compact screens / tabs; main navigation is also in sidebar -->
+          <div id="scopeTabs" style="margin-top:12px"></div>
+        </div>
+        <div style="background:#fff;border:1px solid var(--border);border-radius:9px;padding:8px 12px;font-size:11.5px;color:var(--muted);display:flex;align-items:center;gap:8px;max-width:360px">
+          <svg class="ic" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#3b82f6" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>
+          <span>Demo records (<code>is_official_kseb_ticket = 0</code>) from this database — not official KSEB WSS.</span>
+        </div>
+      </div>
+
+      <div class="stats-grid" id="statsRow"></div>
+
+      <div class="card">
+        <div class="card-head">
+          <div class="card-title">
+            <svg class="ic" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#475569" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+            Complaint Queue <span class="count-chip" id="queueCountChip">0</span>
+          </div>
+          <div style="display:flex;gap:8px;align-items:center">
+            <button class="btn btn-outline btn-sm" onclick="exportCsv()" title="Download the currently listed complaints as CSV (opens cleanly in Excel with Malayalam)">
+              <svg class="ic" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>
+              Export CSV
+            </button>
+          </div>
+        </div>
+
+        <div class="filter-strip">
+          <div class="filter-row">
+            <div class="search-box">
+              <svg class="ic search-l" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
+              <input type="text" id="searchInput" class="inp" placeholder="Search KSEB-… ID, consumer number, phone, caller name, place or complaint…" oninput="onSearchInput()">
+              <button id="searchClear" class="search-clear hidden" onclick="clearSearch()" title="Clear search">✕</button>
+              <span id="searchKbd" class="search-kbd">/</span>
+            </div>
+            <select id="statusFilter" class="inp" style="width:auto;min-width:165px;height:40px" onchange="App.status=this.value; renderNavChrome(); loadList()">
+              <option value="">All statuses</option>
+              <option value="registered">Registered</option>
+              <option value="assigned">Assigned to Staff</option>
+              <option value="in_progress">In Progress</option>
+              <option value="resolved">Resolved</option>
+              <option value="closed">Closed</option>
+            </select>
+            <select id="catFilter" class="inp" style="width:auto;min-width:185px;height:40px;max-width:260px" onchange="App.category=this.value; loadList()">
+              <option value="">All categories</option>
+            </select>
+            <button id="resetFiltersBtn" class="btn btn-ghost btn-sm hidden" style="height:38px" onclick="resetFilters()">Clear filters</button>
+          </div>
+          <div id="activeChips" class="active-chips hidden"></div>
+        </div>
+
+        <div class="tbl-wrap">
+          <table class="data">
+            <colgroup>
+              <col style="width:106px">
+              <col style="width:20%">
+              <col>
+              <col style="width:14%">
+              <col style="width:13%">
+              <col style="width:112px">
+              <col style="width:98px">
+            </colgroup>
+            <thead>
+              <tr>
+                <th>Reference</th>
+                <th>Caller &amp; Contact</th>
+                <th>Issue &amp; Complaint</th>
+                <th>Location</th>
+                <th>Section Office</th>
+                <th>Status</th>
+                <th style="text-align:right;padding-right:16px">Received</th>
+              </tr>
+            </thead>
+            <tbody id="rowsBody"></tbody>
+          </table>
+        </div>
+
+        <div class="tbl-foot">
+          <span id="tblFootLeft">Showing 0 complaints</span>
+          <span>Click any row to view caller transcript, assign staff &amp; update status</span>
+        </div>
+      </div>
+    </main>
   </div>
 </div>
 
-<!-- DETAIL MODAL -->
+<!-- ================= SLIDE-OVER DETAIL DRAWER ================= -->
 <div id="modalOverlay" onclick="if(event.target===this) closeModal()">
-  <div class="modal">
-    <div class="modal-head">
-      <div id="modalTitle" style="font-weight:700;font-size:17px">Complaint</div>
-      <button class="btn btn-gray btn-sm" onclick="closeModal()">✕ Close</button>
+  <div class="drawer" role="dialog" aria-modal="true" aria-label="Complaint details">
+    <div class="drawer-head" id="modalHead">
+      <div class="drawer-top-line">
+        <div style="min-width:0;flex:1;padding-right:8px">
+          <h2 class="drawer-id" id="modalTitle">Complaint Details</h2>
+          <div class="muted" id="drawerSub" style="font-size:12px;margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Loading…</div>
+        </div>
+        <div style="display:flex;align-items:center;gap:8px">
+          <div class="drawer-nav">
+            <button class="dn-btn" id="prevBtn" title="Previous complaint in current list" onclick="stepComplaint(-1)"><svg class="ic" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg></button>
+            <span class="dn-pos" id="dnPos">—</span>
+            <button class="dn-btn" id="nextBtn" title="Next complaint in current list" onclick="stepComplaint(1)"><svg class="ic" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg></button>
+          </div>
+          <button class="drawer-close" onclick="closeModal()" title="Close (Esc)">
+            <svg class="ic" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
+          </button>
+        </div>
+      </div>
+      <div class="drawer-tabs" id="drawerTabs"></div>
     </div>
-    <div class="modal-body" id="modalContent">Loading…</div>
+    <div class="drawer-body" id="modalContent">Loading…</div>
   </div>
 </div>
 
 <div id="toast"></div>
 
 <script>
+/* ================= Constants & Helpers ================= */
 var STATUS_LABELS = {
-  "registered": "Registered (New)",
-  "assigned": "Assigned to Staff",
-  "in_progress": "In Progress",
-  "resolved": "Resolved",
-  "closed": "Closed"
+  registered: "Registered",
+  assigned: "Assigned",
+  in_progress: "In Progress",
+  resolved: "Resolved",
+  closed: "Closed"
 };
-var QUICK_LOGINS = [
-  { u: "admin", p: "admin123", title: "Supervising Officer (All Offices)", sub: "Sees all 6 demo offices, unassigned pool, can assign complaints to any section" },
-  { u: "sec1", p: "kseb123", title: "SEC-01 · Thalassery North", sub: "Thalassery North, Logeshwaram, Neerkunnam, Palayam" },
-  { u: "sec2", p: "kseb123", title: "SEC-02 · Thalassery South", sub: "Thalassery South, Dharmadam, Chokli Road, Pokkunnu" },
-  { u: "sec3", p: "kseb123", title: "SEC-03 · Tellicherry Seaport", sub: "Tellicherry Town, Beach Road, Fort Road, Seaport" },
-  { u: "sec4", p: "kseb123", title: "SEC-04 · Anjarakandy", sub: "Anjarakandy, Kannavam, Mambalam" },
-  { u: "sec5", p: "kseb123", title: "SEC-05 · Pinarayi", sub: "Pinarayi, Keezhallur, Kadirur" },
-  { u: "sec6", p: "kseb123", title: "SEC-06 · Peravoor", sub: "Peravoor, Kanichar Road, Koottupuzha Road" }
+var STATUS_OPTIONS_LABEL = {
+  registered: "Registered (New)",
+  assigned: "Assigned to Staff",
+  in_progress: "In Progress",
+  resolved: "Resolved",
+  closed: "Closed"
+};
+
+var ICONS = {
+  layers: '<path d="m12 2 9 5-9 5-9-5 9-5z"/><path d="m3 12 9 5 9-5"/><path d="m3 17 9 5 9-5"/>',
+  inbox: '<polyline points="22 12 16 12 14 15 10 15 8 12 2 12"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/>',
+  building: '<rect x="4" y="2" width="16" height="20" rx="2"/><path d="M9 22v-4h6v4"/><path d="M8 6h.01M16 6h.01M12 6h.01M12 10h.01M8 10h.01M16 10h.01"/>',
+  shield: '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>',
+  globe: '<circle cx="12" cy="12" r="10"/><path d="M2 12h20"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/>',
+  file: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/>',
+  clock: '<circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>',
+  zap: '<polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>',
+  usercheck: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><polyline points="16 11 18 13 22 9"/>',
+  checkcircle: '<path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/>',
+  closebox: '<path d="M22 13V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v12c0 1.1.9 2 2 2h8"/><path d="m17 11 5 5m0-5-5 5"/>',
+  folder: '<path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>',
+  chev: '<polyline points="9 18 15 12 9 6"/>',
+  msg: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
+  code: '<polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/>',
+  phone: '<path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/>',
+  mic: '<path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2M12 19v4"/>',
+  pin: '<path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/>',
+  info: '<circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/>',
+  lock: '<rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>',
+  user: '<path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>'
+};
+
+function icon(name, size, color) {
+  var p = ICONS[name] || ICONS.file;
+  var st = color ? ' style="color:' + color + '"' : '';
+  return '<svg class="ic" width="' + (size || 16) + '" height="' + (size || 16) + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"' + st + '>' + p + '</svg>';
+}
+
+var QUICK_ACCOUNTS = [
+  { u: "sec1", p: "kseb123", n: 1, name: "Thalassery North", col: "#eff6ff", fg: "#1d4ed8" },
+  { u: "sec2", p: "kseb123", n: 2, name: "Thalassery South", col: "#f0fdf4", fg: "#15803d" },
+  { u: "sec3", p: "kseb123", n: 3, name: "Tellicherry Seaport", col: "#ecfeff", fg: "#0e7490" },
+  { u: "sec4", p: "kseb123", n: 4, name: "Anjarakandy", col: "#fefce8", fg: "#a16207" },
+  { u: "sec5", p: "kseb123", n: 5, name: "Pinarayi", col: "#f5f3ff", fg: "#6d28d9" },
+  { u: "sec6", p: "kseb123", n: 6, name: "Peravoor", col: "#fdf2f8", fg: "#be185d" }
 ];
 
-var App = { token: "", user: null, offices: [], scope: "office", officeId: "", status: "", category: "", q: "" };
+var AVATAR_PALETTE = [
+  { bg: "#dbeafe", fg: "#1e40af" },
+  { bg: "#dcfce7", fg: "#166534" },
+  { bg: "#fef3c7", fg: "#92400e" },
+  { bg: "#ede9fe", fg: "#5b21b6" },
+  { bg: "#fce7f3", fg: "#9d174d" },
+  { bg: "#cffafe", fg: "#155e75" },
+  { bg: "#ffedd5", fg: "#9a3412" }
+];
+var OFFICE_DOTS = ["#2563eb", "#16a34a", "#0891b2", "#ca8a04", "#7c3aed", "#db2777"];
+
+var App = {
+  token: "", user: null, offices: [], scope: "office", officeId: "",
+  status: "", category: "", q: "", currentRows: [], categoriesCache: [], badges: {}
+};
 var storeFallback = {};
 var searchTimer = null;
+var activeComplaintCid = null;
+var drawerTab = "overview";
+var listReqSeq = 0;
 
 function storeSet(k, v) { storeFallback[k] = v; try { sessionStorage.setItem(k, v); } catch (e) {} }
 function storeGet(k) { try { var v = sessionStorage.getItem(k); if (v) return v; } catch (e) {} return storeFallback[k] || ""; }
@@ -239,23 +759,64 @@ function esc(s) {
     return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch];
   });
 }
+function safeJs(s) { return esc(String(s == null ? "" : s).replace(/\\/g, "").replace(/'/g, "")); }
+
+function cleanOfficeName(name) {
+  return String(name || "").replace(/\s*Demo Section\s*$/i, "").trim();
+}
+function officeCode(o) {
+  if (o && o.code) return o.code;
+  var id = o ? o.id : o;
+  return id ? ("SEC-" + ("0" + id).slice(-2)) : "SEC";
+}
+function officeDot(id) {
+  var idx = (Number(id) || 1) - 1;
+  return OFFICE_DOTS[((idx % OFFICE_DOTS.length) + OFFICE_DOTS.length) % OFFICE_DOTS.length];
+}
+
+function avatarInfo(name) {
+  var s = String(name || "?").trim();
+  var parts = s.split(/\s+/).filter(Boolean);
+  var initials = parts.length >= 2 ? (parts[0][0] + parts[1][0]).toUpperCase() : s.slice(0, 2).toUpperCase();
+  var h = 0;
+  for (var i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0;
+  var pal = AVATAR_PALETTE[h % AVATAR_PALETTE.length];
+  return { text: initials || "U", bg: pal.bg, fg: pal.fg };
+}
 
 function fmtDate(iso) {
   if (!iso) return "—";
-  try { return new Date(iso).toLocaleString("en-IN", { hour12: false, day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" }); }
-  catch (e) { return iso; }
+  var d = new Date(iso);
+  if (isNaN(d.getTime())) return String(iso);
+  return d.toLocaleDateString("en-IN", { day: "2-digit", month: "short" }) + ", " +
+    d.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", hour12: false });
+}
+function timeAgo(iso) {
+  if (!iso) return "";
+  var d = new Date(iso);
+  if (isNaN(d.getTime())) return "";
+  var diff = Math.max(0, (Date.now() - d.getTime()) / 1000);
+  if (diff < 45) return "just now";
+  if (diff < 3600) return Math.floor(diff / 60) + "m ago";
+  if (diff < 86400) return Math.floor(diff / 3600) + "h ago";
+  return Math.floor(diff / 86400) + "d ago";
 }
 
-function statusBadge(s, label) {
-  var cls = "s-" + s;
-  return '<span class="pill ' + cls + '">' + esc(label || STATUS_LABELS[s] || s) + "</span>";
+function statusBadge(st, labelOverride) {
+  var key = STATUS_LABELS[st] ? st : "registered";
+  var lbl = labelOverride || STATUS_LABELS[st] || st || "Unknown";
+  return '<span class="pill p-' + esc(key) + '"><span class="pill-dot"></span>' + esc(lbl) + "</span>";
 }
 
-function toast(msg) {
-  var t = document.getElementById("toast");
-  t.textContent = msg;
-  t.style.display = "block";
-  setTimeout(function () { t.style.display = "none"; }, 2800);
+function toast(msg, kind) {
+  var box = document.getElementById("toast");
+  box.textContent = "";
+  var el = document.createElement("div");
+  el.className = "toast-msg t-" + (kind || "info");
+  var ico = kind === "error" ? "info" : (kind === "success" ? "checkcircle" : "info");
+  el.innerHTML = icon(ico, 17, kind === "error" ? "#f87171" : (kind === "success" ? "#4ade80" : "#60a5fa")) + '<span style="flex:1">' + esc(msg) + "</span>";
+  box.appendChild(el);
+  setTimeout(function () { if (el.parentNode) el.parentNode.removeChild(el); }, kind === "error" ? 5200 : 3400);
 }
 
 async function api(path, method, body, skipAuthRedirect) {
@@ -269,9 +830,9 @@ async function api(path, method, body, skipAuthRedirect) {
     cache: "no-store"
   });
   var data = null;
-  try { data = await r.json(); } catch (e) { data = { ok: false, error: "Server returned non-JSON (" + r.status + ")" }; }
+  try { data = await r.json(); } catch (e) { data = { ok: false, error: "Server returned non-JSON response (" + r.status + ")" }; }
   if (r.status === 401 && !skipAuthRedirect && path.indexOf("/api/officer/login") === -1) {
-    forceLogin("Session expired — please sign in again.");
+    forceLogin("Your session has expired. Please sign in again.");
     var err0 = new Error(data.error || "Please sign in");
     err0.status = 401;
     throw err0;
@@ -285,18 +846,28 @@ async function api(path, method, body, skipAuthRedirect) {
   return data;
 }
 
-/* ------------------- Login ------------------- */
+/* ================= Login ================= */
+function togglePassVisible() {
+  var el = document.getElementById("loginPass");
+  el.type = el.type === "password" ? "text" : "password";
+}
+
 function renderQuickLogins() {
-  var h = "";
-  for (var i = 0; i < QUICK_LOGINS.length; i++) {
-    var q = QUICK_LOGINS[i];
-    var border = i === 0 ? ' style="border-color:#93c5fd;background:#eff6ff"' : "";
-    h += '<button class="quick-card"' + border + ' onclick="quickLogin(\'' + q.u + '\',\'' + q.p + '\')">' +
-      '<div style="font-weight:700;color:#0b2545">' + esc(q.title) + '</div>' +
-      '<div class="muted">' + esc(q.sub) + '</div>' +
-      '<div class="muted" style="margin-top:3px">User: <code>' + esc(q.u) + '</code> · Pass: <code>' + esc(q.p) + '</code></div>' +
-      "</button>";
+  var h = '<button type="button" class="quick-card admin-card" onclick="quickLogin(\'admin\',\'admin123\')">' +
+    '<div class="q-ico" style="width:38px;height:38px;background:#1d4ed8;color:#fff">' + icon("shield", 19) + '</div>' +
+    '<div style="flex:1"><div class="q-title" style="font-size:13.5px">Supervising Officer · All Offices</div>' +
+    '<div class="q-sub">All 6 demo section offices · Cross-office reassignment</div></div>' +
+    '<div class="q-sub mono" style="font-weight:700;color:#1d4ed8;background:#dbeafe;padding:3px 8px;border-radius:6px">admin</div></button>';
+  h += '<div class="quick-grid">';
+  for (var i = 0; i < QUICK_ACCOUNTS.length; i++) {
+    var a = QUICK_ACCOUNTS[i];
+    var codeNum = ("0" + a.n).slice(-2);
+    h += '<button type="button" class="quick-card" onclick="quickLogin(\'' + a.u + '\',\'' + a.p + '\')">' +
+      '<div class="q-ico" style="background:' + a.col + ';color:' + a.fg + '">' + codeNum + '</div>' +
+      '<div style="min-width:0"><div class="q-title">' + esc(a.name) + '</div>' +
+      '<div class="q-sub">Username: <span class="mono" style="font-size:10.5px;color:#475569">' + a.u + '</span></div></div></button>';
   }
+  h += '</div>';
   document.getElementById("quickLogins").innerHTML = h;
 }
 
@@ -310,16 +881,24 @@ async function doLogin() {
   var u = document.getElementById("loginUser").value;
   var p = document.getElementById("loginPass").value;
   var errEl = document.getElementById("loginErr");
+  var btn = document.getElementById("loginBtn");
   errEl.classList.add("hidden");
+  btn.disabled = true;
+  var oldTxt = btn.textContent;
+  btn.textContent = "Signing you in…";
   try {
     var res = await api("/api/officer/login", "POST", { username: u, password: p }, true);
     App.token = res.token;
     App.user = res.user;
+    App.offices = res.offices || [];
     storeSet("officer_token", App.token);
     afterLoginInit();
   } catch (e) {
-    errEl.textContent = e.message || "Login failed.";
+    errEl.innerHTML = icon("info", 15, "#dc2626") + "<span>" + esc(e.message || "Login failed.") + "</span>";
     errEl.classList.remove("hidden");
+  } finally {
+    btn.disabled = false;
+    btn.textContent = oldTxt;
   }
 }
 
@@ -327,6 +906,7 @@ async function doLogout() {
   try { await api("/api/officer/logout", "POST", {}); } catch (e) {}
   storeDel("officer_token");
   forceLogin("");
+  toast("You have been signed out.", "info");
 }
 
 function forceLogin(msg) {
@@ -337,52 +917,221 @@ function forceLogin(msg) {
   document.getElementById("loginView").classList.remove("hidden");
   closeModal();
   var errEl = document.getElementById("loginErr");
-  if (msg) { errEl.textContent = msg; errEl.classList.remove("hidden"); }
-  else { errEl.classList.add("hidden"); }
+  if (msg) {
+    errEl.innerHTML = icon("info", 15, "#dc2626") + "<span>" + esc(msg) + "</span>";
+    errEl.classList.remove("hidden");
+  } else {
+    errEl.classList.add("hidden");
+  }
 }
 
 function afterLoginInit() {
-  App.scope = App.user.role === "super_admin" ? "all" : "office";
+  var isSuper = App.user && App.user.role === "super_admin";
+  App.scope = isSuper ? "all" : "office";
   App.officeId = "";
   App.status = "";
   App.category = "";
   App.q = "";
   document.getElementById("searchInput").value = "";
   document.getElementById("statusFilter").value = "";
+  document.getElementById("catFilter").innerHTML = '<option value="">All categories</option>';
   document.getElementById("loginView").classList.add("hidden");
   document.getElementById("appView").classList.remove("hidden");
-  document.getElementById("whoAmI").textContent = App.user.full_name + " (" + (App.user.role === "super_admin" ? "Supervising Officer" : "Section Officer") + ")";
+
+  var dispName = isSuper ? "Supervising Officer" : cleanOfficeName(App.user.section_office_name) || App.user.username;
+  document.getElementById("whoAmI").innerHTML = '<div class="user-name">' + esc(dispName) + '</div>';
+  var av = avatarInfo(dispName);
+  var ta = document.getElementById("topAvatar");
+  ta.textContent = av.text;
+  ta.style.background = av.bg;
+  ta.style.color = av.fg;
+
+  renderPageHeading();
+  renderNavChrome();
   loadList();
 }
 
-/* ------------------- Dashboard & List ------------------- */
+/* ================= Sidebar, Nav & Page Heading ================= */
+function renderNavChrome() {
+  if (!App.user) return;
+  var isSuper = App.user.role === "super_admin";
+  var b = App.badges || {};
+  var h = '<div class="sb-group-label" style="padding-top:4px">Workspace</div>';
+
+  if (isSuper) {
+    h += sbBtn("all", "globe", "All Complaints", b.all || 0, false);
+    h += sbBtn("unassigned", "inbox", "Unassigned Pool", b.unassigned || 0, true);
+    h += '<div class="sb-group-label">Section Offices (6)</div>';
+    var offices = App.offices || [];
+    for (var i = 0; i < offices.length; i++) {
+      var o = offices[i];
+      var active = App.scope === "office" && String(App.officeId) === String(o.id);
+      h += '<button class="sb-item' + (active ? ' active' : '') + '" onclick="selectOffice(' + o.id + ')" title="' + esc(o.name) + '">' +
+        '<span class="sb-office-code">SEC-' + ("0" + o.id).slice(-2) + '</span>' +
+        '<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(cleanOfficeName(o.name)) + '</span></button>';
+    }
+  } else {
+    var myName = cleanOfficeName(App.user.section_office_name) || "My Section Office";
+    h += '<div class="sb-myoffice-card" style="margin-bottom:12px">' +
+      '<div style="font-size:10px;font-weight:700;letter-spacing:.6px;color:#7dd3fc;text-transform:uppercase;margin-bottom:5px">Your Assigned Office</div>' +
+      '<div style="color:#f8fafc;font-weight:700;font-size:13px">' + esc(myName) + '</div>' +
+      '<div style="color:#94a3b8;font-size:11px;margin-top:3px">Officer login: <code style="color:#cbd5e1">' + esc(App.user.username) + '</code></div></div>';
+
+    var myActive = App.scope !== "unassigned";
+    h += '<button class="sb-item' + (myActive ? ' active' : '') + '" onclick="selectMyOffice()">' + icon("building", 16) + '<span>My Section Office</span><span class="sb-badge">' + (b.my_office != null ? b.my_office : "") + '</span></button>';
+    h += sbBtn("unassigned", "inbox", "Unassigned Pool", b.unassigned || 0, true);
+  }
+
+  h += '<div class="sb-group-label">Shortcuts by Status</div>';
+  var statLinks = [
+    { k: "registered", lbl: "New / Registered" },
+    { k: "in_progress", lbl: "In Progress" },
+    { k: "resolved", lbl: "Resolved" }
+  ];
+  for (var j = 0; j < statLinks.length; j++) {
+    var sl = statLinks[j];
+    var act = App.status === sl.k;
+    h += '<button class="sb-item' + (act ? ' active' : '') + '" onclick="quickFilterStatus(\'' + sl.k + '\')">' +
+      '<span class="pill-dot" style="width:7px;height:7px;background:' + (sl.k === "registered" ? "#3b82f6" : sl.k === "in_progress" ? "#f97316" : "#22c55e") + '"></span>' +
+      '<span>' + sl.lbl + '</span></button>';
+  }
+
+  document.getElementById("sidebarNav").innerHTML = h;
+}
+
+function sbBtn(scopeKey, icoName, label, countVal, amber) {
+  var active = App.scope === scopeKey && !App.officeId && !(scopeKey === "office");
+  if (App.user && App.user.role !== "super_admin" && scopeKey === "unassigned") active = App.scope === "unassigned";
+  if (scopeKey === "all") active = App.scope === "all" && !App.officeId;
+  if (scopeKey === "unassigned") active = App.scope === "unassigned";
+  var onclick = scopeKey === "all" ? "setScope('all')" : "setScope('unassigned')";
+  return '<button class="sb-item' + (active ? ' active' : '') + '" onclick="' + onclick + '">' + icon(icoName, 16) +
+    '<span>' + esc(label) + '</span>' +
+    (countVal !== undefined && countVal !== "" ? '<span class="sb-badge' + (amber && countVal > 0 ? ' amber' : '') + '">' + countVal + '</span>' : "") + '</button>';
+}
+
 function renderTabs() {
   var isSuper = App.user.role === "super_admin";
-  var h = "";
+  var h = '<div class="scope-pills">';
   if (isSuper) {
-    h += '<button class="tab-btn ' + (App.scope === "all" ? "active" : "") + '" onclick="setScope(\'all\')">🌐 All Section Offices</button>';
-    h += '<button class="tab-btn ' + (App.scope === "unassigned" ? "active" : "") + '" onclick="setScope(\'unassigned\')">📥 Unassigned Pool</button>';
-    h += '<label class="muted" style="margin-left:6px">Specific office:</label> <select onchange="onPickOffice(this.value)"><option value="">Select office…</option>';
-    for (var i = 0; i < App.offices.length; i++) {
-      var o = App.offices[i];
-      var sel = String(o.id) === String(App.officeId) ? " selected" : "";
-      h += '<option value="' + o.id + '"' + sel + ">SEC-0" + o.id + " · " + esc(o.name) + "</option>";
-    }
-    h += "</select>";
+    h += '<button class="scope-pill' + (App.scope === "all" ? ' active' : '') + '" onclick="setScope(\'all\')">All Section Offices</button>';
+    h += '<button class="scope-pill' + (App.scope === "unassigned" ? ' active' : '') + '" onclick="setScope(\'unassigned\')">Unassigned Pool (' + ((App.badges || {}).unassigned || 0) + ')</button>';
   } else {
-    h += '<button class="tab-btn ' + (App.scope === "office" ? "active" : "") + '" onclick="setScope(\'office\')">📋 My Section Office (' + esc(App.user.section_office_name || "") + ")</button>";
-    h += '<button class="tab-btn ' + (App.scope === "unassigned" ? "active" : "") + '" onclick="setScope(\'unassigned\')">📥 Unassigned Pool (claimable)</button>';
+    h += '<button class="scope-pill' + (App.scope !== "unassigned" ? ' active' : '') + '" onclick="selectMyOffice()">My Section Office</button>';
+    h += '<button class="scope-pill' + (App.scope === "unassigned" ? ' active' : '') + '" onclick="setScope(\'unassigned\')">Unassigned Pool (' + ((App.badges || {}).unassigned || 0) + ')</button>';
   }
+  h += '</div>';
   document.getElementById("scopeTabs").innerHTML = h;
 }
 
-function setScope(s) { App.scope = s; App.officeId = ""; loadList(); }
-function onPickOffice(v) { App.officeId = v; App.scope = v ? "office" : "all"; loadList(); }
+function setScope(s) {
+  App.scope = s;
+  App.officeId = "";
+  document.getElementById("sidebar").classList.remove("open");
+  renderPageHeading();
+  renderNavChrome();
+  renderTabs();
+  loadList();
+}
+
+function selectMyOffice() {
+  App.scope = "office";
+  App.officeId = "";
+  document.getElementById("sidebar").classList.remove("open");
+  renderPageHeading();
+  renderNavChrome();
+  renderTabs();
+  loadList();
+}
+
+function selectOffice(id) {
+  App.scope = "office";
+  App.officeId = String(id);
+  document.getElementById("sidebar").classList.remove("open");
+  renderPageHeading();
+  renderNavChrome();
+  renderTabs();
+  loadList();
+}
+
+function quickFilterStatus(st) {
+  App.status = st;
+  document.getElementById("statusFilter").value = st;
+  document.getElementById("sidebar").classList.remove("open");
+  renderNavChrome();
+  loadList();
+}
+
+function toggleSidebar() {
+  document.getElementById("sidebar").classList.toggle("open");
+}
+
+function renderPageHeading() {
+  if (!App.user) return;
+  var isSuper = App.user.role === "super_admin";
+  var title = "", sub = "", crumb = "";
+  if (isSuper) {
+    if (App.scope === "unassigned") {
+      title = "Unassigned Pool";
+      sub = "Complaints not yet mapped to a section office — assign them to one of the 6 demo section offices.";
+      crumb = "Unassigned Pool";
+    } else if (App.officeId) {
+      var found = (App.offices || []).filter(function (x) { return String(x.id) === String(App.officeId); })[0];
+      title = found ? cleanOfficeName(found.name) + " Section" : "Section Office";
+      sub = found ? ("Areas served: " + found.area_text + "  ·  Filtered to this section office.") : "Filtered to selected section office.";
+      crumb = found ? cleanOfficeName(found.name) : "Section Office";
+    } else {
+      title = "All Section Offices";
+      sub = "Overview of complaints across all 6 demo section offices. Search or filter below to find specific tickets.";
+      crumb = "All Complaints";
+    }
+  } else {
+    var myName = cleanOfficeName(App.user.section_office_name) || "My Section Office";
+    if (App.scope === "unassigned") {
+      title = "Unassigned Pool";
+      sub = "Unassigned complaints you can view. Saving an update assigns the complaint to " + myName + ".";
+      crumb = "Unassigned Pool";
+    } else {
+      title = myName;
+      sub = "My Section Office (" + App.user.username + ") — complaints assigned to your section office.";
+      crumb = "My Section Office";
+    }
+  }
+  document.getElementById("officeTitle").textContent = title;
+  document.getElementById("officeSub").textContent = sub;
+  document.getElementById("crumbTitle").textContent = crumb;
+  renderTabs();
+}
+
+/* ================= List & Filters ================= */
+function renderSkeletonRows() {
+  var h = "";
+  for (var i = 0; i < 6; i++) {
+    h += '<tr><td><div class="skel" style="width:80px"></div></td>' +
+      '<td><div class="skel" style="width:130px;margin-bottom:6px"></div><div class="skel" style="width:90px"></div></td>' +
+      '<td><div class="skel" style="width:140px;margin-bottom:6px"></div><div class="skel" style="width:200px"></div></td>' +
+      '<td><div class="skel" style="width:120px"></div></td>' +
+      '<td><div class="skel" style="width:110px"></div></td>' +
+      '<td><div class="skel" style="width:80px;border-radius:99px;height:22px"></div></td>' +
+      '<td><div class="skel" style="width:85px;margin-left:auto"></div></td></tr>';
+  }
+  document.getElementById("rowsBody").innerHTML = h;
+}
 
 function onSearchInput() {
   App.q = document.getElementById("searchInput").value;
+  document.getElementById("searchClear").classList.toggle("hidden", !App.q);
+  document.getElementById("searchKbd").classList.toggle("hidden", !!App.q);
   if (searchTimer) clearTimeout(searchTimer);
-  searchTimer = setTimeout(function () { loadList(); }, 250);
+  searchTimer = setTimeout(function () { loadList(true); }, 240);
+}
+
+function clearSearch() {
+  App.q = "";
+  document.getElementById("searchInput").value = "";
+  document.getElementById("searchClear").classList.add("hidden");
+  document.getElementById("searchKbd").classList.remove("hidden");
+  loadList();
 }
 
 function resetFilters() {
@@ -390,223 +1139,479 @@ function resetFilters() {
   document.getElementById("searchInput").value = "";
   document.getElementById("statusFilter").value = "";
   document.getElementById("catFilter").value = "";
+  document.getElementById("searchClear").classList.add("hidden");
+  document.getElementById("searchKbd").classList.remove("hidden");
   loadList();
 }
 
-async function loadList() {
+function renderFilterState() {
+  var hasF = !!(App.q || App.status || App.category);
+  document.getElementById("resetFiltersBtn").classList.toggle("hidden", !hasF);
+  var chips = "";
+  if (App.q) chips += '<span class="f-chip">Search: “' + esc(App.q.length > 28 ? App.q.slice(0, 28) + "…" : App.q) + '”<button onclick="clearSearch()">×</button></span>';
+  if (App.status) chips += '<span class="f-chip">Status: ' + esc(STATUS_LABELS[App.status] || App.status) + '<button onclick="App.status=\'\';document.getElementById(\'statusFilter\').value=\'\';loadList()">×</button></span>';
+  if (App.category) chips += '<span class="f-chip">Category: ' + esc(App.category) + '<button onclick="App.category=\'\';document.getElementById(\'catFilter\').value=\'\';loadList()">×</button></span>';
+  var ac = document.getElementById("activeChips");
+  ac.innerHTML = chips;
+  ac.classList.toggle("hidden", !hasF);
+}
+
+async function loadList(silent) {
+  if (!App.user) return;
+  var seq = ++listReqSeq;
+  renderFilterState();
+  if (!silent && !App.currentRows.length) renderSkeletonRows();
   try {
-    var qs = "?scope=" + encodeURIComponent(App.scope) + "&q=" + encodeURIComponent(App.q) +
-      "&status=" + encodeURIComponent(App.status) + "&category=" + encodeURIComponent(App.category) +
-      "&office_id=" + encodeURIComponent(App.officeId);
+    var qs = "?scope=" + encodeURIComponent(App.scope) +
+      "&office_id=" + encodeURIComponent(App.officeId || "") +
+      "&q=" + encodeURIComponent(App.q || "") +
+      "&status=" + encodeURIComponent(App.status || "") +
+      "&category=" + encodeURIComponent(App.category || "") + "&limit=300";
     var d = await api("/api/officer/dashboard" + qs, "GET");
-    App.offices = d.offices || App.offices || [];
+    if (seq !== listReqSeq || !App.user) return; // Ignore out-of-order responses
 
-    // Office banner
-    var isSuper = App.user.role === "super_admin";
-    if (isSuper) {
-      if (App.scope === "unassigned") {
-        document.getElementById("officeTitle").textContent = "Unassigned Pool — complaints not yet mapped to a section office";
-        document.getElementById("officeSub").textContent = "Assign them to one of the 6 demo section offices from inside Open → Update.";
-      } else if (App.scope === "office" && App.officeId) {
-        var found = App.offices.filter(function (x) { return String(x.id) === String(App.officeId); })[0];
-        document.getElementById("officeTitle").textContent = found ? found.name : "Selected Office";
-        document.getElementById("officeSub").textContent = found ? ("Areas: " + found.area_text + " (Demo office)") : "";
-      } else {
-        document.getElementById("officeTitle").textContent = "All Section Offices — overall complaint view";
-        document.getElementById("officeSub").textContent = "All 6 demo section offices combined (use search bar above to find specific complaints).";
-      }
-    } else {
-      if (App.scope === "unassigned") {
-        document.getElementById("officeTitle").textContent = "Unassigned Pool — claim complaints for your section office";
-        document.getElementById("officeSub").textContent = "Open a complaint and save to assign it to " + (App.user.section_office_name || "your office") + ".";
-      } else {
-        document.getElementById("officeTitle").textContent = App.user.section_office_name || "My Section Office";
-        document.getElementById("officeSub").textContent = "Section Officer Desk — complaints assigned to your section office (" + App.user.username + ")";
-      }
-    }
-
+    if (d.offices && d.offices.length) App.offices = d.offices;
+    App.badges = d.badges || App.badges;
+    App.currentRows = d.complaints || [];
+    renderNavChrome();
     renderTabs();
 
-    // Stats cards (click to filter):
-    var st = d.stats || {};
-    var cards = [
-      { key: "", label: "Total in view", val: st.total || 0, col: "#0b2545" },
-      { key: "registered", label: "New / Registered", val: st.registered || 0, col: "#1d4ed8" },
-      { key: "assigned", label: "Assigned", val: st.assigned || 0, col: "#b45309" },
-      { key: "in_progress", label: "In Progress", val: st.in_progress || 0, col: "#c2410c" },
-      { key: "resolved", label: "Resolved", val: st.resolved || 0, col: "#15803d" },
-      { key: "closed", label: "Closed", val: st.closed || 0, col: "#475569" }
-    ];
-    var sh = "";
-    for (var i = 0; i < cards.length; i++) {
-      var c = cards[i];
-      sh += '<div class="stat ' + (App.status === c.key ? "active" : "") + '" onclick="App.status=\'' + c.key + '\';document.getElementById(\'statusFilter\').value=\'' + c.key + '\';loadList()">' +
-        '<div class="n" style="color:' + c.col + '">' + c.val + '</div><div class="l">' + c.label + "</div></div>";
-    }
-    document.getElementById("statsRow").innerHTML = sh;
-
-    // Category dropdown options preserving current selection:
+    // Category dropdown preserve selection even when current filter excludes it
+    var cats = (d.categories || []).slice();
+    if (App.category && cats.indexOf(App.category) === -1) cats.unshift(App.category);
     var ch = '<option value="">All categories</option>';
-    var cats = d.categories || [];
-    for (var j = 0; j < cats.length; j++) {
-      ch += '<option value="' + esc(cats[j]) + '"' + (cats[j] === App.category ? " selected" : "") + ">" + esc(cats[j]) + "</option>";
+    for (var c = 0; c < cats.length; c++) {
+      ch += '<option value="' + esc(cats[c]) + '"' + (cats[c] === App.category ? ' selected' : '') + '>' + esc(cats[c]) + "</option>";
     }
     document.getElementById("catFilter").innerHTML = ch;
 
-    var cs = d.complaints || [];
-    if (!cs.length) {
-      document.getElementById("rowsBody").innerHTML = '<tr><td colspan="9" class="muted" style="padding:24px;text-align:center">No complaints match your search/filter in this view.<br>Try clearing filters or click <b>🧪 Simulate Samvaad Complaint</b> above.</td></tr>';
-      return;
-    }
-    var rowsHtml = "";
-    for (var k = 0; k < cs.length; k++) {
-      var r = cs[k];
-      rowsHtml += '<tr class="row">' +
-        '<td><span class="ref-id">' + esc(r.complaint_id) + "</span></td>" +
-        '<td class="mono">' + (r.consumer_number ? esc(r.consumer_number) : '<span class="muted">—</span>') + "</td>" +
-        "<td><b>" + esc(r.complaint_category || "—") + "</b>" + (r.subcategory ? '<div class="muted">' + esc(r.subcategory) + "</div>" : "") + "</td>" +
-        "<td>" + esc(r.caller_name || "Caller") + '<div class="mono muted">' + esc(r.contact_number || "") + "</div></td>" +
-        "<td>" + esc(r.location || "—") + "</td>" +
-        "<td>" + esc(r.section_office_name || "Unassigned") + "</td>" +
-        "<td>" + statusBadge(r.status, r.status_label) + "</td>" +
-        '<td class="muted">' + esc(fmtDate(r.created_at)) + "</td>" +
-        '<td><button class="btn btn-sm" onclick="openDetail(\'' + esc(r.complaint_id) + '\')">Open</button></td>' +
-        "</tr>";
-    }
-    document.getElementById("rowsBody").innerHTML = rowsHtml;
+    renderStats(d.stats || {});
+    renderRows();
+
+    var now = new Date();
+    document.getElementById("lastSyncLabel").textContent = "Synced " + now.toLocaleTimeString("en-IN", { hour12: false }) + " · auto-refresh on";
   } catch (e) {
-    document.getElementById("rowsBody").innerHTML = '<tr><td colspan="9" style="color:#b91c1c;padding:18px">Error loading complaints: ' + esc(e.message) + "</td></tr>";
+    if (seq !== listReqSeq) return;
+    if (e && e.status === 401) return;
+    document.getElementById("rowsBody").innerHTML =
+      '<tr><td colspan="7"><div class="empty-box"><div class="empty-ic">' + icon("info", 26) + '</div><div class="empty-title">Could not load complaints</div>' +
+      '<p class="empty-desc">' + esc(e.message || "Connection error") + '</p><button class="btn btn-outline btn-sm" onclick="loadList()">Try again</button></div></td></tr>';
+  }
+}
+
+function renderStats(st) {
+  var cards = [
+    { key: "", label: "Total in view", val: st.total || 0, ico: "folder", col: "#334155", bg: "#f1f5f9" },
+    { key: "registered", label: "New / Registered", val: st.registered || 0, ico: "file", col: "#2563eb", bg: "#eff6ff" },
+    { key: "assigned", label: "Assigned", val: st.assigned || 0, ico: "usercheck", col: "#b45309", bg: "#fef3c7" },
+    { key: "in_progress", label: "In Progress", val: st.in_progress || 0, ico: "zap", col: "#c2410c", bg: "#ffedd5" },
+    { key: "resolved", label: "Resolved", val: st.resolved || 0, ico: "checkcircle", col: "#16a34a", bg: "#dcfce7" },
+    { key: "closed", label: "Closed", val: st.closed || 0, ico: "closebox", col: "#64748b", bg: "#f1f5f9" }
+  ];
+  var h = "";
+  for (var i = 0; i < cards.length; i++) {
+    var c = cards[i];
+    var isAct = App.status === c.key && c.key !== "";
+    h += '<button type="button" class="stat-card' + (isAct ? ' active' : '') + '" style="--sc:' + c.col + '" onclick="App.status=\'' + c.key + '\';document.getElementById(\'statusFilter\').value=\'' + c.key + '\';renderNavChrome();renderStats({' +
+      'total:' + (st.total || 0) + ',registered:' + (st.registered || 0) + ',assigned:' + (st.assigned || 0) + ',in_progress:' + (st.in_progress || 0) + ',resolved:' + (st.resolved || 0) + ',closed:' + (st.closed || 0) +
+      '});loadList(true)">' +
+      '<div class="stat-top"><span class="stat-icon" style="background:' + c.bg + ';color:' + c.col + '">' + icon(c.ico, 16) + '</span>' + (isAct ? '<span style="font-size:10.5px;font-weight:700;color:' + c.col + '">Active</span>' : '') + '</div>' +
+      '<div class="stat-val">' + c.val + '</div><div class="stat-lbl">' + c.label + '</div></button>';
+  }
+  document.getElementById("statsRow").innerHTML = h;
+}
+
+function renderRows() {
+  var cs = App.currentRows || [];
+  document.getElementById("queueCountChip").textContent = cs.length;
+  document.getElementById("tblFootLeft").textContent = "Showing " + cs.length + " complaint" + (cs.length === 1 ? "" : "s") + ((App.q || App.status || App.category) ? " (filtered)" : "");
+
+  if (!cs.length) {
+    var hasF = !!(App.q || App.status || App.category);
+    document.getElementById("rowsBody").innerHTML =
+      '<tr><td colspan="7"><div class="empty-box">' +
+      '<div class="empty-ic">' + icon(hasF ? "file" : "inbox", 26) + '</div>' +
+      '<div class="empty-title">' + (hasF ? "No complaints match your filters" : "No complaints in this view yet") + '</div>' +
+      '<p class="empty-desc">' + (hasF ? "Try a different consumer number, phone, name or place — or clear the active filters." : "Complaints registered by your Samvaad agent appear here automatically. You can also simulate a test complaint to preview the workflow.") + '</p>' +
+      (hasF ? '<button class="btn btn-outline btn-sm" onclick="resetFilters()">Clear filters</button> ' : '') +
+      '<button class="btn btn-soft-blue btn-sm" onclick="simulateComplaint()">+ Simulate Test Complaint</button></div></td></tr>';
+    return;
+  }
+
+  var h = "";
+  for (var i = 0; i < cs.length; i++) {
+    var r = cs[i];
+    var cidJs = safeJs(r.complaint_id);
+    var av = avatarInfo(r.caller_name || r.contact_number || "?");
+    var soid = r.section_office_id;
+    var officeHtml = soid
+      ? '<span class="office-tag" title="' + esc(r.section_office_name) + '"><span class="office-dot" style="background:' + officeDot(soid) + '"></span><span class="lbl">' + esc(cleanOfficeName(r.section_office_name)) + '</span></span>'
+      : '<span class="office-none">Unassigned</span>';
+    var cnStr = r.consumer_number
+      ? ('<span class="c-cn mono" title="Consumer Number: ' + esc(r.consumer_number) + '">' + esc(r.consumer_number) + '</span>')
+      : '';
+    var descPreview = r.description || r.subcategory || "";
+    h += '<tr class="data-row" tabindex="0" onclick="openDetail(\'' + cidJs + '\')" onkeydown="if(event.key===\'Enter\')openDetail(\'' + cidJs + '\')">' +
+      '<td><span class="ref-id">' + esc(r.complaint_id) + '</span><div class="muted" style="font-size:10.5px;margin-top:3px">' + esc(timeAgo(r.created_at) || "") + '</div></td>' +
+      '<td><div class="caller-cell"><span class="avatar" style="width:30px;height:30px;font-size:10.5px;background:' + av.bg + ';color:' + av.fg + '">' + esc(av.text) + '</span>' +
+      '<div style="min-width:0;flex:1;overflow:hidden"><span class="c-name" title="' + esc(r.caller_name || "Caller") + '">' + esc(r.caller_name || "Caller") + '</span>' +
+      '<span class="c-phone mono">' + esc(r.contact_number || "No phone") + '</span>' + cnStr + '</div></div></td>' +
+      '<td><span class="cat-title" title="' + esc(r.complaint_category) + '">' + esc(r.complaint_category || "General complaint") + '</span>' +
+      (descPreview ? '<span class="cat-desc ml" title="' + esc(descPreview) + '">' + esc(descPreview) + '</span>' : '') + '</td>' +
+      '<td><span class="loc-cell ml" title="' + esc(r.location || "") + '">' + esc(r.location || "—") + '</span></td>' +
+      '<td>' + officeHtml + '</td>' +
+      '<td>' + statusBadge(r.status, STATUS_LABELS[r.status] || r.status) + '</td>' +
+      '<td style="text-align:right;padding-right:16px;white-space:nowrap"><div style="font-size:11.5px;font-weight:600;color:#334155" class="num">' + esc(fmtDate(r.created_at).split(",")[0] || "") + '</div><div class="muted num" style="font-size:11px">' + esc(fmtDate(r.created_at).split(",")[1] ? fmtDate(r.created_at).split(",")[1].trim() : "") + '</div></td>' +
+      '</tr>';
+  }
+  document.getElementById("rowsBody").innerHTML = h;
+}
+
+function refreshNow(btn) {
+  var ic = document.getElementById("refreshIcon");
+  if (ic) ic.style.animation = "spin .6s linear";
+  loadList(true).then(function () {
+    if (ic) ic.style.animation = "";
+    toast("Complaint list refreshed.", "info");
+  });
+}
+setInterval(function () {
+  if (!App.user || document.getElementById("appView").classList.contains("hidden")) return;
+  if (document.getElementById("modalOverlay").style.display === "flex") return;
+  if (document.activeElement && document.activeElement.id === "searchInput" && document.activeElement.value !== App.q) return;
+  loadList(true);
+}, 15000);
+
+function exportCsv() {
+  var rows = App.currentRows || [];
+  if (!rows.length) { toast("There are no complaints to export in the current view.", "error"); return; }
+  var head = ["complaint_id", "consumer_number", "complaint_category", "subcategory", "caller_name", "contact_number", "location", "section_office_name", "status", "assigned_to_name", "created_at"];
+  function csvCell(v) { return '"' + String(v == null ? "" : v).replace(/"/g, '""') + '"'; }
+  var lines = [head.map(csvCell).join(",")];
+  for (var i = 0; i < rows.length; i++) {
+    var r = rows[i];
+    lines.push(head.map(function (k) { return csvCell(r[k]); }).join(","));
+  }
+  try {
+    var blob = new Blob(["\uFEFF" + lines.join("\r\n")], { type: "text/csv;charset=utf-8;" });
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement("a");
+    a.href = url;
+    a.download = "complaints_" + new Date().toISOString().slice(0, 10) + ".csv";
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(function () { try { URL.revokeObjectURL(url); } catch (e) {} }, 2000);
+    toast("Exported " + rows.length + " complaints to CSV.", "success");
+  } catch (e) {
+    toast("Browser blocked file download in this preview. Try opening the page directly.", "error");
   }
 }
 
 async function simulateComplaint() {
   try {
     var d = await api("/api/officer/demo-sample", "POST", { office_id: App.officeId || 0 });
-    toast("✔ Sample complaint " + d.complaint_id + " created in " + (d.office_name || "Unassigned"));
+    toast("Sample complaint " + d.complaint_id + " created" + (d.office_name ? " in " + cleanOfficeName(d.office_name) : "") + ".", "success");
     App.q = "";
     document.getElementById("searchInput").value = "";
-    if (App.scope === "unassigned") { App.scope = App.user.role === "super_admin" ? "all" : "office"; App.officeId = ""; }
-    await loadList();
+    if (App.scope === "unassigned") {
+      if (App.user.role === "super_admin") { App.scope = "all"; App.officeId = ""; }
+      else { App.scope = "office"; App.officeId = ""; }
+      renderPageHeading();
+    }
+    await loadList(true);
     await openDetail(d.complaint_id);
   } catch (e) {
-    toast("Could not create sample: " + e.message);
+    toast("Could not create sample complaint: " + e.message, "error");
   }
 }
 
-/* ------------------- Detail & Update Modal ------------------- */
+/* ================= Detail Drawer ================= */
+var currentDetail = null;
+
 async function openDetail(cid) {
+  activeComplaintCid = cid;
+  drawerTab = "overview";
   document.getElementById("modalOverlay").style.display = "flex";
-  document.getElementById("modalTitle").textContent = cid + " — Complaint Details";
-  document.getElementById("modalContent").textContent = "Loading…";
+  document.body.style.overflow = "hidden";
+  document.getElementById("modalTitle").textContent = cid;
+  document.getElementById("drawerSub").textContent = "Loading complaint details…";
+  updateDrawerNav(cid);
+  document.getElementById("drawerTabs").innerHTML = "";
+  document.getElementById("modalContent").innerHTML =
+    '<div class="d-card"><div class="skel" style="width:40%;height:16px;margin-bottom:14px"></div><div class="skel" style="width:90%;height:42px;margin-bottom:12px"></div><div class="skel" style="width:70%;height:16px"></div></div>' +
+    '<div class="d-card"><div class="skel" style="width:50%;height:16px;margin-bottom:14px"></div><div class="skel" style="width:100%;height:110px"></div></div>';
   try {
     var d = await api("/api/officer/complaints/" + encodeURIComponent(cid), "GET");
+    if (activeComplaintCid !== cid) return;
+    currentDetail = d.complaint;
     renderDetail(d.complaint);
+    updateDrawerNav(cid);
   } catch (e) {
-    document.getElementById("modalContent").innerHTML = '<div class="err-box">' + esc(e.message) + "</div>";
+    document.getElementById("drawerTabs").innerHTML = "";
+    document.getElementById("modalContent").innerHTML =
+      '<div class="d-card"><div class="err-box" style="margin:0">' + icon("lock", 16, "#dc2626") + '<span>' + esc(e.message || "Could not open complaint") + '</span></div>' +
+      '<div style="margin-top:12px"><button class="btn btn-outline btn-sm" onclick="closeModal()">Close</button></div></div>';
   }
 }
 
 function closeModal() {
   document.getElementById("modalOverlay").style.display = "none";
+  document.body.style.overflow = "";
+  activeComplaintCid = null;
+}
+
+function setDrawerTab(t) {
+  drawerTab = t;
+  var ids = { overview: "dtab-overview", transcript: "dtab-transcript", raw: "dtab-raw" };
+  for (var k in ids) {
+    if (ids.hasOwnProperty(k)) {
+      var el = document.getElementById(ids[k]);
+      if (el) el.style.display = (k === t) ? "" : "none";
+    }
+  }
+  renderDrawerTabs();
+}
+
+function renderDrawerTabs() {
+  if (!currentDetail) return;
+  var c = currentDetail;
+  var hasTx = !!(c.call_log && (c.call_log.transcript_text || c.call_log.summary));
+  var tCount = (c.transcriptCountLabel || (hasTx ? "Transcript ready" : "Call info"));
+  document.getElementById("drawerTabs").innerHTML =
+    '<button class="dtab-btn' + (drawerTab === "overview" ? ' active' : '') + '" onclick="setDrawerTab(\'overview\')">' + icon("file", 14) + 'Overview &amp; Actions</button>' +
+    '<button class="dtab-btn' + (drawerTab === "transcript" ? ' active' : '') + '" onclick="setDrawerTab(\'transcript\')">' + icon("phone", 14) + 'Call Transcript' + (hasTx ? ' <span class="count-chip" style="background:#dcfce7;color:#166534">✓</span>' : '') + '</button>' +
+    '<button class="dtab-btn' + (drawerTab === "raw" ? ' active' : '') + '" onclick="setDrawerTab(\'raw\')">' + icon("code", 14) + 'Raw Data</button>';
+}
+
+function sectionCard(titleInner, bodyHtml) {
+  return '<section class="d-card">' + (titleInner ? '<h3 class="d-card-title">' + titleInner + '</h3>' : '') + bodyHtml + '</section>';
+}
+
+function updateDrawerNav(cid) {
+  var list = App.currentRows || [];
+  var idx = -1;
+  for (var i = 0; i < list.length; i++) { if (list[i].complaint_id === cid) { idx = i; break; } }
+  var posEl = document.getElementById("dnPos");
+  var pb = document.getElementById("prevBtn"), nb = document.getElementById("nextBtn");
+  if (idx === -1) {
+    posEl.textContent = "";
+    pb.disabled = true; nb.disabled = true;
+  } else {
+    posEl.textContent = (idx + 1) + "/" + list.length;
+    pb.disabled = idx <= 0;
+    nb.disabled = idx >= list.length - 1;
+  }
+}
+
+function stepComplaint(delta) {
+  var list = App.currentRows || [];
+  var cid = currentDetail && currentDetail.complaint_id;
+  var idx = -1;
+  for (var i = 0; i < list.length; i++) { if (list[i].complaint_id === cid) { idx = i; break; } }
+  var nxt = idx + delta;
+  if (idx !== -1 && nxt >= 0 && nxt < list.length) openDetail(list[nxt].complaint_id);
 }
 
 function renderDetail(c) {
-  var h = "";
-  h += '<div style="margin-bottom:12px">' + statusBadge(c.status, c.status_label) +
-    ' <span class="muted">is_official_kseb_ticket = ' + c.is_official_kseb_ticket + " (project DB record, not official WSS)</span></div>";
+  currentDetail = c;
+  document.getElementById("modalTitle").textContent = c.complaint_id;
+  document.getElementById("drawerSub").textContent = (c.complaint_category || "Complaint") + (c.location ? " · " + c.location : "");
+  updateDrawerNav(c.complaint_id);
+  renderDrawerTabs();
 
-  h += '<div class="kv-grid">' +
-    '<div class="kv"><div class="k">Consumer Number</div><div class="v mono">' + esc(c.consumer_number || "Not given") + "</div></div>" +
-    '<div class="kv"><div class="k">Category</div><div class="v">' + esc(c.complaint_category || "—") + "</div></div>" +
-    '<div class="kv"><div class="k">Subcategory</div><div class="v">' + esc(c.subcategory || "—") + "</div></div>" +
-    '<div class="kv"><div class="k">Caller Name</div><div class="v">' + esc(c.caller_name || "Not given") + "</div></div>" +
-    '<div class="kv"><div class="k">Contact Phone</div><div class="v mono">' + esc(c.contact_number || "—") + "</div></div>" +
-    '<div class="kv"><div class="k">Section Office</div><div class="v">' + esc(c.section_office_name) + "</div></div>" +
-    '<div class="kv"><div class="k">Assigned Field Staff</div><div class="v">' + esc(c.assigned_to_name || "—") + "</div></div>" +
-    '<div class="kv"><div class="k">Complaint Time (UTC)</div><div class="v">' + esc(c.created_at) + "</div></div>" +
-    '<div class="kv full" style="grid-column:1/-1"><div class="k">Location</div><div class="v">' + esc(c.location || "—") + "</div></div>" +
-    '<div class="kv" style="grid-column:1/-1"><div class="k">Complaint Description</div><div class="v" style="white-space:pre-wrap;font-weight:500">' + esc(c.description || "—") + "</div></div>" +
-    "</div>";
+  var ov = ""; // Overview pane HTML (built from self-contained <section> blocks)
 
-  // Update form:
-  h += '<div class="sect"><h3>✏️ Update Complaint Status &amp; Assignment</h3>';
+  ov += sectionCard("", '<div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px">' +
+    '<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">' + statusBadge(c.status, STATUS_LABELS[c.status] || c.status) +
+    '<span class="muted" style="font-size:12px">Received ' + esc(fmtDate(c.created_at)) + '</span></div>' +
+    '<span class="muted mono" style="font-size:11px">Demo ref · is_official_kseb_ticket = ' + esc(c.is_official_kseb_ticket) + '</span></div>');
+
+  var kvBody = '<div class="kv-grid">' +
+    '<div><div class="kv-k">Consumer Number</div><div class="kv-v">' + (c.consumer_number ? '<span class="mono" style="font-size:13px">' + esc(c.consumer_number) + '</span>' : '<span class="muted" style="font-weight:500">Not given (public / line fault)</span>') + '</div></div>' +
+    '<div><div class="kv-k">Complaint Category</div><div class="kv-v">' + esc(c.complaint_category || "—") + '</div></div>' +
+    '<div><div class="kv-k">Caller Name</div><div class="kv-v">' + esc(c.caller_name || "Not given") + '</div></div>' +
+    '<div><div class="kv-k">Contact Phone</div><div class="kv-v">' + (c.contact_number ? '<span class="mono" style="font-size:13px">' + esc(c.contact_number) + '</span>' : "—") + '</div></div>' +
+    (c.subcategory ? '<div class="span-2"><div class="kv-k">Subcategory</div><div class="kv-v">' + esc(c.subcategory) + '</div></div>' : '') +
+    '<div class="span-2"><div class="kv-k">Location / Area</div><div class="kv-v ml" style="display:flex;align-items:flex-start;gap:6px">' + icon("pin", 15, "#ef4444") + '<span>' + esc(c.location || "Not provided") + '</span></div></div>' +
+    '</div>' +
+    '<div style="margin-top:14px"><div class="kv-k" style="margin-bottom:6px">Complaint Description</div><div class="quote-box ml">' + esc(c.description || "No description recorded.") + '</div></div>';
+  ov += sectionCard(icon("phone", 14) + 'Caller &amp; Complaint Details', kvBody);
+
+  // Update & assignment form body:
+  var formHtml = "";
   if (c.can_update_status === false) {
-    h += '<div class="muted">This complaint belongs to another section office — only viewing info shared with you is restricted.</div></div>';
+    formHtml = '<div class="muted" style="font-size:13px">This complaint belongs to another section office. Only the Supervising Officer (admin) can reassign it.</div>';
   } else {
-    h += '<div class="form-grid">';
-    h += '<div><label>Status</label><select id="mStatus">';
-    for (var key in STATUS_LABELS) {
-      if (STATUS_LABELS.hasOwnProperty(key)) {
-        h += '<option value="' + key + '"' + (key === c.status ? " selected" : "") + ">" + STATUS_LABELS[key] + "</option>";
+    var autoFlag = (c.section_office_id === null && !c.can_assign_any_office) ? "true" : "false";
+    formHtml += '<div style="margin-bottom:14px"><div class="form-lbl">Quick status actions</div><div class="quick-status-row">' +
+      quickStatusBtn(c.complaint_id, "registered", "New", c.status, "#3b82f6") +
+      quickStatusBtn(c.complaint_id, "assigned", "Assigned", c.status, "#f59e0b") +
+      quickStatusBtn(c.complaint_id, "in_progress", "In Progress", c.status, "#f97316") +
+      quickStatusBtn(c.complaint_id, "resolved", "Resolved", c.status, "#22c55e") +
+      quickStatusBtn(c.complaint_id, "closed", "Closed", c.status, "#64748b") +
+      '</div></div>';
+
+    var statusOpts = "";
+    for (var sKey in STATUS_OPTIONS_LABEL) {
+      if (STATUS_OPTIONS_LABEL.hasOwnProperty(sKey)) {
+        statusOpts += '<option value="' + sKey + '"' + (sKey === c.status ? ' selected' : '') + '>' + STATUS_OPTIONS_LABEL[sKey] + '</option>';
       }
     }
-    h += "</select></div>";
-
+    var officeField = "";
     if (c.can_assign_any_office) {
-      h += '<div><label>Section Office Assignment (Supervising Officer)</label><select id="mOffice"><option value="0">Unassigned</option>';
+      var offOpts = '<option value="0"' + (c.section_office_id ? "" : " selected") + '>Unassigned (No section)</option>';
       for (var oi = 0; oi < App.offices.length; oi++) {
         var oo = App.offices[oi];
-        var sel = c.section_office_id === oo.id ? " selected" : "";
-        h += '<option value="' + oo.id + '"' + sel + ">SEC-0" + oo.id + " · " + esc(oo.name) + "</option>";
+        offOpts += '<option value="' + oo.id + '"' + (Number(c.section_office_id) === Number(oo.id) ? " selected" : "") + ">" + esc(officeCode(oo)) + " · " + esc(cleanOfficeName(oo.name)) + "</option>";
       }
-      h += "</select></div>";
+      officeField = '<div><label class="form-lbl" for="mOffice">Section Office Assignment</label><select id="mOffice" class="inp">' + offOpts + '</select></div>';
     } else {
-      h += "<div><label>Your Section Office</label><input type='text' value='" + esc(c.section_office_id ? c.section_office_name : App.user.section_office_name + " (auto-assigned on save)") + "' disabled></div>";
+      var targetName = c.section_office_id ? cleanOfficeName(c.section_office_name) : (cleanOfficeName(App.user.section_office_name) + " (auto on save)");
+      officeField = '<div><label class="form-lbl">Section Office</label><input type="text" class="inp" value="' + esc(targetName) + '" disabled></div>';
     }
 
-    h += '<div><label>Assign Field Staff / Line Inspector</label><input id="mStaff" type="text" value="' + esc(c.assigned_to_name || "") + '" placeholder="e.g. LI Ramesh, gang 1"></div>';
-    h += '<div><label>Officer Remark / Action Note</label><input id="mRemark" type="text" placeholder="Visited spot, lineman sent, meter checked…"></div>';
-    h += '<div class="full"><button class="btn btn-teal" onclick="saveDetailUpdate(\'' + esc(c.complaint_id) + '\',' + (c.section_office_id === null && !c.can_assign_any_office ? "true" : "false") + ')">💾 Save Update</button> <span class="muted">Changes are logged in history below.</span></div>';
-    h += "</div></div>";
+    formHtml += '<div class="form-2">' +
+      '<div><label class="form-lbl" for="mStatus">Status</label><select id="mStatus" class="inp">' + statusOpts + '</select></div>' +
+      officeField +
+      '<div class="span-2"><label class="form-lbl" for="mStaff">Assigned Field Staff / Line Inspector</label>' +
+      '<input id="mStaff" type="text" class="inp" value="' + esc(c.assigned_to_name || "") + '" placeholder="e.g. Line Inspector Ramesh — Gang 2"></div>' +
+      '<div class="span-2"><label class="form-lbl" for="mRemark">Officer Remark / Action Note</label>' +
+      '<input id="mRemark" type="text" class="inp" placeholder="e.g. Visited site, lineman dispatched, fuse replaced…" onkeydown="if(event.key===\'Enter\')saveDetailUpdate(\'' + safeJs(c.complaint_id) + '\', ' + autoFlag + ')"></div>' +
+      '<div class="span-2" style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px">' +
+      '<span class="muted" style="font-size:11.5px">Changes are recorded in History with your username.</span>' +
+      '<button id="mSaveBtn" class="btn btn-primary" onclick="saveDetailUpdate(\'' + safeJs(c.complaint_id) + '\', ' + autoFlag + ')">Save Update</button></div>' +
+      '</div>';
   }
+  ov += sectionCard(icon("zap", 14) + 'Update Status &amp; Assignment', formHtml);
 
-  // Linked Samvaad call transcript:
-  h += '<div class="sect"><h3>📞 Caller Call Info &amp; Transcript</h3>';
-  if (c.call_log) {
-    var cl = c.call_log;
-    h += '<div class="muted" style="margin-bottom:6px">Phone: <b>' + esc(cl.phone_number || "—") + "</b> · Duration: " + esc(cl.duration_seconds != null ? cl.duration_seconds + "s" : "—") + " · Status: " + esc(cl.call_status || "") + "</div>";
-    if (cl.summary) h += '<p style="margin:0 0 8px"><b>Summary:</b> ' + esc(cl.summary) + "</p>";
-    if (cl.transcript_text) h += '<div class="transcript">' + esc(cl.transcript_text) + "</div>";
-    if (!cl.transcript_text && !cl.summary) h += '<div class="muted">Linked call log saved; open transcript JSON below.</div>';
-  } else if (c.call_id) {
-    h += '<div class="muted">Call ID saved with complaint: <code>' + esc(c.call_id) + '</code> — post-call webhook log has not arrived yet (it arrives after the call ends).</div>';
-  } else {
-    h += '<div class="muted">No linked call ID on this complaint. (Tip: pass Samvaad call ID in tool param <code>call_id</code> to link transcripts here automatically!)</div>';
-  }
-  h += "</div>";
+  // Section office & staff summary card:
+  var crewBody = '<div class="kv-grid">' +
+    '<div><div class="kv-k">Current Section Office</div><div class="kv-v">' + (c.section_office_id ? esc(cleanOfficeName(c.section_office_name)) : '<span style="color:#b45309">Unassigned</span>') + '</div></div>' +
+    '<div><div class="kv-k">Assigned Field Staff</div><div class="kv-v">' + esc(c.assigned_to_name || "Not assigned yet") + '</div></div>' +
+    (c.remarks ? '<div class="span-2"><div class="kv-k">Latest Remarks</div><div class="kv-v" style="font-weight:500;white-space:pre-wrap">' + esc(c.remarks) + '</div></div>' : "") +
+    '</div>';
+  ov += sectionCard(icon("building", 14) + 'Current Assignment', crewBody);
 
-  // Related:
+  // Linked call quick summary card:
+  var callSummaryTxt = c.call_log
+    ? ("Transcript recorded · " + (c.call_log.duration_seconds != null ? Math.round(c.call_log.duration_seconds) + "s duration" : "webhook received"))
+    : (c.call_id ? ("Waiting for post-call webhook · ID " + esc(c.call_id)) : "No call ID linked on this complaint");
+  ov += sectionCard(icon("phone", 14) + 'Caller Call Transcript',
+    '<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">' +
+    '<div style="font-weight:600;font-size:13px;color:var(--text)">' + callSummaryTxt + '</div>' +
+    '<button class="btn btn-outline btn-sm" onclick="setDrawerTab(\'transcript\')">View Transcript →</button></div>');
+
+  // Related complaints:
   if (c.related && c.related.length) {
-    h += '<div class="sect"><h3>🔁 Other Complaints from Same Consumer / Phone</h3>';
+    var relHtml = "";
     for (var ri = 0; ri < c.related.length; ri++) {
       var rr = c.related[ri];
-      h += '<div style="margin-bottom:4px"><a href="#" onclick="openDetail(\'' + esc(rr.complaint_id) + '\');return false" style="color:#1d4ed8;font-weight:600">' + esc(rr.complaint_id) + "</a> — " + esc(rr.complaint_category || "") + ' <span class="muted">' + esc(rr.status) + " (" + esc(fmtDate(rr.created_at)) + ")</span></div>";
+      relHtml += '<div class="rel-item" onclick="openDetail(\'' + safeJs(rr.complaint_id) + '\')">' +
+        '<div><span class="ref-id">' + esc(rr.complaint_id) + '</span> <span style="font-weight:600;font-size:12.5px;margin-left:4px">' + esc(rr.complaint_category || "") + '</span><div class="muted" style="font-size:11.5px;margin-top:2px">' + esc(fmtDate(rr.created_at)) + '</div></div>' +
+        '<div style="display:flex;align-items:center;gap:6px">' + statusBadge(rr.status, STATUS_LABELS[rr.status] || rr.status) + icon("chev", 14, "#94a3b8") + '</div></div>';
     }
-    h += "</div>";
+    ov += sectionCard(icon("layers", 14) + 'Other Complaints from Same Consumer / Phone', relHtml);
   }
 
-  // History:
-  h += '<div class="sect"><h3>🕓 Status &amp; Assignment History</h3>';
+  // History card:
+  var histHtml = "";
   if (!c.history || !c.history.length) {
-    h += '<div class="muted">No officer updates yet. Initial status: registered.</div>';
+    histHtml = '<div class="muted" style="font-size:13px">No officer updates recorded yet. Initial status is Registered.</div>';
   } else {
-    h += '<ul class="timeline">';
+    var itemsHtml = "";
     for (var hi = 0; hi < c.history.length; hi++) {
       var hh = c.history[hi];
-      h += "<li><b>" + esc(STATUS_LABELS[hh.new_status] || hh.new_status) + "</b>" +
-        (hh.old_status && hh.old_status !== hh.new_status ? " (from " + esc(STATUS_LABELS[hh.old_status] || hh.old_status) + ")" : "") +
-        (hh.old_office_name !== hh.new_office_name ? " · Office: " + esc(hh.old_office_name) + " → <b>" + esc(hh.new_office_name) + "</b>" : "") +
-        (hh.remark ? '<div>“' + esc(hh.remark) + '”</div>' : "") +
-        '<div class="hist-time">' + esc(hh.changed_by) + " · " + esc(fmtDate(hh.created_at)) + "</div></li>";
+      var officeChanged = hh.old_office_name !== hh.new_office_name && (hh.old_office_name || hh.new_office_name);
+      itemsHtml += '<li class="tl-item' + (hi === 0 ? " first" : "") + '"><div class="tl-dot"></div>' +
+        '<div class="tl-head">' + (hh.old_status && hh.old_status !== hh.new_status ? '<span class="muted" style="font-weight:500">' + esc(STATUS_LABELS[hh.old_status] || hh.old_status) + '</span> → ' : '') +
+        '<b>' + esc(STATUS_LABELS[hh.new_status] || hh.new_status) + '</b></div>' +
+        (officeChanged ? '<div class="muted" style="font-size:12px;margin-top:3px">Section office: <b>' + esc(hh.old_office_name || "Unassigned") + '</b> → <b>' + esc(hh.new_office_name || "Unassigned") + '</b></div>' : "") +
+        (hh.remark ? '<div class="tl-remark">“' + esc(hh.remark) + '”</div>' : "") +
+        '<div class="tl-meta">' + esc(hh.changed_by) + ' · ' + esc(fmtDate(hh.created_at)) + '</div></li>';
     }
-    h += "</ul>";
+    histHtml = '<ul class="timeline">' + itemsHtml + '</ul>';
   }
-  h += "</div>";
+  ov += sectionCard(icon("clock", 14) + 'Status &amp; Assignment History', histHtml);
 
-  // Raw JSON for debugging:
-  h += '<div class="sect"><details><summary style="cursor:pointer;font-weight:600">Raw JSON sent by Samvaad</summary><div class="transcript" style="margin-top:8px">' + esc(JSON.stringify(c.raw || {}, null, 2)) + "</div></details></div>";
+  var txHtml = renderTranscriptPane(c);
+  var rawHtml = sectionCard("", '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px"><h3 class="d-card-title" style="margin:0">' + icon("code", 14) + 'Exact JSON received from Samvaad</h3>' +
+    '<button class="btn btn-outline btn-xs" onclick="copyRawJson()">Copy JSON</button></div>' +
+    '<pre class="raw-pre" id="rawJsonPre">' + esc(JSON.stringify(c.raw || {}, null, 2)) + '</pre>');
 
-  document.getElementById("modalContent").innerHTML = h;
+  var allHtml =
+    '<div id="dtab-overview" style="display:' + (drawerTab === "overview" ? "" : "none") + '">' + ov + '</div>' +
+    '<div id="dtab-transcript" style="display:' + (drawerTab === "transcript" ? "" : "none") + '">' + txHtml + '</div>' +
+    '<div id="dtab-raw" style="display:' + (drawerTab === "raw" ? "" : "none") + '">' + rawHtml + '</div>';
+
+  document.getElementById("modalContent").innerHTML = allHtml;
+}
+
+function quickStatusBtn(cid, st, label, current, dotCol) {
+  if (current === st) return '<span class="btn btn-xs btn-soft-blue" style="cursor:default">' + esc(label) + '</span>';
+  return '<button class="btn btn-xs btn-outline" onclick="quickSetStatus(\'' + safeJs(cid) + '\',\'' + st + '\')">' +
+    '<span style="width:6px;height:6px;border-radius:50%;background:' + dotCol + ';display:inline-block"></span>' + esc(label) + '</button>';
+}
+
+function renderTranscriptPane(c) {
+  var h = '<section class="d-card"><h3 class="d-card-title">' + icon("mic", 14) + 'Samvaad Voice Call &amp; Caller Transcript</h3>';
+  var cl = c.call_log;
+  if (cl) {
+    h += '<div class="call-meta-row">' +
+      '<div><div class="cm-k">Caller Phone</div><div class="cm-v mono">' + esc(cl.phone_number || c.contact_number || "—") + '</div></div>' +
+      '<div><div class="cm-k">Duration</div><div class="cm-v">' + (cl.duration_seconds != null ? esc(cl.duration_seconds) + " sec" : "—") + '</div></div>' +
+      '<div><div class="cm-k">Call Status</div><div class="cm-v">' + esc(cl.call_status || "Completed") + '</div></div>' +
+      '<div><div class="cm-k">Log Received</div><div class="cm-v">' + esc(fmtDate(cl.received_at)) + '</div></div></div>';
+
+    if (cl.recording_url) {
+      h += '<div style="margin-bottom:14px"><a class="btn btn-outline btn-sm" href="' + esc(cl.recording_url) + '" target="_blank" rel="noopener noreferrer">' + icon("phone", 13) + 'Open Call Recording ↗</a></div>';
+    }
+    if (cl.summary) {
+      h += '<div style="margin-bottom:14px"><div class="kv-k" style="margin-bottom:5px">AI Call Summary</div><div class="quote-box ml">' + esc(cl.summary) + '</div></div>';
+    }
+    if (cl.transcript_text) {
+      h += '<div class="kv-k" style="margin-bottom:10px">Conversation Transcript</div><div class="chat-list">' + renderChatBubbles(cl.transcript_text) + '</div>';
+    } else if (!cl.summary) {
+      h += '<div class="muted" style="font-size:13px">Call webhook log is linked and saved in SQLite, but no transcript field was found inside it. Check Raw Data for the exact JSON.</div>';
+    }
+  } else if (c.call_id) {
+    h += '<div class="empty-box" style="padding:30px 12px"><div class="empty-ic">' + icon("phone", 24) + '</div><div class="empty-title">Call transcript not arrived yet</div>' +
+      '<p class="empty-desc">Complaint was saved with call ID <code class="mono">' + esc(c.call_id) + '</code>. Samvaad sends post-call transcripts via <code class="mono">POST /webhook/call-logs</code> after the caller hangs up.</p></div>';
+  } else {
+    h += '<div class="empty-box" style="padding:30px 12px"><div class="empty-ic">' + icon("phone", 24) + '</div><div class="empty-title">No call ID linked</div>' +
+      '<p class="empty-desc">To see caller conversations automatically, add a tool parameter <code class="mono">call_id</code> in your Samvaad complaint tool mapped to the call ID variable.</p></div>';
+  }
+  h += "</section>";
+  return h;
+}
+
+function renderChatBubbles(text) {
+  var lines = String(text || "").split(/\r?\n/).filter(function (l) { return l.trim(); });
+  if (!lines.length) return '<div class="muted">Empty transcript.</div>';
+  var h = "";
+  for (var i = 0; i < lines.length; i++) {
+    var line = lines[i];
+    var who = "", body = line, role = "agent";
+    var m = line.match(/^\s*([^\s:：]{1,22})[:：]\s*([\s\S]*)$/);
+    if (m) {
+      who = m[1];
+      body = m[2];
+      var wl = who.toLowerCase();
+      if (wl.indexOf("user") !== -1 || wl.indexOf("caller") !== -1 || wl.indexOf("customer") !== -1 || wl.indexOf("human") !== -1) role = "caller";
+      else role = "agent";
+    } else {
+      role = i % 2 === 0 ? "agent" : "caller";
+    }
+    var wlbl = who.toLowerCase();
+    var niceCaller = (who && wlbl !== "user") ? ("Caller (" + who + ")") : "Caller";
+    var label = role === "caller" ? niceCaller : "Samvaad Voice Agent";
+    var avInner = role === "caller" ? icon("user", 14) : icon("mic", 14);
+    h += '<div class="bubble-row' + (role === "caller" ? " caller" : " b-agent") + '">' +
+      '<div class="b-avatar">' + avInner + '</div>' +
+      '<div class="bubble-wrap"><div class="b-who">' + esc(label) + '</div>' +
+      '<div class="b-body ml">' + esc(body) + '</div></div></div>';
+  }
+  return h;
 }
 
 async function saveDetailUpdate(cid, autoClaim) {
@@ -616,26 +1621,64 @@ async function saveDetailUpdate(cid, autoClaim) {
     remark: document.getElementById("mRemark").value
   };
   var offSel = document.getElementById("mOffice");
-  if (offSel) {
-    body.section_office_id = Number(offSel.value);
-  }
-  if (autoClaim && App.user && App.user.section_office_id) {
-    body.section_office_id = App.user.section_office_id;
-  }
+  if (offSel) body.section_office_id = Number(offSel.value);
+  if (autoClaim && App.user && App.user.section_office_id) body.section_office_id = App.user.section_office_id;
+
+  var btn = document.getElementById("mSaveBtn");
+  if (btn) { btn.disabled = true; btn.textContent = "Saving…"; }
   try {
     await api("/api/officer/complaints/" + encodeURIComponent(cid) + "/update", "POST", body);
-    toast("✔ Saved changes for " + cid);
+    toast("Saved changes for " + cid + ".", "success");
     await openDetail(cid);
-    await loadList();
+    await loadList(true);
   } catch (e) {
-    toast("Could not save: " + e.message);
+    toast("Could not save: " + e.message, "error");
+    if (btn) { btn.disabled = false; btn.textContent = "Save Update"; }
   }
 }
 
-// Close modal with Escape key
+async function quickSetStatus(cid, st) {
+  try {
+    await api("/api/officer/complaints/" + encodeURIComponent(cid) + "/update", "POST", { status: st });
+    toast(cid + " marked as " + (STATUS_LABELS[st] || st) + ".", "success");
+    await openDetail(cid);
+    await loadList(true);
+  } catch (e) {
+    toast("Could not update status: " + e.message, "error");
+  }
+}
+
+function copyRawJson(btn) {
+  try {
+    var txt = document.getElementById("rawJsonPre").textContent;
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(txt).then(function () { toast("Raw JSON copied to clipboard.", "success"); }).catch(function () { toast("Clipboard permission denied by browser.", "error"); });
+    } else {
+      toast("Clipboard API not available in this browser.", "error");
+    }
+  } catch (e) {}
+}
+
+// Global keyboard shortcuts: '/' focuses search, 'Escape' closes drawer / sidebar
 document.addEventListener("keydown", function (ev) {
-  if (ev.key === "Escape") closeModal();
+  if (ev.key === "Escape") {
+    closeModal();
+    document.getElementById("sidebar").classList.remove("open");
+    return;
+  }
+  if (ev.key === "/" && App.user) {
+    var tag = (document.activeElement && document.activeElement.tagName) || "";
+    if (tag !== "INPUT" && tag !== "TEXTAREA" && tag !== "SELECT") {
+      ev.preventDefault();
+      document.getElementById("searchInput").focus();
+    }
+  }
 });
+
+// Inject simple spin keyframe via CSSOM-safe style rule:
+var spinSt = document.createElement("style");
+spinSt.textContent = "@keyframes spin { to { transform: rotate(360deg); } }";
+document.head.appendChild(spinSt);
 
 renderQuickLogins();
 (function bootOfficer() {
