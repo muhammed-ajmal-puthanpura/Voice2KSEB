@@ -301,6 +301,13 @@ $env:SAMVAAD_MYSQL_DATABASE = "kseb_samvaad"              # default kseb_samvaad
 ```
 *(Tip: `services.msc` should show **MySQL80** / **MySQL84** service running. `$env:...` variables last only for that PowerShell window — reopen them whenever you open a fresh window.)*
 
+**Don't want to retype `$env:...` in every new PowerShell window? Use `.env` once instead:**
+Create a file named `.env` in the project folder (already in `.gitignore`, so Git will never upload it) with one line:
+```
+SAMVAAD_MYSQL_PASSWORD=YourMySQLRootPassword
+```
+Open it easily with Notepad: `notepad .env` -> type `SAMVAAD_MYSQL_PASSWORD=` followed by your real password -> press `Ctrl+S` -> close Notepad. Now `--check-mysql`, `migrate_to_mysql.py` and `python run_samvaad_backend.py --mysql` all pick it up automatically from any PowerShell window inside `Voice2KSEB`. *(If you still get `using password: NO`, it means this window had no password set — running `notepad .env` fixes it permanently.)*
+
 ### Step 3 — One-command check & auto-create `kseb_samvaad` tables
 ```powershell
 python run_samvaad_backend.py --check-mysql

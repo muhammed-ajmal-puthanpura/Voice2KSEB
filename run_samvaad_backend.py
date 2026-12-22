@@ -38,6 +38,32 @@ ROOT_DIR = Path(__file__).resolve().parent
 if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
+
+def load_dotenv_local(path: Path | None = None) -> None:
+    """Load optional .env file in project folder (already gitignored) so PowerShell users
+    don't have to re-run $env:SAMVAAD_MYSQL_PASSWORD in every new window.
+    Existing environment variables (like $env:...) always win over .env values.
+    """
+    p = path or (ROOT_DIR / ".env")
+    if not p.exists():
+        return
+    try:
+        for raw in p.read_text(encoding="utf-8-sig", errors="replace").splitlines():
+            line = raw.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            if line.startswith("export "):
+                line = line[len("export "):].strip()
+            k, v = line.split("=", 1)
+            k = k.strip()
+            v = v.strip()
+            if len(v) >= 2 and v[0] == v[-1] and v[0] in ("'", '"'):
+                v = v[1:-1]
+            if k and k.replace("_", "").isalnum():
+                os.environ.setdefault(k, v)
+    except Exception:
+        pass
+
 from samvaad_backend.db_backend import MySQLConfig, is_mysql  # noqa: E402
 from samvaad_backend.migration import (  # noqa: E402
     build_mysql_config_from_args,
@@ -48,6 +74,7 @@ from samvaad_backend.server import create_backend_server  # noqa: E402
 
 
 def main(argv: list[str] | None = None) -> int:
+    load_dotenv_local()
     parser = argparse.ArgumentParser(description="Standalone backend + DB for Samvaad KSEB voice agent")
     parser.add_argument("--host", default=os.environ.get("HOST", "0.0.0.0"), help="Bind address (default 0.0.0.0)")
     parser.add_argument("--port", type=int, default=int(os.environ.get("PORT", "8090")), help="Port (default 8090, or PORT env)")
@@ -126,15 +153,22 @@ def main(argv: list[str] | None = None) -> int:
         msg = str(exc)
         if mysql_cfg.password:
             msg = msg.replace(mysql_cfg.password, "****")
+        mysql_task = use_mysql or args.check_mysql or (args.migrate_from_sqlite is not None)
         print("=" * 76)
-        print("DATABASE STARTUP ERROR")
+        print("MYSQL CONNECTION ERROR" if mysql_task else "DATABASE STARTUP ERROR")
         print("  " + msg)
-        if use_mysql:
-            print("\nQuick fix checklist (PowerShell):")
-            print("  1) python -m pip install mysql-connector-python")
-            print("  2) Start MySQL80 in Windows Services (services.msc)")
-            print('  3) $env:SAMVAAD_MYSQL_PASSWORD = "YourRootPassword"')
-            print("  4) python run_samvaad_backend.py --check-mysql")
+        if "using password: NO" in msg:
+            print("\n>>> REASON: MySQL received an EMPTY password. SAMVAAD_MYSQL_PASSWORD is not set")
+            print(">>> in this PowerShell window (or in .env). '$env:' settings reset in new windows!")
+        elif "Access denied" in msg or "1045" in msg:
+            print("\n>>> REASON: Password was sent, but MySQL rejected it (wrong password or wrong user).")
+        if mysql_task:
+            print("\nQuick fix (run in THIS PowerShell window):")
+            print('  $env:SAMVAAD_MYSQL_PASSWORD = "YourRealMySQLRootPassword"')
+            print("  python run_samvaad_backend.py --check-mysql")
+            print("\n(Or save it once in .env so new PowerShell windows also work:)")
+            print("  notepad .env    -> put this 1 line inside and save: SAMVAAD_MYSQL_PASSWORD=YourRealPassword")
+            print("  .env is already in .gitignore so Git will never upload it.")
         print("=" * 76)
         return 1
 

@@ -772,6 +772,36 @@ class MySQLBackendSimulatedDriverTests(unittest.TestCase):
         self.assertEqual(mysql_statement("SELECT 1 WHERE a=? AND b=?"), "SELECT 1 WHERE a=%s AND b=%s")
         self.assertEqual(mysql_statement("INSERT OR IGNORE INTO t (a) VALUES (?)"), "INSERT IGNORE INTO t (a) VALUES (%s)")
 
+    def test_04_dotenv_file_loaded_only_when_env_not_already_set(self):
+        import os
+        from run_samvaad_backend import load_dotenv_local
+        from samvaad_backend.migration import build_mysql_config_from_args
+        env_file = Path(self.tmpdir.name) / ".env"
+        # utf-8-sig (Notepad BOM) + quoted password + comment line:
+        env_file.write_text("# mysql settings\nSAMVAAD_MYSQL_PASSWORD=\"MyPw@123\"\nSAMVAAD_MYSQL_DATABASE=kseb_from_dotenv\n", encoding="utf-8-sig")
+        old_pw = os.environ.pop("SAMVAAD_MYSQL_PASSWORD", None)
+        old_db = os.environ.pop("SAMVAAD_MYSQL_DATABASE", None)
+        try:
+            load_dotenv_local(env_file)
+            self.assertEqual(os.environ.get("SAMVAAD_MYSQL_PASSWORD"), "MyPw@123")
+            args_ns = types.SimpleNamespace()
+            cfg = build_mysql_config_from_args(args_ns)
+            self.assertEqual(cfg.password, "MyPw@123")
+            self.assertEqual(cfg.database, "kseb_from_dotenv")
+            # Explicit PowerShell $env: variable overrides .env value:
+            os.environ["SAMVAAD_MYSQL_PASSWORD"] = "FromPowerShell"
+            load_dotenv_local(env_file)
+            self.assertEqual(build_mysql_config_from_args(types.SimpleNamespace()).password, "FromPowerShell")
+        finally:
+            if old_pw is None:
+                os.environ.pop("SAMVAAD_MYSQL_PASSWORD", None)
+            else:
+                os.environ["SAMVAAD_MYSQL_PASSWORD"] = old_pw
+            if old_db is None:
+                os.environ.pop("SAMVAAD_MYSQL_DATABASE", None)
+            else:
+                os.environ["SAMVAAD_MYSQL_DATABASE"] = old_db
+
 
 if __name__ == "__main__":
     unittest.main()

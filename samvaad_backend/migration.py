@@ -27,6 +27,7 @@ def build_mysql_config_from_args(args: Any, password_override: str | None = None
         getattr(args, "mysql_password", None)
         or os.environ.get("SAMVAAD_MYSQL_PASSWORD")
         or os.environ.get("MYSQL_PASSWORD")
+        or os.environ.get("MYSQL_PWD")
         or ""
     )
     return MySQLConfig(
