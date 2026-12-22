@@ -349,19 +349,32 @@ class SamvaadBackendHandler(BaseHTTPRequestHandler):
                 self._send_json(200, out_status)
                 return
 
-            # 2c) Public consumer master lookup (read-only, Auth None by default) — Samvaad can look up
-            # a caller's consumer_number to confirm consumer_name, area and section office before registering.
+            # 2c) Public consumer master validation lookup (read-only, Auth None always) — Samvaad can verify
+            # a caller by full consumer_number, last 5 digits (last5, or short consumer_number), or phone number.
+            # Returns consumer_name, phone (plus phone_number), area and section_office_* fields when 1 match.
             if path in ("/consumers/lookup", "/api/consumers/lookup") and method in ("GET", "HEAD", "POST"):
                 srv = self.server  # type: ignore[assignment]
-                cn_val = (query.get("consumer_number") or query.get("consumerNumber") or [""])[0]
+                allowed_lk = (
+                    "consumer_number", "consumerNumber", "consumer_no",
+                    "last5", "last_five", "last_5", "consumer_last5", "last5digits",
+                    "phone", "phone_number", "contact_number", "contact_no", "mobile_number", "mobile",
+                    "area", "location", "place", "locality",
+                )
+                lk_data: dict[str, Any] = {}
+                for k in allowed_lk:
+                    vals = query.get(k) or []
+                    if vals and vals[0] is not None and str(vals[0]).strip() != "":
+                        lk_data[k] = vals[0]
                 if method == "POST" and raw_body:
                     try:
                         obj_c = json.loads(raw_body.decode("utf-8-sig", errors="replace") or "{}")
                         if isinstance(obj_c, dict):
-                            cn_val = obj_c.get("consumer_number") or obj_c.get("consumerNumber") or cn_val
+                            for k in allowed_lk:
+                                if k in obj_c and obj_c[k] is not None and str(obj_c[k]).strip() != "":
+                                    lk_data[k] = obj_c[k]
                     except Exception:
                         pass
-                self._send_json(200, consumers_db.public_lookup_consumer(srv.db_path, cn_val))
+                self._send_json(200, consumers_db.public_lookup_consumer(srv.db_path, lk_data))
                 return
 
             # 3) Read/list/lookup endpoints

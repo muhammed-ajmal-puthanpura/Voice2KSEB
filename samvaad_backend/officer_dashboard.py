@@ -1846,6 +1846,39 @@ function renderConsumersView() {
     '</div></div>';
   h += '</div>';
 
+  // Agent DB Validation Lookup (calls public /consumers/lookup, Auth None)
+  h += '<div class="card" style="margin-bottom:18px">' +
+    '<div class="card-head"><div class="card-title">' + icon("shield", 17) + 'Agent DB Validation Lookup <span class="count-chip">/consumers/lookup · Auth None</span></div></div>' +
+    '<div class="cons-pad">' +
+      '<div style="font-size:12.5px;color:#334155;line-height:1.55;margin-bottom:10px">' +
+        'This is the exact endpoint your Samvaad agent calls to check <b>consumer name</b> and <b>phone number</b> straight from the <b>consumers</b> table. ' +
+        'The agent can validate a caller using <b>any one</b> of: <b>full consumer number</b>, <b>last 5 digits</b> (<code class="cons-code-inline">last5</code>), or <b>phone number</b> (<code class="cons-code-inline">phone</code>). ' +
+        'Every match returns <code class="cons-code-inline">consumer_name</code> and <code class="cons-code-inline">phone</code>. Use <b>area</b> too to narrow down when multiple numbers share the same last 5 digits.' +
+      '</div>' +
+      '<div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:10px">' +
+        '<div style="flex:1;min-width:160px"><label class="form-lbl" for="consValCn">Full consumer number</label>' +
+          '<input id="consValCn" class="inp mono" placeholder="e.g. 6000500003" onkeydown="if(event.key===\'Enter\')runConsumerValidateCheck()"></div>' +
+        '<div style="flex:1;min-width:140px"><label class="form-lbl" for="consValLast5">Last 5 digits</label>' +
+          '<input id="consValLast5" class="inp mono" placeholder="e.g. 00003" onkeydown="if(event.key===\'Enter\')runConsumerValidateCheck()"></div>' +
+        '<div style="flex:1;min-width:160px"><label class="form-lbl" for="consValPhone">Phone number</label>' +
+          '<input id="consValPhone" class="inp mono" placeholder="e.g. 9440050003" onkeydown="if(event.key===\'Enter\')runConsumerValidateCheck()"></div>' +
+        '<div style="flex:1;min-width:160px"><label class="form-lbl" for="consValArea">Area (optional filter)</label>' +
+          '<input id="consValArea" class="inp" placeholder="e.g. Pinarayi" onkeydown="if(event.key===\'Enter\')runConsumerValidateCheck()"></div>' +
+      '</div>' +
+      '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">' +
+        '<button class="btn btn-primary" onclick="runConsumerValidateCheck()">Look up in DB</button>' +
+        '<button class="btn btn-outline" onclick="clearConsumerValidateCheck()">Clear</button>' +
+        '<button class="btn btn-ghost btn-sm" onclick="fillValDemo(\'phone\')">Fill demo phone 9440050003</button>' +
+        '<button class="btn btn-ghost btn-sm" onclick="fillValDemo(\'last5\')">Fill last-5 00003 (multi-match example)</button>' +
+      '</div>' +
+      '<div id="consValidateResult" style="margin-top:12px"></div>' +
+      '<div style="margin-top:12px;border-top:1px dashed #e2e8f0;padding-top:10px;font-size:11.5px;color:#475569;line-height:1.7">' +
+        '<b>Samvaad tool settings:</b> Method <b>GET</b> or <b>POST</b> &nbsp;·&nbsp; URL <code class="cons-code-inline">https://&lt;your-public-tunnel&gt;/consumers/lookup</code> &nbsp;·&nbsp; Auth <b>None</b><br>' +
+        'Send any ONE (or more) fields: <code class="cons-code-inline">consumer_number</code> (full or last 5 digits also works here), <code class="cons-code-inline">last5</code>, or <code class="cons-code-inline">phone</code> (also accepts <code class="cons-code-inline">phone_number</code>). All type <b>string</b>.<br>' +
+        'Fields for the agent: <code class="cons-code-inline">found</code>, <code class="cons-code-inline">verified</code> (true only for 1 unique match), <code class="cons-code-inline">multiple_matches</code>, <code class="cons-code-inline">consumer_name</code>, <code class="cons-code-inline">phone</code> (also as <code class="cons-code-inline">phone_number</code>), <code class="cons-code-inline">consumer_number</code>, <code class="cons-code-inline">section_office_short_name</code>, <code class="cons-code-inline">message_for_caller</code>.' +
+      '</div>' +
+    '</div></div>';
+
   // Consumers Master Table
   h += '<div class="card" style="margin-bottom:18px">' +
     '<div class="card-head">' +
@@ -1865,8 +1898,8 @@ function renderConsumersView() {
       '<button class="btn btn-outline btn-sm" onclick="refreshConsumersList()">Refresh</button>' +
     '</div></div>' +
     '<div class="tbl-wrap"><table class="cons-table">' +
-      '<thead><tr><th>Consumer Number</th><th>Consumer Name</th><th>Area</th><th>Section Office</th><th>Type</th>' + (isSuper ? '<th style="width:120px">Manage</th>' : '') + '</tr></thead>' +
-      '<tbody id="consTableBody"><tr><td colspan="' + (isSuper ? 6 : 5) + '" class="muted" style="padding:18px">Loading consumers…</td></tr></tbody>' +
+      '<thead><tr><th>Consumer Number</th><th>Consumer Name</th><th>Phone</th><th>Area</th><th>Section Office</th><th>Type</th>' + (isSuper ? '<th style="width:120px">Manage</th>' : '') + '</tr></thead>' +
+      '<tbody id="consTableBody"><tr><td colspan="' + (isSuper ? 7 : 6) + '" class="muted" style="padding:18px">Loading consumers…</td></tr></tbody>' +
     '</table></div>' +
     '<div class="tbl-foot"><span id="consFootLeft">Loading…</span><span>' + (isSuper ? 'Admin can add, edit, delete or import CSV below' : 'Read-only: only Supervising Officer (admin) can modify consumers') + '</span></div>' +
   '</div>';
@@ -2072,7 +2105,7 @@ async function loadConsumers(silent) {
     if (e && e.status === 401) return;
     var tb = document.getElementById("consTableBody");
     if (tb) {
-      var cols = App.user && App.user.role === "super_admin" ? 6 : 5;
+      var cols = App.user && App.user.role === "super_admin" ? 7 : 6;
       tb.innerHTML = '<tr><td colspan="' + cols + '" style="padding:20px;color:#b91c1c">Could not load consumers: ' + esc(e.message || "error") + '</td></tr>';
     }
   }
@@ -2082,7 +2115,7 @@ function renderConsumerRows() {
   var tb = document.getElementById("consTableBody");
   if (!tb || !App.user) return;
   var isSuper = App.user.role === "super_admin";
-  var cols = isSuper ? 6 : 5;
+  var cols = isSuper ? 7 : 6;
   var items = consState.items || [];
   var chip = document.getElementById("consCountChip");
   if (chip) chip.textContent = items.length;
@@ -2100,6 +2133,7 @@ function renderConsumerRows() {
     h += '<tr>' +
       '<td class="mono" style="font-weight:700;color:#0f172a">' + esc(r.consumer_number) + '</td>' +
       '<td>' + esc(r.consumer_name || "—") + '</td>' +
+      '<td class="mono">' + esc(r.phone || "—") + '</td>' +
       '<td>' + esc(r.area || "—") + '</td>' +
       '<td><span class="cons-code-inline" style="background:#e0f2fe;color:#075985">' + esc(r.section_office_code || "") + '</span> ' + esc(cleanOfficeName(r.section_office_name || "")) + '</td>' +
       '<td>' + (r.is_demo ? '<span style="font-size:11px;background:#fef3c7;color:#92400e;padding:2px 7px;border-radius:99px;font-weight:600">Demo</span>' : '<span style="font-size:11px;background:#dcfce7;color:#166534;padding:2px 7px;border-radius:99px;font-weight:600">Manual</span>') + '</td>';
@@ -2261,6 +2295,66 @@ function exportConsumersCsv() {
   var lines = [head.map(cc).join(",")];
   for (var i = 0; i < rows.length; i++) lines.push(head.map(function (k) { return cc(rows[i][k]); }).join(","));
   downloadTextFile("consumers_export.csv", "\uFEFF" + lines.join("\r\n"), "text/csv;charset=utf-8");
+}
+
+function fillValDemo(kind) {
+  var c = document.getElementById("consValCn"), l = document.getElementById("consValLast5"),
+      p = document.getElementById("consValPhone"), a = document.getElementById("consValArea");
+  if (c) c.value = ""; if (l) l.value = ""; if (p) p.value = ""; if (a) a.value = "";
+  if (kind === "phone" && p) p.value = "9440050003";
+  if (kind === "last5" && l) l.value = "00003";
+  runConsumerValidateCheck();
+}
+
+function clearConsumerValidateCheck() {
+  ["consValCn", "consValLast5", "consValPhone", "consValArea"].forEach(function (id) {
+    var el = document.getElementById(id); if (el) el.value = "";
+  });
+  var out = document.getElementById("consValidateResult"); if (out) out.innerHTML = "";
+}
+
+async function runConsumerValidateCheck() {
+  var cn = ((document.getElementById("consValCn") || {}).value || "").trim();
+  var l5 = ((document.getElementById("consValLast5") || {}).value || "").trim();
+  var ph = ((document.getElementById("consValPhone") || {}).value || "").trim();
+  var ar = ((document.getElementById("consValArea") || {}).value || "").trim();
+  var out = document.getElementById("consValidateResult");
+  if (!out) return;
+  if (!cn && !l5 && !ph) {
+    out.innerHTML = '<div class="cons-msg-box" style="background:#fffbeb;border-color:#fde68a;color:#92400e">Enter a consumer number, last 5 digits, OR phone number above.</div>';
+    return;
+  }
+  out.innerHTML = '<div class="muted" style="font-size:12px;padding:6px 0">Looking up in consumers DB…</div>';
+  try {
+    var parts = [];
+    if (cn) parts.push("consumer_number=" + encodeURIComponent(cn));
+    if (l5) parts.push("last5=" + encodeURIComponent(l5));
+    if (ph) parts.push("phone=" + encodeURIComponent(ph));
+    if (ar) parts.push("area=" + encodeURIComponent(ar));
+    var resp = await fetch("/consumers/lookup?" + parts.join("&"), { method: "GET", headers: { "Accept": "application/json" } });
+    var d = await resp.json();
+    var boxHtml = "";
+    if (d.found && d.verified) {
+      boxHtml = '<div class="cons-msg-box" style="background:#f0fdf4;border-color:#bbf7d0;color:#166534">' +
+        '<b>Verified (1 unique consumer in DB)</b> — Name: <b>' + esc(d.consumer_name || "—") + '</b> · Phone: <b>' + esc(d.phone || "—") +
+        '</b> · Consumer No: <b>' + esc(d.consumer_number) + '</b> · Area: ' + esc(d.area || "—") + ' · Office: ' + esc(d.section_office_short_name || d.section_office_name || "") +
+        '</div>';
+    } else if (d.multiple_matches) {
+      var listHtml = "";
+      var ms = d.matches || [];
+      for (var i = 0; i < ms.length; i++) {
+        listHtml += '<div style="font-size:12px;margin-top:4px">• <b class="mono">' + esc(ms[i].consumer_number) + '</b> — ' +
+          esc(ms[i].consumer_name || "—") + ' (' + esc(ms[i].area || "—") + ', phone ' + esc(ms[i].phone || "—") + ', ' + esc(ms[i].section_office_short_name || "") + ')</div>';
+      }
+      boxHtml = '<div class="cons-msg-box" style="background:#fffbeb;border-color:#fde68a;color:#92400e">' +
+        '<b>' + (d.match_count || ms.length) + ' consumers share this detail — agent should ask for area, phone or full number</b>' + listHtml + '</div>';
+    } else {
+      boxHtml = '<div class="cons-msg-box" style="background:#fff7ed;border-color:#fed7aa;color:#9a3412"><b>Not found (found = false)</b><br>' + esc(d.message_for_caller || "") + '</div>';
+    }
+    out.innerHTML = boxHtml + '<pre class="cons-pre">' + esc(JSON.stringify(d, null, 2)) + '</pre>';
+  } catch (e) {
+    out.innerHTML = '<div class="cons-msg-box" style="background:#fef2f2;border-color:#fecaca;color:#991b1b">Lookup failed: ' + esc(e.message || String(e)) + '</div>';
+  }
 }
 
 async function runFollowupCheck() {

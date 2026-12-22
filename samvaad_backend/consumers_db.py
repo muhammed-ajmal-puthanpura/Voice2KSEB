@@ -107,6 +107,23 @@ def ensure_consumers_schema(conn: Any) -> None:
         conn.execute(CONSUMERS_DDL_MYSQL)
     else:
         conn.executescript(CONSUMERS_DDL_SQLITE)
+    # Safety net for an existing `consumers` table created earlier without name/area/phone columns:
+    try:
+        cols = set(conn.table_columns("consumers"))
+    except Exception:
+        cols = set()
+    is_my = getattr(conn, "is_mysql", False)
+    defaults = {
+        "consumer_name": "VARCHAR(255) NOT NULL DEFAULT ''" if is_my else "TEXT NOT NULL DEFAULT ''",
+        "area": "VARCHAR(255) NOT NULL DEFAULT ''" if is_my else "TEXT NOT NULL DEFAULT ''",
+        "phone": "VARCHAR(32) NOT NULL DEFAULT ''" if is_my else "TEXT NOT NULL DEFAULT ''",
+    }
+    for col, decl in defaults.items():
+        if cols and col not in cols:
+            try:
+                conn.execute(f"ALTER TABLE consumers ADD COLUMN {col} {decl}")
+            except Exception:
+                pass
 
 
 def seed_demo_consumers(conn: Any) -> int:
@@ -279,35 +296,189 @@ def _consumer_public(r: Any, by_id: dict[int, dict[str, Any]]) -> dict[str, Any]
     }
 
 
-def public_lookup_consumer(target: Any, consumer_number: Any) -> dict[str, Any]:
-    p1, p2 = office_candidates_for_number(consumer_number)
+def _public_consumer_entry(r: Any, by_id: dict[int, dict[str, Any]]) -> dict[str, Any]:
+    cn = str(r["consumer_number"] or "")
+    digits_cn = re.sub(r"\D", "", cn)
+    ph = clean_str(r["phone"] or "")
+    info = _consumer_public(r, by_id)
+    code = info["section_office_code"]
+    short_name = str(info["section_office_name"] or "").replace(" Demo Section", "").strip()
+    return {
+        "consumer_number": cn,
+        "last5": digits_cn[-5:] if len(digits_cn) >= 4 else "",
+        "consumer_name": info["consumer_name"],
+        "phone": ph,
+        "phone_number": ph,
+        "area": info["area"],
+        "section_office_id": int(info["section_office_id"]),
+        "section_office_code": code,
+        "section_office_name": info["section_office_name"],
+        "section_office_short_name": short_name,
+        "created_at": info["created_at"],
+    }
+
+
+def _pick_first_nonempty(data: dict[str, Any], keys: tuple[str, ...]) -> str:
+    for k in keys:
+        if k in data and data[k] is not None and clean_str(data[k]) != "":
+            return clean_str(data[k])
+    return ""
+
+
+def public_lookup_consumer(target: Any, data: Any) -> dict[str, Any]:
+    """Public validation lookup by FULL consumer number, LAST 5 digits (last5), or PHONE number.
+
+    Accepts either a plain string (treated as consumer_number — short 4-6 digit values are matched by suffix)
+    or a dict with any of: consumer_number, last5, phone (plus optional area/location to narrow matches).
+    Always returns dict for HTTP 200 (never raises on missing fields).
+    """
+    if isinstance(data, dict):
+        cn_raw = _pick_first_nonempty(data, ("consumer_number", "consumerNumber", "consumer_no"))
+        last5_raw = _pick_first_nonempty(data, ("last5", "last_five", "last_5", "consumer_last5", "last5digits"))
+        phone_raw = _pick_first_nonempty(data, ("phone", "phone_number", "contact_number", "contact_no", "mobile_number", "mobile"))
+        area_raw = _pick_first_nonempty(data, ("area", "location", "place", "locality"))
+    else:
+        cn_raw, last5_raw, phone_raw, area_raw = clean_str(data), "", "", ""
+
+    cn_digits = re.sub(r"\D", "", to_ascii_digits(cn_raw))
+    l5_digits = re.sub(r"\D", "", to_ascii_digits(last5_raw))
+    ph_key = normalize_phone_key(phone_raw)
+
+    # Determine lookup mode(s):
+    suffix = ""
+    matched_by = ""
+    if l5_digits:
+        suffix = l5_digits[-5:]
+        matched_by = "last5"
+    elif cn_digits and 4 <= len(cn_digits) <= 6:
+        # Someone passed just the last 4-6 digits inside consumer_number (e.g. "00003"):
+        suffix = cn_digits[-5:]
+        matched_by = "last5"
+
+    exact_cn_pair: tuple[str, str] | None = None
+    if cn_raw and not suffix:
+        p1, p2 = office_candidates_for_number(cn_raw)
+        exact_cn_pair = (p1 or p2, p2 or p1)
+        matched_by = "consumer_number" if not matched_by else f"{matched_by}+consumer_number"
+    elif suffix and cn_digits and len(cn_digits) > 6:
+        # Full consumer_number was ALSO given along with last5 -> exact match wins on consumer_number:
+        p1, p2 = office_candidates_for_number(cn_raw)
+        exact_cn_pair = (p1 or p2, p2 or p1)
+        suffix = ""
+        matched_by = "consumer_number"
+
+    use_phone = bool(ph_key and len(ph_key) >= 8)
+    if use_phone and not matched_by:
+        matched_by = "phone"
+    elif use_phone and "phone" not in matched_by:
+        matched_by = f"{matched_by}+phone"
+
+    has_identity_filter = bool(exact_cn_pair is not None or suffix or use_phone)
     with open_db_conn(target) as conn:
-        by_id, code_to_id = _office_maps(conn)
-        row = None
-        if p1 or p2:
-            row = conn.execute(
-                "SELECT * FROM consumers WHERE consumer_number=? OR consumer_number=? LIMIT 1",
-                (p1 or p2, p2 or p1),
-            ).fetchone()
-        if row is None:
+        by_id, _ = _office_maps(conn)
+
+        if not has_identity_filter:
+            msg = (
+                "Please give me your full consumer number, or the last 5 digits of your consumer number, or your registered phone number."
+                if not area_raw
+                else "Please give me your full consumer number, its last 5 digits, or your phone number along with the area so I can find you."
+            )
+            return {
+                "ok": True, "found": False, "verified": False, "multiple_matches": False,
+                "match_count": 0, "matched_by": "", "consumer_number": "",
+                "message_for_caller": msg,
+            }
+
+        rows = conn.execute("SELECT * FROM consumers ORDER BY id ASC LIMIT 10000" if "id" in conn.table_columns("consumers") else "SELECT * FROM consumers ORDER BY consumer_number ASC LIMIT 10000").fetchall()
+        candidates = []
+        for r in rows:
+            rcn = re.sub(r"\s|-", "", clean_str(r["consumer_number"]))
+            if exact_cn_pair is not None:
+                p1, p2 = exact_cn_pair
+                raw_stored = clean_str(r["consumer_number"])
+                if raw_stored not in (p1, p2) and normalize_consumer_number(rcn) != normalize_consumer_number(p1):
+                    continue
+            if suffix and not rcn.endswith(suffix):
+                continue
+            if use_phone:
+                rphone_key = normalize_phone_key(r["phone"])
+                if not rphone_key or rphone_key != ph_key:
+                    continue
+            candidates.append(r)
+
+        # Optional area filter to help narrow down last-5-digit collisions (e.g. multiple areas share 00003):
+        area_trim = clean_str(area_raw).strip()
+        if area_trim and len(candidates) > 1:
+            area_office_id = None
+            try:
+                from .officer_db import suggest_office_for_location
+                area_office_id = suggest_office_for_location(conn, area_trim)
+            except Exception:
+                area_office_id = None
+            a_low = area_trim.lower()
+            narrowed = []
+            for r in candidates:
+                r_area = str(r["area"] or "").lower()
+                if (a_low and a_low in r_area) or (area_office_id is not None and int(r["section_office_id"]) == int(area_office_id)):
+                    narrowed.append(r)
+            if narrowed:
+                candidates = narrowed
+
+        count = len(candidates)
+        entries = [_public_consumer_entry(r, by_id) for r in candidates[:20]]
+
+        if count == 1:
+            one = entries[0]
+            out = {
+                "ok": True,
+                "found": True,
+                "verified": True,
+                "multiple_matches": False,
+                "match_count": 1,
+                "matched_by": matched_by,
+            }
+            out.update(one)
+            nm = one["consumer_name"] or "registered consumer"
+            ar = one["area"] or one["section_office_short_name"]
+            out["message_for_caller"] = (
+                f"Consumer confirmed: consumer name is {nm}, area {ar}, under {one['section_office_short_name']} section office "
+                f"(consumer number {one['consumer_number']})."
+            )
+            return out
+
+        if count > 1:
+            shown_names = ", ".join(sorted({e["consumer_name"] or e["consumer_number"] for e in entries[:5]}))
             return {
                 "ok": True,
-                "found": False,
-                "consumer_number": clean_str(consumer_number),
-                "message_for_caller": "I could not find this consumer number in the registered consumer list. Please check the consumer number and tell me again.",
+                "found": True,
+                "verified": False,
+                "multiple_matches": True,
+                "match_count": count,
+                "matched_by": matched_by,
+                "matches": entries,
+                "message_for_caller": (
+                    f"I found {count} consumer connections matching that detail ({shown_names} and others). "
+                    "Please tell me your full consumer number, your area or locality name, or your registered phone number so I can pick the exact consumer."
+                ),
             }
-        info = _consumer_public(row, by_id)
-        info.pop("phone", None)
-        info.pop("is_demo", None)
-        code = info["section_office_code"]
-        short_name = str(info["section_office_name"]).replace(" Demo Section", "").strip()
-        info["ok"] = True
-        info["found"] = True
-        info["section_office_short_name"] = short_name
-        info["message_for_caller"] = (
-            f"Consumer number {info['consumer_number']} belongs to {short_name} section office ({code})."
-        )
-        return info
+
+        # Zero matches:
+        if suffix:
+            msg = f"I could not find any consumer number ending in {suffix} in the consumer list. Please tell me your full consumer number or your registered phone number."
+        elif use_phone:
+            msg = "I could not find this phone number in our consumer records. Please tell me your consumer number or the last 5 digits of your consumer number."
+        else:
+            msg = "I could not find this consumer number in the registered consumer list. Please check the consumer number and tell me again, or give me your phone number."
+        return {
+            "ok": True,
+            "found": False,
+            "verified": False,
+            "multiple_matches": False,
+            "match_count": 0,
+            "matched_by": matched_by,
+            "consumer_number": clean_str(cn_raw),
+            "message_for_caller": msg,
+        }
 
 
 def list_for_officer(

@@ -164,14 +164,17 @@ class ConsumersAndFollowupSqliteTests(unittest.TestCase):
         _, ad = http_req(self.port, "GET", "/api/officer/dashboard?scope=unassigned", token=ta)
         self.assertIn(r3["complaint_id"], [x["complaint_id"] for x in ad["complaints"]])
 
-    def test_04_public_consumer_lookup_is_open_and_hides_phone(self):
+    def test_04_public_consumer_lookup_is_open_and_returns_name_and_phone(self):
         cn2 = demo_consumer_number(2, 4)
         st, d = http_req(self.port, "GET", "/consumers/lookup?consumer_number=" + cn2)
         self.assertEqual(st, 200)
         self.assertTrue(d["found"])
+        self.assertTrue(d["verified"])
         self.assertEqual(d["section_office_id"], 2)
         self.assertIn("consumer_name", d)
-        self.assertNotIn("phone", d)
+        self.assertIn("phone", d)
+        self.assertTrue(d["phone"])
+        self.assertEqual(d["phone_number"], d["phone"])
 
         st2, d2 = http_req(self.port, "POST", "/consumers/lookup", {"consumer_number": "777777777777"})
         self.assertEqual(st2, 200)
@@ -408,6 +411,116 @@ class ConsumersAndFollowupSqliteTests(unittest.TestCase):
         self.assertIn("POST /complaints", thtml)
         self.assertIn("DEMO_ROUTE_SAMPLES", thtml)
         self.assertIn("6000500001", thtml)
+
+    def test_08_agent_validates_by_consumer_number_last5_or_phone_with_name_and_phone(self):
+        # Columns exist in DB:
+        c = sqlite3.connect(str(self.db_path))
+        try:
+            cols = {r[1] for r in c.execute("PRAGMA table_info(consumers)").fetchall()}
+        finally:
+            c.close()
+        self.assertIn("consumer_name", cols)
+        self.assertIn("phone", cols)
+
+        # 1) Full consumer number -> unique verified match with name + phone:
+        st, r = http_req(self.port, "GET", "/consumers/lookup?consumer_number=6000500003")
+        self.assertEqual(st, 200)
+        self.assertTrue(r["found"] and r["verified"])
+        self.assertFalse(r["multiple_matches"])
+        self.assertEqual(r["consumer_name"], "Demo Consumer 5-03")
+        self.assertEqual(r["phone"], "9440050003")
+        self.assertEqual(r["phone_number"], "9440050003")
+        self.assertEqual(r["last5"], "00003")
+        self.assertEqual(r["section_office_id"], 5)
+        self.assertEqual(r["section_office_short_name"], "Pinarayi")
+
+        # 2) By PHONE number (GET query 'phone', 'phone_number', with +91 & dashes, and POST body):
+        st, p1 = http_req(self.port, "GET", "/consumers/lookup?phone=9440050003")
+        self.assertEqual(st, 200)
+        self.assertTrue(p1["verified"])
+        self.assertEqual(p1["consumer_number"], "6000500003")
+        self.assertEqual(p1["consumer_name"], "Demo Consumer 5-03")
+        self.assertEqual(p1["phone"], "9440050003")
+
+        _, p2 = http_req(self.port, "GET", "/consumers/lookup?phone_number=%2B91-94400-50003")
+        self.assertTrue(p2["verified"], p2)
+        self.assertEqual(p2["consumer_number"], "6000500003")
+
+        _, p3 = http_req(self.port, "POST", "/consumers/lookup", {"phone": "9440010001"})
+        self.assertTrue(p3["verified"], p3)
+        self.assertEqual(p3["consumer_number"], "6000100001")
+        self.assertEqual(p3["section_office_id"], 1)
+
+        _, p4 = http_req(self.port, "POST", "/consumers/lookup", {"contact_number": "9440060010"})
+        self.assertTrue(p4["verified"], p4)
+        self.assertEqual(p4["consumer_number"], "6000600010")
+        self.assertEqual(p4["section_office_id"], 6)
+
+        # 3) By LAST 5 DIGITS (multi-match on demo numbering -> asks for area or phone, doesn't guess one person):
+        st, m = http_req(self.port, "GET", "/consumers/lookup?last5=00003")
+        self.assertEqual(st, 200)
+        self.assertTrue(m["found"])
+        self.assertFalse(m["verified"])
+        self.assertTrue(m["multiple_matches"])
+        self.assertEqual(m["match_count"], 6)  # one consumer ending 00003 in each of SEC-01..SEC-06
+        self.assertEqual(len(m["matches"]), 6)
+        self.assertNotIn("consumer_name", m)  # no single top-level name to accidentally read to wrong person!
+        self.assertTrue(all("consumer_name" in item and "phone" in item and "consumer_number" in item for item in m["matches"]))
+
+        # Narrow last5 by area -> unique verified consumer (6000500003's office is Pinarayi SEC-05):
+        _, m2 = http_req(self.port, "GET", "/consumers/lookup?last5=00003&area=Pinarayi")
+        self.assertTrue(m2["verified"], m2)
+        self.assertEqual(m2["consumer_number"], "6000500003")
+
+        # 4) Custom real-style consumer (11 digits so last5 '67890' is unique!) added via admin API:
+        ta = self.login("admin")
+        st_c, cres = http_req(self.port, "POST", "/api/officer/consumers", {
+            "consumer_number": "61234567890", "consumer_name": "Sajid Real Test", "section_office_id": 3,
+            "area": "Fort Road", "phone": "9847098765"
+        }, token=ta)
+        self.assertEqual(st_c, 200, cres)
+
+        _, by_l5 = http_req(self.port, "GET", "/consumers/lookup?last5=67890")
+        self.assertTrue(by_l5["verified"], by_l5)
+        self.assertEqual(by_l5["consumer_number"], "61234567890")
+        self.assertEqual(by_l5["consumer_name"], "Sajid Real Test")
+        self.assertEqual(by_l5["phone"], "9847098765")
+        self.assertEqual(by_l5["section_office_id"], 3)
+
+        # Passing last-5 inside `consumer_number` itself (so existing Samvaad param name works too!):
+        _, by_c_short = http_req(self.port, "POST", "/consumers/lookup", {"consumer_number": "67890"})
+        self.assertTrue(by_c_short["verified"], by_c_short)
+        self.assertEqual(by_c_short["consumer_number"], "61234567890")
+
+        # 5) Not found & empty input -> HTTP 200 with found=false & polite message (never rejects tool call):
+        st_n, n1 = http_req(self.port, "GET", "/consumers/lookup?phone=9000000001")
+        self.assertEqual(st_n, 200)
+        self.assertFalse(n1["found"])
+        self.assertFalse(n1["verified"])
+        self.assertTrue(n1["message_for_caller"])
+        st_e, e1 = http_req(self.port, "GET", "/consumers/lookup")
+        self.assertEqual(st_e, 200)
+        self.assertFalse(e1["found"])
+        self.assertTrue(e1["message_for_caller"])
+
+        # 6) Full end-to-end agent flow: validated by phone -> uses returned full consumer_number in POST /complaints:
+        _, new_c = http_req(self.port, "POST", "/complaints", {
+            "consumer_number": p1["consumer_number"], "complaint_category": "NO POWER", "contact_number": p1["phone"]
+        })
+        self.assertEqual(new_c["status"], "registered")
+        self.assertEqual(set(new_c.keys()), {"complaint_id", "status"})
+        self.assertEqual(
+            self.db_query("SELECT section_office_id FROM complaints WHERE complaint_id=?", (new_c["complaint_id"],))[0]["section_office_id"],
+            5,
+        )
+
+        # Officer dashboard HTML includes Phone column and validation tester card:
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+        conn.request("GET", "/officer")
+        ohtml = conn.getresponse().read().decode("utf-8")
+        conn.close()
+        self.assertIn("<th>Phone</th>", ohtml)
+        self.assertIn("Agent DB Validation Lookup", ohtml)
 
 
 # ==============================================================================

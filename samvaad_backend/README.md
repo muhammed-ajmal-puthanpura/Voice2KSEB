@@ -169,10 +169,39 @@ Callers who already complained and call back asking *"എന്റെ പരാ�
 **Malayalam version:**
 > മുൻപ് പരാതി നൽകിയവർ പരാതിയുടെ സ്ഥിതി ചോദിച്ചാൽ, റഫറൻസ് നമ്പർ (`KSEB-...`) അല്ലെങ്കിൽ കൺസ്യൂമർ നമ്പർ ചോദിച്ച് `message_for_caller` എന്ന വില മലയാളത്തിൽ സ്വാഭാവികമായി വായിച്ച് പറയുക. റഫറൻസ് നമ്പർ ഉണ്ടെങ്കിൽ `ref_number` ആയിട്ടും കൺസ്യൂമർ നമ്പർ ഉണ്ടെങ്കിൽ `consumer_number` ആയിട്ടും ടൂളിലേക്ക് അയക്കുക.
 
-### 4.2 Optional Consumer Master Lookup — `GET` or `POST /consumers/lookup` (Auth: None)
-If you want the voice agent to look up the caller's `consumer_name`, `area` and `section_office_name` from their `consumer_number` during a call:
-- URL: `https://YOUR-PUBLIC-HOST/consumers/lookup` · Method: `POST` (body `{"consumer_number":"6000100001"}`) or `GET /consumers/lookup?consumer_number=6000100001` · Auth: `None`.
-- Response includes `found`, `consumer_number`, `consumer_name`, `section_office_id`, `section_office_code`, `section_office_name`, `area` and a speakable `message_for_caller`.
+### 4.2 Consumer Master Validation Lookup — `GET` or `POST /consumers/lookup` (Auth: None)
+For the voice agent to **look in the DB and validate `consumer_name` and `phone`** before registering a complaint. Works on your live database (`consumers` table in MySQL or SQLite):
+- URL: `https://YOUR-PUBLIC-HOST/consumers/lookup` (use your public Cloudflare tunnel `https://<...>.trycloudflare.com` host, never `localhost`).
+- Method: `GET` with query parameter(s), or `POST` with JSON body. `Content-Type: application/json` for POST body.
+- Auth: **`None`** — no token, key or login required.
+
+**Ways to pass the caller's detail (all values type `string`):**
+| What the caller gives | How to send it (examples) | What it matches in `consumers` |
+|---|---|---|
+| **Full consumer number** | `?consumer_number=6000500003` or `{"consumer_number":"6000500003"}` | Exact `consumer_number` |
+| **Last 5 digits of consumer number** | `?last5=00003` (or `last_five`) — OR just pass a short 4–6 digit value in `consumer_number` (`{"consumer_number":"67890"}`) | `consumer_number` ending with those digits |
+| **Phone number** | `?phone=9440050003` or `{"phone":"9440050003"}` (also accepts `phone_number` / `contact_number`; handles `+91`, spaces, hyphens and Malayalam numerals) | `consumers.phone` |
+| **Extra area filter (optional)** | Add `&area=Pinarayi` or `"area": "Pinarayi"` | Narrows multiple last-5 matches down to 1 consumer in that section/office area |
+
+**Returned fields:**
+- Every match includes **`consumer_name`**, **`phone`** (also duplicated as **`phone_number`** for convenience), `consumer_number`, `last5`, `area`, `section_office_id`, `section_office_code`, `section_office_name`, and `section_office_short_name` (clean office name without `"Demo Section"`, best for speaking to callers).
+- **Exactly 1 match (`match_count = 1`):** `found: true`, `verified: true`, `multiple_matches: false` and the fields directly at the top level of the response.
+  Example (`GET /consumers/lookup?phone=9440050003`):
+  ```json
+  {
+    "ok": true, "found": true, "verified": true, "multiple_matches": false, "match_count": 1, "matched_by": "phone",
+    "consumer_number": "6000500003", "last5": "00003", "consumer_name": "Demo Consumer 5-03",
+    "phone": "9440050003", "phone_number": "9440050003", "area": "Kadirur",
+    "section_office_id": 5, "section_office_code": "SEC-05",
+    "section_office_name": "Pinarayi Demo Section", "section_office_short_name": "Pinarayi",
+    "created_at": "2026-12-22T10:25:09Z",
+    "message_for_caller": "Consumer confirmed: consumer name is Demo Consumer 5-03, area Kadirur, under Pinarayi section office (consumer number 6000500003)."
+  }
+  ```
+- **More than 1 match** (common for last 5 digits like `00003`, because multiple people can share last-5 digits): `found: true`, `verified: false`, `multiple_matches: true`, `match_count` (e.g. `6`), and a `matches` list (each with its own `consumer_name`, `phone`, `area`, `consumer_number`). Top-level `consumer_name`/`phone` are omitted so the agent does **not** accidentally confirm one wrong person — `message_for_caller` politely asks the caller for their full consumer number, area, or phone number.
+- **No match:** Always **HTTP 200 OK** (never 404!) with `found: false`, `verified: false` and a polite `message_for_caller`.
+- **Agent rule:** Confirm details only when `found == true` **and** `verified == true`. Once validated (even via `last5` or `phone`), pass the returned full **`consumer_number`** into `POST /complaints` — the backend routes the complaint to that consumer's `section_office_id` automatically.
+- Demo rows note: all 60 demo consumers already have phone numbers (`SEC-01` `9440010001`…`9440010010`, `SEC-02` `9440020001`…, up to `SEC-06` `9440060010`), visible in the **Consumers & Mapping → Consumer Master Records** table (**Phone** column). You can also try it live in that tab's **Agent DB Validation Lookup** tester card.
 
 ### 4.3 Other endpoints
 | Method & path | Purpose | Auth |
