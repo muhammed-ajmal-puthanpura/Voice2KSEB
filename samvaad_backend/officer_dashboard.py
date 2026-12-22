@@ -448,6 +448,24 @@ OFFICER_DASHBOARD_HTML = r"""<!doctype html>
     .drawer-body { padding: 14px 14px 28px; }
     .d-card { padding: 14px; }
   }
+
+  /* Compact clean dashboard additions */
+  .stats-strip { display: flex; flex-wrap: wrap; gap: 6px; padding: 9px 16px; background: #fbfcfe; border-bottom: 1px solid var(--border); }
+  .stat-chip-btn { border: 1px solid var(--border); background: #fff; color: #334155; font-size: 12px; font-weight: 600; padding: 4px 11px; border-radius: 999px; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; transition: all .12s; font-family: inherit; }
+  .stat-chip-btn:hover { border-color: #93c5fd; color: var(--brand); }
+  .stat-chip-btn.active { background: var(--brand); border-color: var(--brand); color: #fff; }
+  .stat-chip-n { font-weight: 800; font-variant-numeric: tabular-nums; }
+  .cons-collapse { border-top: 1px solid var(--border); background: #fcfdff; }
+  .cons-collapse summary { list-style: none; cursor: pointer; padding: 11px 18px; font-size: 13px; font-weight: 600; color: #1e293b; display: flex; align-items: center; justify-content: flex-start; gap: 10px; flex-wrap: wrap; user-select: none; }
+  .cons-collapse summary::-webkit-details-marker { display: none; }
+  .cons-collapse summary:hover { background: #f1f5f9; }
+  .cons-panel-box { display: none; padding: 14px 18px 16px; background: #f8fafc; border-bottom: 1px solid var(--border); }
+  .cons-collapse summary::after { content: "+"; font-size: 16px; font-weight: 600; color: #64748b; margin-left: auto; }
+  .cons-collapse[open] summary { border-bottom: 1px solid var(--border); background: #f8fafc; }
+  .cons-collapse[open] summary::after { content: "−"; }
+  .cons-collapse-body { padding: 14px 18px 16px; background: #fff; }
+  .cons-ext-card { background: #fff; border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow-sm); overflow: hidden; }
+  .cons-sub-hint { font-size: 12px; color: #64748b; font-weight: 400; }
 </style>
 </head>
 <body>
@@ -537,11 +555,8 @@ OFFICER_DASHBOARD_HTML = r"""<!doctype html>
     <div class="sb-scroll" id="sidebarNav"></div>
 
     <div class="sb-footer">
-      <div class="sb-status-row"><span class="dot-live"></span><span id="sbSyncText">Connected to backend DB</span></div>
-      <div style="display:flex;justify-content:space-between;align-items:center">
-        <span class="muted" style="color:#64748b">Demo build v2.0</span>
-        <a href="/tester" target="_blank">API Tester ↗</a>
-      </div>
+      <div style="display:flex;align-items:center;gap:7px;white-space:nowrap;font-size:11.5px;color:#94a3b8;margin-bottom:5px"><span class="dot-live"></span><span id="sbSyncText">Connected</span><a href="/tester" target="_blank" style="margin-left:auto;color:#cbd5e1;text-decoration:none;white-space:nowrap">API Tester</a></div>
+      <div class="muted" style="font-size:10.5px;color:#64748b">Demo records only — not official KSEB WSS</div>
     </div>
   </aside>
 
@@ -561,10 +576,6 @@ OFFICER_DASHBOARD_HTML = r"""<!doctype html>
           <svg id="refreshIcon" class="ic" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 2v6h-6M3 12a9 9 0 0 1 15-6.7L21 8M3 22v-6h6M21 12a9 9 0 0 1-15 6.7L3 16"/></svg>
           <span class="refresh-lbl">Refresh</span>
         </button>
-        <button class="btn btn-primary btn-sm" onclick="simulateComplaint()" title="Generate a realistic sample complaint from Samvaad">
-          <svg class="ic" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>
-          <span class="sim-lbl-full">Simulate Samvaad Complaint</span><span class="sim-lbl-short" style="display:none">Simulate</span>
-        </button>
         <div class="user-chip">
           <div id="topAvatar" class="avatar" style="width:30px;height:30px;font-size:11px;background:#dbeafe;color:#1e40af">A</div>
           <div class="user-meta" id="whoAmI">—</div>
@@ -576,22 +587,15 @@ OFFICER_DASHBOARD_HTML = r"""<!doctype html>
     </header>
 
     <main class="content">
-      <div class="page-head">
+      <div class="page-head" style="margin-bottom:14px">
         <div>
           <h1 class="page-title" id="officeTitle">Complaint Queue</h1>
           <p class="page-sub" id="officeSub">Loading workspace…</p>
-          <!-- Element kept accessible for compact screens / tabs; main navigation is also in sidebar -->
-          <div id="scopeTabs" style="margin-top:12px"></div>
-        </div>
-        <div style="background:#fff;border:1px solid var(--border);border-radius:9px;padding:8px 12px;font-size:11.5px;color:var(--muted);display:flex;align-items:center;gap:8px;max-width:360px">
-          <svg class="ic" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#3b82f6" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>
-          <span>Demo records (<code>is_official_kseb_ticket = 0</code>) from this database — not official KSEB WSS.</span>
+          <div id="scopeTabs" class="hidden"></div>
         </div>
       </div>
 
       <div id="complaintsListWrap">
-      <div class="stats-grid" id="statsRow"></div>
-
       <div class="card">
         <div class="card-head">
           <div class="card-title">
@@ -605,16 +609,17 @@ OFFICER_DASHBOARD_HTML = r"""<!doctype html>
             </button>
           </div>
         </div>
+        <div id="statsRow" class="stats-strip"></div>
 
         <div class="filter-strip">
           <div class="filter-row">
             <div class="search-box">
               <svg class="ic search-l" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
-              <input type="text" id="searchInput" class="inp" placeholder="Search KSEB-… ID, consumer number, phone, caller name, place or complaint…" oninput="onSearchInput()">
+              <input type="text" id="searchInput" class="inp" placeholder="Search ref ID, consumer number, phone or place…" oninput="onSearchInput()">
               <button id="searchClear" class="search-clear hidden" onclick="clearSearch()" title="Clear search">✕</button>
               <span id="searchKbd" class="search-kbd">/</span>
             </div>
-            <select id="statusFilter" class="inp" style="width:auto;min-width:165px;height:40px" onchange="App.status=this.value; renderNavChrome(); loadList()">
+            <select id="statusFilter" class="inp" style="display:none" onchange="App.status=this.value; renderNavChrome(); loadList()">
               <option value="">All statuses</option>
               <option value="registered">Registered</option>
               <option value="assigned">Assigned to Staff</option>
@@ -961,15 +966,17 @@ function afterLoginInit() {
   App.category = "";
   App.q = "";
   consState = { items: [], counts: {}, sheet: [], q: "", officeId: "", loaded: false };
+  var tBox = document.getElementById("toast");
+  if (tBox) tBox.innerHTML = "";
   applyViewVisibility();
   try {
     fetch("/health", { cache: "no-store" }).then(function (r) { return r.json(); }).then(function (h) {
       if (h && h.db_backend === "mysql") {
         var el = document.getElementById("sbSyncText");
-        if (el) el.textContent = "Connected to MySQL (" + (h.database || "kseb_samvaad") + ")";
+        if (el) el.textContent = "Connected · MySQL";
       } else {
         var el2 = document.getElementById("sbSyncText");
-        if (el2) el2.textContent = "Connected to SQLite database";
+        if (el2) el2.textContent = "Connected · SQLite";
       }
     }).catch(function () {});
   } catch (e) {}
@@ -997,12 +1004,11 @@ function renderNavChrome() {
   if (!App.user) return;
   var isSuper = App.user.role === "super_admin";
   var b = App.badges || {};
-  var h = '<div class="sb-group-label" style="padding-top:4px">Workspace</div>';
-
+  var h = "";
   if (isSuper) {
     h += sbBtn("all", "globe", "All Complaints", b.all || 0, false);
     h += sbBtn("unassigned", "inbox", "Unassigned Pool", b.unassigned || 0, true);
-    h += '<div class="sb-group-label">Section Offices (6)</div>';
+    h += '<div class="sb-group-label">Section Offices</div>';
     var offices = App.offices || [];
     for (var i = 0; i < offices.length; i++) {
       var o = offices[i];
@@ -1013,34 +1019,15 @@ function renderNavChrome() {
     }
   } else {
     var myName = cleanOfficeName(App.user.section_office_name) || "My Section Office";
-    h += '<div class="sb-myoffice-card" style="margin-bottom:12px">' +
-      '<div style="font-size:10px;font-weight:700;letter-spacing:.6px;color:#7dd3fc;text-transform:uppercase;margin-bottom:5px">Your Assigned Office</div>' +
-      '<div style="color:#f8fafc;font-weight:700;font-size:13px">' + esc(myName) + '</div>' +
-      '<div style="color:#94a3b8;font-size:11px;margin-top:3px">Officer login: <code style="color:#cbd5e1">' + esc(App.user.username) + '</code></div></div>';
-
     var myActive = App.view === "complaints" && App.scope !== "unassigned";
-    h += '<button class="sb-item' + (myActive ? ' active' : '') + '" onclick="selectMyOffice()">' + icon("building", 16) + '<span>My Section Office</span><span class="sb-badge">' + (b.my_office != null ? b.my_office : "") + '</span></button>';
+    h += '<button class="sb-item' + (myActive ? ' active' : '') + '" onclick="selectMyOffice()" title="' + esc(myName) + '">' + icon("building", 16) + '<span>My Section Office</span><span class="sb-badge">' + (b.my_office != null ? b.my_office : "") + '</span></button>';
     h += sbBtn("unassigned", "inbox", "Unassigned Pool", b.unassigned || 0, true);
   }
 
-  h += '<div class="sb-group-label">Consumer Master</div>';
-  var consBadge = (consState && consState.loaded) ? (consState.items ? consState.items.length : "") : "";
-  h += '<button class="sb-item' + (App.view === "consumers" ? ' active' : '') + '" onclick="openConsumersView()">' + icon("user", 16) +
-    '<span>Consumers &amp; Mapping</span>' + (consBadge !== "" ? '<span class="sb-badge">' + consBadge + '</span>' : '') + '</button>';
-
-  h += '<div class="sb-group-label">Shortcuts by Status</div>';
-  var statLinks = [
-    { k: "registered", lbl: "New / Registered" },
-    { k: "in_progress", lbl: "In Progress" },
-    { k: "resolved", lbl: "Resolved" }
-  ];
-  for (var j = 0; j < statLinks.length; j++) {
-    var sl = statLinks[j];
-    var act = App.view === "complaints" && App.status === sl.k;
-    h += '<button class="sb-item' + (act ? ' active' : '') + '" onclick="quickFilterStatus(\'' + sl.k + '\')">' +
-      '<span class="pill-dot" style="width:7px;height:7px;background:' + (sl.k === "registered" ? "#3b82f6" : sl.k === "in_progress" ? "#f97316" : "#22c55e") + '"></span>' +
-      '<span>' + sl.lbl + '</span></button>';
-  }
+  var consBadge = (consState && consState.loaded && consState.items) ? consState.items.length : "";
+  h += '<div style="margin-top:10px;padding-top:8px;border-top:1px solid rgba(255,255,255,.08)">' +
+    '<button class="sb-item' + (App.view === "consumers" ? ' active' : '') + '" onclick="openConsumersView()">' + icon("user", 16) +
+    '<span>Consumers</span>' + (consBadge !== "" ? '<span class="sb-badge">' + consBadge + '</span>' : '') + '</button></div>';
 
   document.getElementById("sidebarNav").innerHTML = h;
 }
@@ -1150,10 +1137,10 @@ function renderPageHeading() {
   if (!App.user) return;
   if (App.view === "consumers") {
     var isSuperC = App.user.role === "super_admin";
-    document.getElementById("officeTitle").textContent = "Consumers & Section Office Mapping";
+    document.getElementById("officeTitle").textContent = "Consumers";
     document.getElementById("officeSub").textContent = isSuperC
-      ? "Manage the consumer master list (form or CSV) that Samvaad uses to route each complaint to the right section office."
-      : "Consumers of your section office (" + (cleanOfficeName(App.user.section_office_name) || App.user.username) + ") — read-only view for section officers.";
+      ? "Consumer number, name, phone and section office mapping used to route complaints."
+      : "Consumers mapped to your section office (read-only).";
     document.getElementById("crumbTitle").textContent = "Consumers";
     renderTabs();
     return;
@@ -1306,25 +1293,30 @@ async function loadList(silent) {
 }
 
 function renderStats(st) {
-  var cards = [
-    { key: "", label: "Total in view", val: st.total || 0, ico: "folder", col: "#334155", bg: "#f1f5f9" },
-    { key: "registered", label: "New / Registered", val: st.registered || 0, ico: "file", col: "#2563eb", bg: "#eff6ff" },
-    { key: "assigned", label: "Assigned", val: st.assigned || 0, ico: "usercheck", col: "#b45309", bg: "#fef3c7" },
-    { key: "in_progress", label: "In Progress", val: st.in_progress || 0, ico: "zap", col: "#c2410c", bg: "#ffedd5" },
-    { key: "resolved", label: "Resolved", val: st.resolved || 0, ico: "checkcircle", col: "#16a34a", bg: "#dcfce7" },
-    { key: "closed", label: "Closed", val: st.closed || 0, ico: "closebox", col: "#64748b", bg: "#f1f5f9" }
+  var items = [
+    { key: "", label: "All", val: st.total || 0 },
+    { key: "registered", label: "Registered", val: st.registered || 0 },
+    { key: "assigned", label: "Assigned", val: st.assigned || 0 },
+    { key: "in_progress", label: "In Progress", val: st.in_progress || 0 },
+    { key: "resolved", label: "Resolved", val: st.resolved || 0 },
+    { key: "closed", label: "Closed", val: st.closed || 0 }
   ];
   var h = "";
-  for (var i = 0; i < cards.length; i++) {
-    var c = cards[i];
-    var isAct = App.status === c.key && c.key !== "";
-    h += '<button type="button" class="stat-card' + (isAct ? ' active' : '') + '" style="--sc:' + c.col + '" onclick="App.status=\'' + c.key + '\';document.getElementById(\'statusFilter\').value=\'' + c.key + '\';renderNavChrome();renderStats({' +
-      'total:' + (st.total || 0) + ',registered:' + (st.registered || 0) + ',assigned:' + (st.assigned || 0) + ',in_progress:' + (st.in_progress || 0) + ',resolved:' + (st.resolved || 0) + ',closed:' + (st.closed || 0) +
-      '});loadList(true)">' +
-      '<div class="stat-top"><span class="stat-icon" style="background:' + c.bg + ';color:' + c.col + '">' + icon(c.ico, 16) + '</span>' + (isAct ? '<span style="font-size:10.5px;font-weight:700;color:' + c.col + '">Active</span>' : '') + '</div>' +
-      '<div class="stat-val">' + c.val + '</div><div class="stat-lbl">' + c.label + '</div></button>';
+  for (var i = 0; i < items.length; i++) {
+    var it = items[i];
+    var act = App.status === it.key;
+    h += '<button type="button" class="stat-chip-btn' + (act ? ' active' : '') + '" onclick="setQuickStatus(\'' + it.key + '\')">' +
+      esc(it.label) + ' <span class="stat-chip-n">' + it.val + '</span></button>';
   }
   document.getElementById("statsRow").innerHTML = h;
+}
+
+function setQuickStatus(k) {
+  App.status = k || "";
+  var sf = document.getElementById("statusFilter");
+  if (sf) sf.value = App.status;
+  renderNavChrome();
+  loadList(true);
 }
 
 function renderRows() {
@@ -1796,170 +1788,120 @@ function renderConsumersView() {
     var o = offices[i];
     offOpts += '<option value="' + o.id + '"' + (String(consState.officeId) === String(o.id) ? " selected" : "") + '>' + esc(officeCode(o)) + ' - ' + esc(cleanOfficeName(o.name)) + '</option>';
   }
+  var addOffOpts = "";
+  for (var k = 0; k < offices.length; k++) {
+    var offk = offices[k];
+    addOffOpts += '<option value="' + offk.id + '">' + esc(officeCode(offk)) + ' — ' + esc(cleanOfficeName(offk.name)) + '</option>';
+  }
 
-  var h = '';
-  h += '<div class="cons-top-grid">';
-  // LEFT: Demo Cheat Sheet
-  var cheatBadge = isSuper ? "60 demo consumers" : "10 demo consumers (your office)";
-  var cheatIntro = isSuper
-    ? 'Each demo section office has <b>10 pre-loaded demo consumer numbers</b> in the <code class="cons-code-inline">consumers</code> table (labelled <b>Demo Consumer X-YY</b>, <code class="cons-code-inline">is_demo=1</code>). '
-    : 'Your section office has <b>10 pre-loaded demo consumer numbers</b> in the <code class="cons-code-inline">consumers</code> table (labelled <b>Demo Consumer X-YY</b>, <code class="cons-code-inline">is_demo=1</code>). ';
-  cheatIntro += 'When Samvaad sends a <b>consumer_number</b> from this list to <code class="cons-code-inline">POST /complaints</code>, the complaint goes straight to that section office. ' +
-    'Click any number to load it into the follow-up checker on the right, or click <b>Test log</b> to log a real complaint for that consumer and see which office gets it.';
-  h += '<div class="card cons-cols" style="margin-bottom:0">' +
-    '<div class="card-head">' +
-      '<div class="card-title">' + icon("layers", 17) + 'Demo Consumer Cheat-Sheet <span class="count-chip">' + esc(cheatBadge) + '</span></div>' +
-      '<button class="btn btn-outline btn-sm" onclick="copyAllDemoNumbers(this)" title="Copy visible demo consumer numbers to clipboard">Copy list</button>' +
-    '</div>' +
-    '<div class="cons-pad">' +
-      '<p class="muted" style="margin:0 0 10px;font-size:12.5px;line-height:1.5">' + cheatIntro + '</p>' +
-      '<div id="cheatResultBox" style="margin-bottom:10px"></div>' +
-      '<div id="cheatSheetBody"><div class="muted" style="padding:8px 0">Loading demo numbers…</div></div>' +
-    '</div></div>';
-
-  // RIGHT: Follow-up Status Checker (calls public /complaints/status, Auth None)
-  h += '<div class="card cons-cols" style="margin-bottom:0">' +
-    '<div class="card-head"><div class="card-title">' + icon("phone", 17) + 'Follow-up Status Checker (for repeat calls)</div></div>' +
-    '<div class="cons-pad">' +
-      '<div style="font-size:12px;color:#334155;line-height:1.55;margin-bottom:12px">' +
-      'Checks the public tool endpoint <b><code class="cons-code-inline">GET / POST /complaints/status</code></b> with <b>Auth: None</b>. ' +
-      'Give either the <b>Ref Number</b> (<code class="cons-code-inline">KSEB-…</code>) OR a <b>Consumer Number</b> (to get the latest complaint for that consumer). ' +
-      'Updates made by Section Officers on the status form appear here immediately.' +
-      '</div>' +
-      '<div style="margin-bottom:9px"><label class="form-lbl" for="refLookupInp">Reference Number (KSEB-xxxxx)</label>' +
-      '<input id="refLookupInp" class="inp" placeholder="e.g. KSEB-10012 (or just 10012)" onkeydown="if(event.key===\'Enter\')runFollowupCheck()"></div>' +
-      '<div style="margin-bottom:10px"><label class="form-lbl" for="cnLookupInp">Or Consumer Number</label>' +
-      '<input id="cnLookupInp" class="inp mono" placeholder="e.g. 6000100001" onkeydown="if(event.key===\'Enter\')runFollowupCheck()"></div>' +
-      '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">' +
-      '<button class="btn btn-primary" id="followupCheckBtn" onclick="runFollowupCheck()">Check Status</button>' +
-      '<button class="btn btn-outline" onclick="clearFollowupCheck()">Clear</button>' +
-      '</div>' +
-      '<div id="followupResult" style="margin-top:12px"></div>' +
-      '<div style="margin-top:14px;border-top:1px dashed #e2e8f0;padding-top:12px">' +
-      '<div class="form-lbl" style="margin-bottom:4px">Samvaad Tool Settings (Follow-up Status)</div>' +
-      '<div style="font-size:11.5px;color:#475569;line-height:1.65">' +
-      'URL: <code class="cons-code-inline">https://&lt;your-public-tunnel&gt;.trycloudflare.com/complaints/status</code><br>' +
-      'Method: <b>POST</b> &nbsp;·&nbsp; Auth: <b>None</b><br>' +
-      'Body (JSON): <code class="cons-code-inline">{"ref_number": "{{ref_number}}"}</code> or <code class="cons-code-inline">{"consumer_number": "{{consumer_number}}"}</code><br>' +
-      'Agent speaks field: <code class="cons-code-inline">message_for_caller</code>' +
-      '</div></div>' +
-    '</div></div>';
-  h += '</div>';
-
-  // Agent DB Validation Lookup (calls public /consumers/lookup, Auth None)
-  h += '<div class="card" style="margin-bottom:18px">' +
-    '<div class="card-head"><div class="card-title">' + icon("shield", 17) + 'Agent DB Validation Lookup <span class="count-chip">/consumers/lookup · Auth None</span></div></div>' +
-    '<div class="cons-pad">' +
-      '<div style="font-size:12.5px;color:#334155;line-height:1.55;margin-bottom:10px">' +
-        'This is the exact endpoint your Samvaad agent calls to check <b>consumer name</b> and <b>phone number</b> straight from the <b>consumers</b> table. ' +
-        'The agent can validate a caller using <b>any one</b> of: <b>full consumer number</b>, <b>last 5 digits</b> (<code class="cons-code-inline">last5</code>), or <b>phone number</b> (<code class="cons-code-inline">phone</code>). ' +
-        'Every match returns <code class="cons-code-inline">consumer_name</code> and <code class="cons-code-inline">phone</code>. Use <b>area</b> too to narrow down when multiple numbers share the same last 5 digits.' +
-      '</div>' +
-      '<div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:10px">' +
-        '<div style="flex:1;min-width:160px"><label class="form-lbl" for="consValCn">Full consumer number</label>' +
-          '<input id="consValCn" class="inp mono" placeholder="e.g. 6000500003" onkeydown="if(event.key===\'Enter\')runConsumerValidateCheck()"></div>' +
-        '<div style="flex:1;min-width:140px"><label class="form-lbl" for="consValLast5">Last 5 digits</label>' +
-          '<input id="consValLast5" class="inp mono" placeholder="e.g. 00003" onkeydown="if(event.key===\'Enter\')runConsumerValidateCheck()"></div>' +
-        '<div style="flex:1;min-width:160px"><label class="form-lbl" for="consValPhone">Phone number</label>' +
-          '<input id="consValPhone" class="inp mono" placeholder="e.g. 9440050003" onkeydown="if(event.key===\'Enter\')runConsumerValidateCheck()"></div>' +
-        '<div style="flex:1;min-width:160px"><label class="form-lbl" for="consValArea">Area (optional filter)</label>' +
-          '<input id="consValArea" class="inp" placeholder="e.g. Pinarayi" onkeydown="if(event.key===\'Enter\')runConsumerValidateCheck()"></div>' +
-      '</div>' +
-      '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">' +
-        '<button class="btn btn-primary" onclick="runConsumerValidateCheck()">Look up in DB</button>' +
-        '<button class="btn btn-outline" onclick="clearConsumerValidateCheck()">Clear</button>' +
-        '<button class="btn btn-ghost btn-sm" onclick="fillValDemo(\'phone\')">Fill demo phone 9440050003</button>' +
-        '<button class="btn btn-ghost btn-sm" onclick="fillValDemo(\'last5\')">Fill last-5 00003 (multi-match example)</button>' +
-      '</div>' +
-      '<div id="consValidateResult" style="margin-top:12px"></div>' +
-      '<div style="margin-top:12px;border-top:1px dashed #e2e8f0;padding-top:10px;font-size:11.5px;color:#475569;line-height:1.7">' +
-        '<b>Samvaad tool settings:</b> Method <b>GET</b> or <b>POST</b> &nbsp;·&nbsp; URL <code class="cons-code-inline">https://&lt;your-public-tunnel&gt;/consumers/lookup</code> &nbsp;·&nbsp; Auth <b>None</b><br>' +
-        'Send any ONE (or more) fields: <code class="cons-code-inline">consumer_number</code> (full or last 5 digits also works here), <code class="cons-code-inline">last5</code>, or <code class="cons-code-inline">phone</code> (also accepts <code class="cons-code-inline">phone_number</code>). All type <b>string</b>.<br>' +
-        'Fields for the agent: <code class="cons-code-inline">found</code>, <code class="cons-code-inline">verified</code> (true only for 1 unique match), <code class="cons-code-inline">multiple_matches</code>, <code class="cons-code-inline">consumer_name</code>, <code class="cons-code-inline">phone</code> (also as <code class="cons-code-inline">phone_number</code>), <code class="cons-code-inline">consumer_number</code>, <code class="cons-code-inline">section_office_short_name</code>, <code class="cons-code-inline">message_for_caller</code>.' +
-      '</div>' +
-    '</div></div>';
-
-  // Consumers Master Table
-  h += '<div class="card" style="margin-bottom:18px">' +
-    '<div class="card-head">' +
-      '<div class="card-title">' + icon("building", 17) + 'Consumer Master Records <span class="count-chip" id="consCountChip">0</span></div>' +
-      '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">' +
-        '<button class="btn btn-outline btn-sm" onclick="exportConsumersCsv()">Export visible as CSV</button>' +
-        (isSuper ? '<button class="btn btn-soft-blue btn-sm" onclick="focusConsumerForm()">+ Add Consumer</button>' : '') +
-      '</div>' +
-    '</div>' +
-    '<div class="filter-strip"><div class="filter-row">' +
-      '<div class="search-box" style="flex:1;min-width:200px">' +
-      '<input type="text" id="consSearchInp" class="inp" placeholder="Search consumer number, name, area or phone…" value="' + esc(consState.q || "") + '" oninput="onConsSearchInput()">' +
-      '</div>' +
+  var h = '<div class="card" style="margin-bottom:16px">';
+  h += '<div class="card-head" style="padding:12px 16px">' +
+    '<div class="card-title">Consumer Master <span class="count-chip" id="consCountChip">0</span></div>' +
+    '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">' +
       (isSuper
-        ? '<select id="consOfficeFilter" class="inp" style="width:auto;min-width:200px;height:40px" onchange="consState.officeId=this.value; loadConsumers()">' + offOpts + '</select>'
-        : '<span class="muted" style="font-size:12px">Showing only your office\'s consumers (server-enforced)</span>') +
-      '<button class="btn btn-outline btn-sm" onclick="refreshConsumersList()">Refresh</button>' +
-    '</div></div>' +
-    '<div class="tbl-wrap"><table class="cons-table">' +
-      '<thead><tr><th>Consumer Number</th><th>Consumer Name</th><th>Phone</th><th>Area</th><th>Section Office</th><th>Type</th>' + (isSuper ? '<th style="width:120px">Manage</th>' : '') + '</tr></thead>' +
-      '<tbody id="consTableBody"><tr><td colspan="' + (isSuper ? 7 : 6) + '" class="muted" style="padding:18px">Loading consumers…</td></tr></tbody>' +
-    '</table></div>' +
-    '<div class="tbl-foot"><span id="consFootLeft">Loading…</span><span>' + (isSuper ? 'Admin can add, edit, delete or import CSV below' : 'Read-only: only Supervising Officer (admin) can modify consumers') + '</span></div>' +
-  '</div>';
+        ? '<button class="btn btn-primary btn-sm" onclick="focusConsumerForm()">+ Add Consumer</button>' +
+          '<button class="btn btn-outline btn-sm" onclick="openConsumerCsvPanel()">Import CSV</button>'
+        : '') +
+      '<button class="btn btn-outline btn-sm" onclick="exportConsumersCsv()">Export CSV</button>' +
+    '</div></div>';
 
-  // Admin-only Add/Edit + CSV upload
   if (isSuper) {
-    var addOffOpts = "";
-    for (var k = 0; k < offices.length; k++) {
-      var offk = offices[k];
-      addOffOpts += '<option value="' + offk.id + '">' + esc(officeCode(offk)) + ' — ' + esc(cleanOfficeName(offk.name)) + '</option>';
-    }
-    h += '<div class="cons-top-grid">' +
-      '<div class="card cons-cols" style="margin-bottom:0">' +
-        '<div class="card-head"><div class="card-title">' + icon("user", 17) + '<span id="consFormTitle">Add Consumer (Admin only)</span></div>' +
-        '<button class="btn btn-ghost btn-sm" onclick="resetConsumerForm()">Clear form</button></div>' +
-        '<div class="cons-pad">' +
-          '<div class="form-2">' +
-            '<div><label class="form-lbl" for="c_add_num">Consumer Number *</label>' +
-            '<input id="c_add_num" class="inp mono" placeholder="e.g. 601234567890"></div>' +
-            '<div><label class="form-lbl" for="c_add_name">Consumer Name</label>' +
-            '<input id="c_add_name" class="inp" placeholder="e.g. Suresh Kumar"></div>' +
-            '<div><label class="form-lbl" for="c_add_office">Section Office *</label>' +
-            '<select id="c_add_office" class="inp">' + addOffOpts + '</select></div>' +
-            '<div><label class="form-lbl" for="c_add_area">Area / Locality (optional)</label>' +
-            '<input id="c_add_area" class="inp" placeholder="e.g. Logeshwaram"></div>' +
-            '<div class="span-2"><label class="form-lbl" for="c_add_phone">Phone (optional)</label>' +
-            '<input id="c_add_phone" class="inp" placeholder="e.g. 9847012345"></div>' +
-          '</div>' +
-          '<div style="margin-top:12px;display:flex;align-items:center;gap:10px;flex-wrap:wrap">' +
-            '<button class="btn btn-primary" id="c_add_btn" onclick="saveConsumerForm()">Save Consumer</button>' +
-            '<span class="muted" style="font-size:11.5px">If consumer number already exists, its mapping is updated.</span>' +
-          '</div>' +
-          '<div id="consFormMsg" style="margin-top:10px"></div>' +
-        '</div></div>';
+    h += '<div id="consFormPanel" class="cons-panel-box">' +
+        '<div class="form-2" style="max-width:760px">' +
+          '<div><label class="form-lbl" for="c_add_num">Consumer Number *</label>' +
+          '<input id="c_add_num" class="inp mono" placeholder="e.g. 601234567890"></div>' +
+          '<div><label class="form-lbl" for="c_add_name">Consumer Name</label>' +
+          '<input id="c_add_name" class="inp" placeholder="e.g. Suresh Kumar"></div>' +
+          '<div><label class="form-lbl" for="c_add_office">Section Office *</label>' +
+          '<select id="c_add_office" class="inp">' + addOffOpts + '</select></div>' +
+          '<div><label class="form-lbl" for="c_add_area">Area / Locality</label>' +
+          '<input id="c_add_area" class="inp" placeholder="e.g. Logeshwaram"></div>' +
+          '<div><label class="form-lbl" for="c_add_phone">Phone Number</label>' +
+          '<input id="c_add_phone" class="inp mono" placeholder="e.g. 9847012345"></div>' +
+        '</div>' +
+        '<div style="margin-top:12px;display:flex;align-items:center;gap:10px">' +
+          '<button class="btn btn-primary btn-sm" id="c_add_btn" style="height:36px" onclick="saveConsumerForm()">Save Consumer</button>' +
+          '<button class="btn btn-ghost btn-sm" onclick="closeConsumerFormPanel()">Cancel</button>' +
+        '</div>' +
+        '<div id="consFormMsg" style="margin-top:10px"></div>' +
+      '</div>';
 
-    h += '<div class="card cons-cols" style="margin-bottom:0">' +
-      '<div class="card-head"><div class="card-title">' + icon("folder", 17) + 'Upload Consumers via CSV (Admin only)</div>' +
-      '<button class="btn btn-outline btn-sm" onclick="downloadConsumerTemplate()">Download CSV Template</button></div>' +
-      '<div class="cons-pad">' +
-        '<div style="font-size:12px;color:#475569;line-height:1.6;margin-bottom:10px">' +
-          'Header columns: <code class="cons-code-inline">consumer_number,consumer_name,section_office_id,area,phone</code><br>' +
-          '<b>Required:</b> <code class="cons-code-inline">consumer_number</code> and a valid section office in <code class="cons-code-inline">section_office_id</code> (1–6), <code class="cons-code-inline">section_office</code> (e.g. <code class="cons-code-inline">SEC-02</code>) or <code class="cons-code-inline">office</code>. ' +
-          'Consumer name, area and phone are optional.' +
+    h += '<div id="consCsvPanel" class="cons-panel-box">' +
+        '<div style="font-size:12px;color:#475569;margin-bottom:10px">' +
+          'CSV columns: <code class="cons-code-inline">consumer_number,consumer_name,section_office_id,area,phone</code> (consumer number and section office 1–6 required).' +
         '</div>' +
-        '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px">' +
-          '<input type="file" id="consumerCsvFile" accept=".csv,text/csv" class="inp" style="height:auto;padding:6px;font-size:12px;max-width:100%;flex:1">' +
+        '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px">' +
+          '<input type="file" id="consumerCsvFile" accept=".csv,text/csv" class="inp" style="height:auto;padding:6px;font-size:12px;max-width:320px;flex:1;background:#fff">' +
           '<button class="btn btn-primary btn-sm" onclick="uploadConsumerCsvFile()">Upload CSV</button>' +
+          '<button class="btn btn-outline btn-sm" style="background:#fff" onclick="downloadConsumerTemplate()">Template</button>' +
+          '<button class="btn btn-ghost btn-sm" onclick="closeConsumerCsvPanel()">Close</button>' +
         '</div>' +
-        '<details><summary style="font-size:12px;color:#2563eb;cursor:pointer;font-weight:600">Or paste CSV text directly</summary>' +
-          '<textarea id="consCsvPaste" class="inp" rows="4" style="height:auto;margin-top:8px;font-family:monospace;font-size:11.5px" placeholder="consumer_number,consumer_name,section_office_id,area\n6111000001,Test Person,1,Logeshwaram"></textarea>' +
+        '<details style="margin-top:4px"><summary style="font-size:12px;color:#2563eb;cursor:pointer;list-style:none;font-weight:600">Or paste CSV text</summary>' +
+          '<textarea id="consCsvPaste" class="inp" rows="3" style="height:auto;margin-top:6px;font-family:monospace;font-size:11.5px;max-width:640px;background:#fff" placeholder="consumer_number,consumer_name,section_office_id,area,phone\n6111000001,Test Person,1,Logeshwaram,9847000001"></textarea>' +
           '<button class="btn btn-soft-blue btn-sm" style="margin-top:6px" onclick="importPastedCsv()">Import Pasted CSV</button>' +
         '</details>' +
-        '<div id="csvImportResult" style="margin-top:10px"></div>' +
-      '</div></div>';
-    h += '</div>';
+        '<div id="csvImportResult" style="margin-top:8px"></div>' +
+      '</div>';
   }
+
+  h += '<div class="filter-strip" style="padding:10px 16px"><div class="filter-row">' +
+    '<div class="search-box" style="flex:1;min-width:200px;max-width:420px">' +
+      '<svg class="ic search-l" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>' +
+      '<input type="text" id="consSearchInp" class="inp" style="height:38px;padding-right:12px" placeholder="Search consumer number, name, phone or area…" value="' + esc(consState.q || "") + '" oninput="onConsSearchInput()">' +
+    '</div>' +
+    (isSuper
+      ? '<select id="consOfficeFilter" class="inp" style="width:auto;min-width:210px;height:38px" onchange="consState.officeId=this.value; loadConsumers()">' + offOpts + '</select>'
+      : '<span class="muted" style="font-size:12px">Only consumers in your section office</span>') +
+  '</div></div>';
+
+  h += '<div class="tbl-wrap"><table class="cons-table">' +
+    '<thead><tr><th>Consumer Number</th><th>Consumer Name</th><th>Phone</th><th>Area</th><th>Section Office</th>' + (isSuper ? '<th style="width:118px">Actions</th>' : '') + '</tr></thead>' +
+    '<tbody id="consTableBody"><tr><td colspan="' + (isSuper ? 6 : 5) + '" class="muted" style="padding:18px">Loading consumers…</td></tr></tbody>' +
+  '</table></div>' +
+  '<div class="tbl-foot" style="padding:10px 16px"><span id="consFootLeft">Showing 0 consumers</span><span class="muted" style="font-size:11.5px">' +
+    (isSuper ? 'Click Edit on a row to update name, phone or office' : 'Read-only view') +
+  '</span></div></div>';
+
+  // Collapsed by default: DB validation lookup tester (clean summary only, no raw JSON dumps)
+  h += '<details class="cons-ext-card cons-collapse" style="margin-bottom:12px">' +
+    '<summary><span>Agent DB Validation Lookup</span><span class="cons-sub-hint">Verify consumer_name &amp; phone by consumer number, last 5 digits or phone</span></summary>' +
+    '<div class="cons-collapse-body">' +
+      '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px">' +
+        '<input id="consValCn" class="inp mono" style="flex:1;min-width:150px;max-width:230px" placeholder="Consumer number" onkeydown="if(event.key===\'Enter\')runConsumerValidateCheck()">' +
+        '<input id="consValLast5" class="inp mono" style="flex:1;min-width:120px;max-width:170px" placeholder="Last 5 digits" onkeydown="if(event.key===\'Enter\')runConsumerValidateCheck()">' +
+        '<input id="consValPhone" class="inp mono" style="flex:1;min-width:150px;max-width:210px" placeholder="Phone number" onkeydown="if(event.key===\'Enter\')runConsumerValidateCheck()">' +
+        '<input id="consValArea" class="inp" style="flex:1;min-width:120px;max-width:170px" placeholder="Area (optional)" onkeydown="if(event.key===\'Enter\')runConsumerValidateCheck()">' +
+        '<button class="btn btn-primary btn-sm" style="height:38px" onclick="runConsumerValidateCheck()">Look up</button>' +
+        '<button class="btn btn-ghost btn-sm" style="height:38px" onclick="clearConsumerValidateCheck()">Clear</button>' +
+      '</div>' +
+      '<div id="consValidateResult"></div>' +
+    '</div></details>';
+
+  // Collapsed by default: simple compact demo numbers reference (only actual DB demo rows, no 60 chip buttons)
+  h += '<details class="cons-ext-card cons-collapse">' +
+    '<summary><span>Demo consumer numbers</span><span class="cons-sub-hint">Seeded demo reference (not official KSEB data)</span></summary>' +
+    '<div class="cons-collapse-body"><div id="cheatSheetBody" class="muted" style="font-size:12.5px">Loading…</div></div></details>';
 
   wrap.innerHTML = h;
   renderCheatSheet();
   renderConsumerRows();
+}
+
+function openConsumerCsvPanel() {
+  var d = document.getElementById("consCsvPanel");
+  var f = document.getElementById("consFormPanel");
+  if (f) f.style.display = "none";
+  if (d) d.style.display = (d.style.display === "block" ? "none" : "block");
+}
+
+function closeConsumerCsvPanel() {
+  var d = document.getElementById("consCsvPanel");
+  if (d) d.style.display = "none";
+}
+
+function closeConsumerFormPanel() {
+  var d = document.getElementById("consFormPanel");
+  if (d) d.style.display = "none";
 }
 
 function renderCheatSheet() {
@@ -1967,31 +1909,27 @@ function renderCheatSheet() {
   if (!el) return;
   var isSuper = App.user && App.user.role === "super_admin";
   var myOffice = App.user ? Number(App.user.section_office_id || 0) : 0;
-  var sheet = consState.sheet || [];
-  if (!sheet.length) {
-    // Fallback computed numbers (same formula as server: 600 + 2-digit office + 5-digit seq):
-    for (var oid = 1; oid <= 6; oid++) {
-      var nums = [];
-      for (var s = 1; s <= 10; s++) nums.push("600" + ("0" + oid).slice(-2) + ("0000" + s).slice(-5));
-      sheet.push({ office_id: oid, code: "SEC-" + ("0" + oid).slice(-2), name: "Section Office " + oid, numbers: nums });
-    }
+  var items = (consState.items || []).filter(function (r) { return isSuper || Number(r.section_office_id) === myOffice; });
+  if (!items.length) {
+    el.innerHTML = '<div>No demo consumers loaded yet (demo rows appear here once added).</div>';
+    return;
   }
+  var byOffice = {};
+  for (var i = 0; i < items.length; i++) {
+    var r = items[i];
+    var oid = Number(r.section_office_id || 0);
+    if (!byOffice[oid]) byOffice[oid] = { code: r.section_office_code || ("SEC-0" + oid), name: cleanOfficeName(r.section_office_name || ""), rows: [] };
+    byOffice[oid].rows.push(r);
+  }
+  var keys = Object.keys(byOffice).sort(function (a, b) { return Number(a) - Number(b); });
   var h = "";
-  for (var i = 0; i < sheet.length; i++) {
-    var row = sheet[i];
-    if (!isSuper && Number(row.office_id) !== myOffice) continue;
-    h += '<div class="cons-cheat-card">' +
-      '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">' +
-      '<div style="font-weight:700;font-size:12.5px;color:#0f172a"><span class="cons-code-inline" style="background:#e0f2fe;color:#075985">' + esc(row.code) + '</span> ' + esc(cleanOfficeName(row.name)) + '</div>' +
-      '<button class="btn btn-xs btn-soft-blue" onclick="quickTestConsumerComplaint(\'' + row.numbers[0] + '\')">Test log</button>' +
-      '</div><div style="margin-top:6px">';
-    for (var j = 0; j < row.numbers.length; j++) {
-      var cn = String(row.numbers[j]);
-      h += '<button type="button" class="cons-chip" title="Load ' + esc(cn) + ' into Follow-up Status Checker" onclick="useCheatNumber(\'' + cn + '\')">' + esc(cn) + '</button>';
-    }
-    h += '</div></div>';
+  for (var k = 0; k < keys.length; k++) {
+    var g = byOffice[keys[k]];
+    var pairs = [];
+    for (var j = 0; j < g.rows.length; j++) pairs.push(String(g.rows[j].consumer_number) + " (" + (g.rows[j].phone || "no phone") + ")");
+    h += '<div style="margin-bottom:5px"><b>' + esc(g.code) + '</b> ' + esc(g.name) + ': <span class="mono" style="color:#334155">' + esc(pairs.slice(0, 10).join(", ")) + '</span>' + (pairs.length > 10 ? ' <span class="muted">(+' + (pairs.length - 10) + ' more)</span>' : '') + '</div>';
   }
-  el.innerHTML = h || '<div class="muted">No demo consumers loaded yet.</div>';
+  el.innerHTML = h;
 }
 
 function useCheatNumber(cn) {
@@ -2105,7 +2043,7 @@ async function loadConsumers(silent) {
     if (e && e.status === 401) return;
     var tb = document.getElementById("consTableBody");
     if (tb) {
-      var cols = App.user && App.user.role === "super_admin" ? 7 : 6;
+      var cols = App.user && App.user.role === "super_admin" ? 6 : 5;
       tb.innerHTML = '<tr><td colspan="' + cols + '" style="padding:20px;color:#b91c1c">Could not load consumers: ' + esc(e.message || "error") + '</td></tr>';
     }
   }
@@ -2115,7 +2053,7 @@ function renderConsumerRows() {
   var tb = document.getElementById("consTableBody");
   if (!tb || !App.user) return;
   var isSuper = App.user.role === "super_admin";
-  var cols = isSuper ? 7 : 6;
+  var cols = isSuper ? 6 : 5;
   var items = consState.items || [];
   var chip = document.getElementById("consCountChip");
   if (chip) chip.textContent = items.length;
@@ -2135,8 +2073,7 @@ function renderConsumerRows() {
       '<td>' + esc(r.consumer_name || "—") + '</td>' +
       '<td class="mono">' + esc(r.phone || "—") + '</td>' +
       '<td>' + esc(r.area || "—") + '</td>' +
-      '<td><span class="cons-code-inline" style="background:#e0f2fe;color:#075985">' + esc(r.section_office_code || "") + '</span> ' + esc(cleanOfficeName(r.section_office_name || "")) + '</td>' +
-      '<td>' + (r.is_demo ? '<span style="font-size:11px;background:#fef3c7;color:#92400e;padding:2px 7px;border-radius:99px;font-weight:600">Demo</span>' : '<span style="font-size:11px;background:#dcfce7;color:#166534;padding:2px 7px;border-radius:99px;font-weight:600">Manual</span>') + '</td>';
+      '<td><span class="cons-code-inline" style="background:#e0f2fe;color:#075985">' + esc(r.section_office_code || "") + '</span> ' + esc(cleanOfficeName(r.section_office_name || "")) + '</td>';
     if (isSuper) {
       h += '<td style="white-space:nowrap"><button class="btn btn-xs btn-outline" onclick="editConsumer(\'' + cnS + '\')">Edit</button> ' +
            '<button class="btn btn-xs btn-ghost" style="color:#dc2626" title="Remove from consumer master list (never deletes complaints)" onclick="deleteConsumerByNumber(\'' + cnS + '\')">Delete</button></td>';
@@ -2156,7 +2093,8 @@ function editConsumer(cn) {
       setVal("c_add_office", r.section_office_id);
       setVal("c_add_area", r.area || "");
       setVal("c_add_phone", r.phone || "");
-      setVal("consFormTitle", "Edit Consumer " + r.consumer_number + " (Admin only)");
+      var fp = document.getElementById("consFormPanel");
+      if (fp) fp.style.display = "block";
       var msg = document.getElementById("consFormMsg");
       if (msg) msg.innerHTML = "";
       var numEl = document.getElementById("c_add_num");
@@ -2169,13 +2107,16 @@ function editConsumer(cn) {
 function resetConsumerForm() {
   var setVal = function (id, v) { var el = document.getElementById(id); if (el) el.value = v; };
   setVal("c_add_num", ""); setVal("c_add_name", ""); setVal("c_add_area", ""); setVal("c_add_phone", "");
-  setVal("consFormTitle", "Add Consumer (Admin only)");
   var msg = document.getElementById("consFormMsg");
   if (msg) msg.innerHTML = "";
 }
 
 function focusConsumerForm() {
   resetConsumerForm();
+  var cp = document.getElementById("consCsvPanel");
+  if (cp) cp.style.display = "none";
+  var fp = document.getElementById("consFormPanel");
+  if (fp) fp.style.display = "block";
   var numEl = document.getElementById("c_add_num");
   if (numEl) {
     if (numEl.scrollIntoView) numEl.scrollIntoView({ behavior: "smooth", block: "center" });
@@ -2201,6 +2142,7 @@ async function saveConsumerForm() {
     });
     if (msg) msg.innerHTML = '<div class="cons-msg-box">Consumer <b>' + esc(d.consumer.consumer_number) + '</b> ' + esc(d.action) + ' under ' + esc(d.consumer.section_office_code) + ' (' + esc(cleanOfficeName(d.consumer.section_office_name)) + ').</div>';
     toast("Consumer saved.", "success");
+    closeConsumerFormPanel();
     await loadConsumers(true);
   } catch (e) {
     if (msg) msg.innerHTML = '<div class="cons-msg-box" style="background:#fef2f2;border-color:#fecaca;color:#991b1b">' + esc(e.message || "Could not save consumer") + '</div>';
@@ -2297,15 +2239,6 @@ function exportConsumersCsv() {
   downloadTextFile("consumers_export.csv", "\uFEFF" + lines.join("\r\n"), "text/csv;charset=utf-8");
 }
 
-function fillValDemo(kind) {
-  var c = document.getElementById("consValCn"), l = document.getElementById("consValLast5"),
-      p = document.getElementById("consValPhone"), a = document.getElementById("consValArea");
-  if (c) c.value = ""; if (l) l.value = ""; if (p) p.value = ""; if (a) a.value = "";
-  if (kind === "phone" && p) p.value = "9440050003";
-  if (kind === "last5" && l) l.value = "00003";
-  runConsumerValidateCheck();
-}
-
 function clearConsumerValidateCheck() {
   ["consValCn", "consValLast5", "consValPhone", "consValArea"].forEach(function (id) {
     var el = document.getElementById(id); if (el) el.value = "";
@@ -2321,10 +2254,10 @@ async function runConsumerValidateCheck() {
   var out = document.getElementById("consValidateResult");
   if (!out) return;
   if (!cn && !l5 && !ph) {
-    out.innerHTML = '<div class="cons-msg-box" style="background:#fffbeb;border-color:#fde68a;color:#92400e">Enter a consumer number, last 5 digits, OR phone number above.</div>';
+    out.innerHTML = '<div class="cons-msg-box" style="background:#fffbeb;border-color:#fde68a;color:#92400e">Enter a consumer number, last 5 digits or phone number.</div>';
     return;
   }
-  out.innerHTML = '<div class="muted" style="font-size:12px;padding:6px 0">Looking up in consumers DB…</div>';
+  out.innerHTML = '<div class="muted" style="font-size:12px">Looking up…</div>';
   try {
     var parts = [];
     if (cn) parts.push("consumer_number=" + encodeURIComponent(cn));
@@ -2333,25 +2266,20 @@ async function runConsumerValidateCheck() {
     if (ar) parts.push("area=" + encodeURIComponent(ar));
     var resp = await fetch("/consumers/lookup?" + parts.join("&"), { method: "GET", headers: { "Accept": "application/json" } });
     var d = await resp.json();
-    var boxHtml = "";
     if (d.found && d.verified) {
-      boxHtml = '<div class="cons-msg-box" style="background:#f0fdf4;border-color:#bbf7d0;color:#166534">' +
-        '<b>Verified (1 unique consumer in DB)</b> — Name: <b>' + esc(d.consumer_name || "—") + '</b> · Phone: <b>' + esc(d.phone || "—") +
-        '</b> · Consumer No: <b>' + esc(d.consumer_number) + '</b> · Area: ' + esc(d.area || "—") + ' · Office: ' + esc(d.section_office_short_name || d.section_office_name || "") +
-        '</div>';
+      out.innerHTML = '<div class="cons-msg-box" style="background:#f0fdf4;border-color:#bbf7d0;color:#166534">' +
+        '<b>' + esc(d.consumer_name || "—") + '</b> &nbsp;·&nbsp; Phone: <b>' + esc(d.phone || "—") + '</b> &nbsp;·&nbsp; Consumer No: <b class="mono">' + esc(d.consumer_number) +
+        '</b><br><span style="font-size:12px">Area: ' + esc(d.area || "—") + ' &nbsp;·&nbsp; Section Office: <b>' + esc(d.section_office_short_name || cleanOfficeName(d.section_office_name || "")) + '</b></span></div>';
     } else if (d.multiple_matches) {
-      var listHtml = "";
-      var ms = d.matches || [];
+      var ms = d.matches || [], listHtml = "";
       for (var i = 0; i < ms.length; i++) {
-        listHtml += '<div style="font-size:12px;margin-top:4px">• <b class="mono">' + esc(ms[i].consumer_number) + '</b> — ' +
-          esc(ms[i].consumer_name || "—") + ' (' + esc(ms[i].area || "—") + ', phone ' + esc(ms[i].phone || "—") + ', ' + esc(ms[i].section_office_short_name || "") + ')</div>';
+        listHtml += '<div style="font-size:12px;margin-top:3px">• ' + esc(ms[i].consumer_number) + ' — <b>' + esc(ms[i].consumer_name || "—") + '</b> (' + esc(ms[i].section_office_short_name || ms[i].area || "") + ')</div>';
       }
-      boxHtml = '<div class="cons-msg-box" style="background:#fffbeb;border-color:#fde68a;color:#92400e">' +
-        '<b>' + (d.match_count || ms.length) + ' consumers share this detail — agent should ask for area, phone or full number</b>' + listHtml + '</div>';
+      out.innerHTML = '<div class="cons-msg-box" style="background:#fffbeb;border-color:#fde68a;color:#92400e">' +
+        '<b>' + (d.match_count || ms.length) + ' consumers share those digits — please add Area above (or phone) and click Look up again:</b>' + listHtml + '</div>';
     } else {
-      boxHtml = '<div class="cons-msg-box" style="background:#fff7ed;border-color:#fed7aa;color:#9a3412"><b>Not found (found = false)</b><br>' + esc(d.message_for_caller || "") + '</div>';
+      out.innerHTML = '<div class="cons-msg-box" style="background:#fff7ed;border-color:#fed7aa;color:#9a3412">' + esc(d.message_for_caller || "Consumer not found in DB.") + '</div>';
     }
-    out.innerHTML = boxHtml + '<pre class="cons-pre">' + esc(JSON.stringify(d, null, 2)) + '</pre>';
   } catch (e) {
     out.innerHTML = '<div class="cons-msg-box" style="background:#fef2f2;border-color:#fecaca;color:#991b1b">Lookup failed: ' + esc(e.message || String(e)) + '</div>';
   }
