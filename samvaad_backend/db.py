@@ -10,7 +10,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterator
 
-DB_LOCK = threading.RLock()
+from .db_backend import DB_LOCK, is_mysql, open_db_conn, temp_unique_placeholder
 
 DDL = """
 PRAGMA journal_mode=WAL;
@@ -80,30 +80,26 @@ def utc_now_iso() -> str:
 
 
 @contextmanager
-def open_db(db_path: Path) -> Iterator[sqlite3.Connection]:
-    db_path.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(str(db_path), timeout=15.0)
-    conn.row_factory = sqlite3.Row
-    try:
-        conn.execute("PRAGMA busy_timeout=15000")
-        conn.execute("PRAGMA foreign_keys=ON")
+def open_db(db_path: Any) -> Iterator[Any]:
+    with open_db_conn(db_path) as conn:
         yield conn
-        conn.commit()
-    except Exception:
-        conn.rollback()
-        raise
-    finally:
-        conn.close()
 
 
-def init_db(db_path: Path) -> None:
+def init_db(db_path: Any) -> None:
+    if is_mysql(db_path):
+        from .db_backend import init_mysql_schema_for_config
+        from .officer_db import init_officer_db
+        init_mysql_schema_for_config(db_path)
+        init_officer_db(db_path)
+        return
+    p = Path(db_path)
+    p.parent.mkdir(parents=True, exist_ok=True)
     with DB_LOCK:
-        with open_db(db_path) as conn:
-            conn.execute("PRAGMA journal_mode=WAL")
+        with open_db(p) as conn:
             conn.executescript(DDL)
         # Officer dashboard tables, users, and additive column migrations on existing DBs:
         from .officer_db import init_officer_db
-        init_officer_db(db_path)
+        init_officer_db(p)
 
 
 def _clean_str(value: Any) -> str:
@@ -154,53 +150,91 @@ def validate_complaint_payload(payload: dict[str, Any]) -> list[str]:
     return missing
 
 
-def insert_complaint(db_path: Path, payload: dict[str, Any]) -> dict[str, Any]:
+def insert_complaint(db_path: Any, payload: dict[str, Any]) -> dict[str, Any]:
+    """Log a new complaint. Office routing priority:
+      1. consumer_number found in `consumers` table -> that consumer's `section_office_id`.
+      2. Otherwise location/description keyword match -> suggested section office.
+      3. Otherwise -> Unassigned Pool (section_office_id = NULL) — NEVER rejects the complaint.
+
+    Keeps the exact 2-field response Samvaad's agent expects: {"complaint_id": ..., "status": "registered"}.
+    """
     fields = extract_complaint_fields(payload)
     now = utc_now_iso()
     with DB_LOCK:
         with open_db(db_path) as conn:
-            # Auto-suggest section office by location text (officers can reassign later); never required!
             s_office: int | None = None
-            try:
-                cols = {str(r[1]) for r in conn.execute("PRAGMA table_info(complaints)").fetchall()}
-                if "section_office_id" in cols:
-                    from .officer_db import suggest_office_for_location
-                    s_office = (
-                        suggest_office_for_location(conn, fields["location"])
-                        or suggest_office_for_location(conn, fields["description"])
-                    )
-            except Exception:
-                s_office = None
+            route_source = "unassigned"
+            if "section_office_id" in conn.table_columns("complaints"):
+                cn = fields.get("consumer_number") or ""
+                if cn:
+                    try:
+                        from .consumers_db import lookup_office_id_for_consumer_conn
+                        s_office = lookup_office_id_for_consumer_conn(conn, cn)
+                        if s_office is not None:
+                            route_source = "consumer_number"
+                    except Exception:
+                        s_office = None
+                if s_office is None:
+                    try:
+                        from .officer_db import suggest_office_for_location
+                        s_office = (
+                            suggest_office_for_location(conn, fields["location"])
+                            or suggest_office_for_location(conn, fields["description"])
+                        )
+                        if s_office is not None:
+                            route_source = "location_fallback"
+                    except Exception:
+                        s_office = None
 
-            # BEGIN IMMEDIATE guarantees two simultaneous calls never get the same KSEB number.
-            conn.execute("BEGIN IMMEDIATE")
+            if not getattr(conn, "is_mysql", False):
+                # Serialize the ID assignment on SQLite so simultaneous callers never collide.
+                conn.execute("BEGIN IMMEDIATE")
+
+            extra_payload = dict(payload) if isinstance(payload, dict) else {"payload": payload}
+            # Store routing audit info in `extra` (never changes the POST /complaints HTTP response):
+            try:
+                extra_info = json.loads(fields["extra_json"] or "{}")
+                if isinstance(extra_info, dict):
+                    extra_info["office_routing_source"] = route_source
+                    extra_json_to_save = json.dumps(extra_info, ensure_ascii=False)
+                else:
+                    extra_json_to_save = fields["extra_json"]
+            except Exception:
+                extra_json_to_save = fields["extra_json"]
+
+            tmp_cid = temp_unique_placeholder()
             cur = conn.execute(
                 """
                 INSERT INTO complaints (
                     complaint_id, status, consumer_number, complaint_category, subcategory,
                     description, contact_number, caller_name, location, call_id,
-                    is_official_kseb_ticket, extra_json, raw_json, created_at
-                ) VALUES ('__pending__', 'registered', ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?)
+                    is_official_kseb_ticket, extra_json, raw_json, created_at, section_office_id
+                ) VALUES (?, 'registered', ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?)
                 """,
                 (
-                    fields["consumer_number"],
-                    fields["complaint_category"],
-                    fields["subcategory"],
-                    fields["description"],
-                    fields["contact_number"],
-                    fields["caller_name"],
-                    fields["location"],
-                    fields["call_id"],
-                    fields["extra_json"],
-                    json.dumps(payload, ensure_ascii=False),
+                    tmp_cid,
+                    fields["consumer_number"] or None,
+                    fields["complaint_category"] or None,
+                    fields["subcategory"] or None,
+                    fields["description"] or None,
+                    fields["contact_number"] or None,
+                    fields["caller_name"] or None,
+                    fields["location"] or None,
+                    fields["call_id"] or None,
+                    extra_json_to_save,
+                    json.dumps(extra_payload, ensure_ascii=False),
                     now,
+                    s_office,
                 ),
             )
-            row_id = int(cur.lastrowid)
-            ref = f"KSEB-{10000 + row_id}"
+            row_id = int(cur.lastrowid or 0)
+            base_num = 10000 + row_id if row_id else 10001
+            ref = f"KSEB-{base_num}"
+            bump = 0
+            while conn.execute("SELECT id FROM complaints WHERE complaint_id=? AND id<>?", (ref, row_id)).fetchone() is not None:
+                bump += 1
+                ref = f"KSEB-{base_num + bump}"
             conn.execute("UPDATE complaints SET complaint_id=? WHERE id=?", (ref, row_id))
-            if s_office is not None:
-                conn.execute("UPDATE complaints SET section_office_id=? WHERE complaint_id=?", (s_office, ref))
             conn.commit()
     # Keep exact 2-field response contract Samvaad's agent expects:
     return {"complaint_id": ref, "status": "registered"}
@@ -294,8 +328,9 @@ def insert_call_log(db_path: Path, payload: Any) -> tuple[int, bool]:
             )
             if cur.rowcount == 0 and external_id:
                 row = conn.execute("SELECT id FROM call_logs WHERE external_call_id=?", (external_id,)).fetchone()
-                return int(row["id"]), True
-            return int(cur.lastrowid), False
+                if row is not None:
+                    return int(row["id"]), True
+            return int(cur.lastrowid or 0), False
 
 
 def _row_to_complaint(r: sqlite3.Row) -> dict[str, Any]:

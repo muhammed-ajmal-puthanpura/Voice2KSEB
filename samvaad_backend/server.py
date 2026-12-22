@@ -9,16 +9,19 @@ Designed for Samvaad's cloud servers calling over public HTTPS:
 
 from __future__ import annotations
 
+import csv
 import hmac
+import io
 import json
-import sqlite3
+import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, unquote, urlparse
 
-from . import officer_db
+from . import consumers_db, officer_db
 from .dashboard import DASHBOARD_HTML
+from .db_backend import MySQLConfig, is_mysql, open_db_conn
 from .officer_dashboard import OFFICER_DASHBOARD_HTML
 from .db import (
     get_complaint,
@@ -68,12 +71,14 @@ class SamvaadBackendHTTPServer(ThreadingHTTPServer):
         self,
         server_address: tuple[str, int],
         *,
-        db_path: Path,
+        db_path: Any,
         api_token: str = "",
         webhook_token: str = "",
         verbose: bool = False,
     ):
-        self.db_path = Path(db_path)
+        # db_path is either a Path/str (SQLite file) or a MySQLConfig instance (MySQL server).
+        self.db_path: Any = db_path if is_mysql(db_path) else Path(db_path)
+        self.db_backend = "mysql" if is_mysql(db_path) else "sqlite"
         self.api_token = (api_token or "").strip()
         self.webhook_token = (webhook_token or "").strip()
         self.verbose = bool(verbose)
@@ -315,6 +320,50 @@ class SamvaadBackendHandler(BaseHTTPRequestHandler):
                 self._send_json(200, out)
                 return
 
+            # 2b) Follow-up call tool: status lookup by ref_number/complaint_id OR consumer_number.
+            # Auth None (open by default). Always HTTP 200 with found=true/false and speakable message_for_caller.
+            if path in ("/complaints/status", "/api/complaints/status") and method in ("GET", "HEAD", "POST"):
+                srv = self.server  # type: ignore[assignment]
+                data: dict[str, Any] = {}
+                if method in ("GET", "HEAD"):
+                    for key in ("ref_number", "complaint_id", "ref", "consumer_number"):
+                        vals = query.get(key)
+                        if vals:
+                            data[key] = vals[0]
+                else:
+                    ctype_s = (self.headers.get("Content-Type") or "").lower()
+                    if "application/x-www-form-urlencoded" in ctype_s and raw_body:
+                        data = {k: v[-1] for k, v in parse_qs(raw_body.decode("utf-8", errors="replace")).items() if v}
+                    elif raw_body:
+                        try:
+                            obj_s = json.loads(raw_body.decode("utf-8-sig", errors="replace"))
+                            if isinstance(obj_s, dict):
+                                data = obj_s
+                        except Exception:
+                            data = {}
+                    # Also allow query params alongside POST body
+                    for key in ("ref_number", "complaint_id", "ref", "consumer_number"):
+                        if key not in data and query.get(key):
+                            data[key] = query[key][0]
+                out_status = consumers_db.lookup_status_for_caller(srv.db_path, data)
+                self._send_json(200, out_status)
+                return
+
+            # 2c) Public consumer master lookup (read-only, Auth None by default) — Samvaad can look up
+            # a caller's consumer_number to confirm consumer_name, area and section office before registering.
+            if path in ("/consumers/lookup", "/api/consumers/lookup") and method in ("GET", "HEAD", "POST"):
+                srv = self.server  # type: ignore[assignment]
+                cn_val = (query.get("consumer_number") or query.get("consumerNumber") or [""])[0]
+                if method == "POST" and raw_body:
+                    try:
+                        obj_c = json.loads(raw_body.decode("utf-8-sig", errors="replace") or "{}")
+                        if isinstance(obj_c, dict):
+                            cn_val = obj_c.get("consumer_number") or obj_c.get("consumerNumber") or cn_val
+                    except Exception:
+                        pass
+                self._send_json(200, consumers_db.public_lookup_consumer(srv.db_path, cn_val))
+                return
+
             # 3) Read/list/lookup endpoints
             if method in ("GET", "HEAD"):
                 srv = self.server  # type: ignore[assignment]
@@ -322,10 +371,19 @@ class SamvaadBackendHandler(BaseHTTPRequestHandler):
 
                 if path in ("/health", "/api/health"):
                     snap = summary_snapshot(db, limit=1)
+                    c_consumers = 0
+                    try:
+                        with open_db_conn(db) as conn_c:
+                            c_consumers = int(conn_c.execute("SELECT COUNT(*) FROM consumers").fetchone()[0])
+                    except Exception:
+                        c_consumers = 0
                     self._send_json(200, {
                         "ok": True,
                         "status": "ok",
                         "service": "Voice2KSEB Samvaad Backend",
+                        "db_backend": getattr(srv, "db_backend", "sqlite"),
+                        "database": (db.database if is_mysql(db) else str(getattr(db, "name", db))),
+                        "consumers_count": c_consumers,
                         "complaints_count": snap["complaints_count"],
                         "call_logs_count": snap["call_logs_count"],
                         "complaint_auth": ("none" if not srv.api_token else "bearer_or_api_key"),
@@ -399,7 +457,15 @@ class SamvaadBackendHandler(BaseHTTPRequestHandler):
                 "ok": False,
                 "status": "not_found",
                 "message": f"No route for {method} {path}.",
-                "available": ["POST /complaints", "POST /webhook/call-logs", "GET /complaints/<complaint_id>", "GET /health", "GET /"],
+                "available": [
+                    "POST /complaints",
+                    "POST /webhook/call-logs",
+                    "GET|POST /complaints/status",
+                    "GET|POST /consumers/lookup",
+                    "GET /complaints/<complaint_id>",
+                    "GET /health",
+                    "GET /",
+                ],
             })
         except Exception:
             import traceback
@@ -523,16 +589,74 @@ class SamvaadBackendHandler(BaseHTTPRequestHandler):
                 "call_id": call_id,
             }
             if prof["has_cn"]:
-                payload["consumer_number"] = "66990100" + "".join(str(secrets.randbelow(10)) for _ in range(5))
+                # Use an actual demo consumer of this office so demo button also exercises consumer routing:
+                try:
+                    payload["consumer_number"] = consumers_db.sample_consumer_for_office(db, oid)
+                except Exception:
+                    payload["consumer_number"] = consumers_db.demo_consumer_number(oid, 1)
             out_c = insert_complaint(db, payload)
             cid = out_c["complaint_id"]
-            # Pin demo sample to target office deterministically (real /complaints auto-suggests by location):
-            with sqlite3.connect(str(db)) as _sc:
+            # Pin demo sample to target office deterministically (real /complaints uses consumer mapping then location fallback):
+            with open_db_conn(db) as _sc:
                 _sc.execute("UPDATE complaints SET section_office_id=? WHERE complaint_id=?", (oid, cid))
             c_row = officer_db.get_for_officer(db, user, cid)
             office_name = c_row[1].get("complaint", {}).get("section_office_name") if c_row[0] == 200 else None
             # Safety: if section officer could not see returned row for any reason (e.g. non-office auto-match), still return id
             self._send_json(200, {"ok": True, "complaint_id": cid, "status": out_c["status"], "office_name": office_name})
+            return
+
+        # Consumer master management:
+        #   - Supervising Officer (admin) sees all offices' consumers and can add/update/delete/import CSV.
+        #   - Section Officers (sec1..sec6) can VIEW (read-only) consumers of their OWN section office
+        #     (server-enforced office scope, so section_office_id query param cannot override it).
+        if path == "/api/officer/consumers":
+            if method in ("GET", "HEAD"):
+                out_con = consumers_db.list_for_officer(
+                    db,
+                    user,
+                    office_id=(query.get("office_id") or [""])[0],
+                    q=(query.get("q") or [""])[0],
+                    limit=int((query.get("limit") or ["1000"])[0] or 1000),
+                )
+                self._send_json(200, out_con)
+                return
+            if method == "POST":
+                b_con = _json_dict()
+                if b_con is None:
+                    self._send_json(400, {"ok": False, "error": "Request body must be a JSON object."})
+                    return
+                code, out_sc = consumers_db.save_consumer(db, user, b_con)
+                self._send_json(code, out_sc)
+                return
+
+        if path == "/api/officer/consumers/import" and method == "POST":
+            b_imp = _json_dict()
+            if b_imp is None:
+                self._send_json(400, {"ok": False, "error": "Request body must be a JSON object with csv or rows."})
+                return
+            rows_imp: list[dict[str, Any]] = []
+            csv_text = b_imp.get("csv")
+            if isinstance(csv_text, str) and csv_text.strip():
+                try:
+                    reader = csv.DictReader(io.StringIO(csv_text.lstrip("\ufeff")))
+                    for raw_row in reader:
+                        rows_imp.append({(k or "").strip().lower().replace(" ", "_"): (v or "").strip() for k, v in raw_row.items() if k is not None})
+                except Exception:
+                    self._send_json(400, {"ok": False, "error": "Could not parse CSV text. Use header consumer_number,consumer_name,section_office_id,area"})
+                    return
+            elif isinstance(b_imp.get("rows"), list):
+                rows_imp = b_imp["rows"]
+            else:
+                self._send_json(400, {"ok": False, "error": "Send either csv (CSV text with header) or rows (array of consumer objects)."})
+                return
+            code, out_imp = consumers_db.import_consumers(db, user, rows_imp)
+            self._send_json(code, out_imp)
+            return
+
+        if path == "/api/officer/consumers/delete" and method == "POST":
+            b_del = _json_dict() or {}
+            code, out_del = consumers_db.delete_consumer(db, user, b_del.get("consumer_number") or b_del.get("cn") or "")
+            self._send_json(code, out_del)
             return
 
         if path.startswith("/api/officer/complaints/"):
@@ -557,16 +681,20 @@ class SamvaadBackendHandler(BaseHTTPRequestHandler):
 def create_backend_server(
     host: str,
     port: int,
-    db_path: Path,
+    db_path: Any,
     *,
     api_token: str = "",
     webhook_token: str = "",
     verbose: bool = False,
 ) -> SamvaadBackendHTTPServer:
-    """Factory used by both `run_samvaad_backend.py` and automated tests."""
+    """Factory used by both `run_samvaad_backend.py` and automated tests.
+
+    Pass `db_path` as a Path/str for SQLite, or a `MySQLConfig` for MySQL 8.x.
+    """
+    target = db_path if is_mysql(db_path) else Path(db_path)
     return SamvaadBackendHTTPServer(
         (host, int(port)),
-        db_path=Path(db_path),
+        db_path=target,
         api_token=api_token,
         webhook_token=webhook_token,
         verbose=verbose,

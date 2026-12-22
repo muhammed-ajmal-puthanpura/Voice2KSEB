@@ -1,24 +1,30 @@
 #!/usr/bin/env python3
-"""Run the standalone backend + SQLite DB for the Samvaad KSEB voice agent.
+"""Run the standalone Samvaad KSEB backend + DB (SQLite default, MySQL 8 supported).
 
-Python 3.10+ standard library ONLY (zero pip install needed!).
+SQLite mode needs Python 3.10+ standard library ONLY (zero pip install).
+MySQL 8 mode needs the driver:  python -m pip install mysql-connector-python
 
-Examples:
+Examples (PowerShell on Windows):
+    # SQLite (default — works immediately without MySQL):
     python run_samvaad_backend.py
-    python run_samvaad_backend.py --port 8090
-    python run_samvaad_backend.py --port 8000 --api-token mySecretToken123
 
-Endpoints (both also work with /api/... prefix):
-    POST /webhook/call-logs   -> receives post-call JSON logs from Samvaad (HTTPS URL only in Samvaad)
-    POST /complaints          -> in-call API tool: saves complaint, returns {"complaint_id":"KSEB-10001","status":"registered"}
-    GET  /complaints/<id>     -> lookup complaint (also /complaints/lookup?complaint_id=...)
-    GET  /                    -> Section Officer Dashboard (login: sec1..sec6 / kseb123, admin / admin123)
-    GET  /officer             -> Section Officer Dashboard (same as /)
-    GET  /tester              -> Raw API & webhook tester dashboard
-    GET  /health              -> health + counts
+    # One-time check of MySQL connection + auto-create kseb_samvaad tables:
+    $env:SAMVAAD_MYSQL_PASSWORD = "YourRootPassword"
+    python run_samvaad_backend.py --check-mysql
 
-Database file (auto-created on startup):
-    samvaad_backend/data/samvaad_backend.sqlite3   (override with --db or SAMVAAD_DB_PATH)
+    # One-time copy of existing SQLite records into MySQL:
+    python run_samvaad_backend.py --migrate-from-sqlite
+
+    # Run backend on MySQL kseb_samvaad database:
+    python run_samvaad_backend.py --mysql
+    # (or $env:SAMVAAD_DB_BACKEND = "mysql" then python run_samvaad_backend.py)
+
+Endpoints for Samvaad (all open with Auth = None by default):
+    POST /webhook/call-logs     -> post-call webhook (deduplicated by interaction_id / call_id)
+    POST /complaints           -> in-call tool -> exact JSON {"complaint_id":"KSEB-...","status":"registered"}
+    GET|POST /complaints/status-> follow-up tool by ref_number/complaint_id OR consumer_number -> message_for_caller
+    GET|POST /consumers/lookup -> optional in-call consumer master lookup by consumer_number -> office & name
+    GET  /                     -> Section Officer Dashboard (sec1..sec6 / kseb123 | admin / admin123)
 """
 
 from __future__ import annotations
@@ -32,6 +38,12 @@ ROOT_DIR = Path(__file__).resolve().parent
 if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
+from samvaad_backend.db_backend import MySQLConfig, is_mysql  # noqa: E402
+from samvaad_backend.migration import (  # noqa: E402
+    build_mysql_config_from_args,
+    check_mysql_connection,
+    migrate_sqlite_to_mysql,
+)
 from samvaad_backend.server import create_backend_server  # noqa: E402
 
 
@@ -42,8 +54,30 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--db",
         default=os.environ.get("SAMVAAD_DB_PATH", str(ROOT_DIR / "samvaad_backend" / "data" / "samvaad_backend.sqlite3")),
-        help="SQLite database file path",
+        help="SQLite database file path (used when DB backend is sqlite)",
     )
+    parser.add_argument(
+        "--db-backend",
+        default=os.environ.get("SAMVAAD_DB_BACKEND", "mysql" if os.environ.get("USE_MYSQL", "").lower() in ("1", "true", "yes") else "sqlite"),
+        choices=["sqlite", "mysql"],
+        help="Database backend: sqlite (default) or mysql",
+    )
+    parser.add_argument("--mysql", action="store_true", help="Shortcut for --db-backend mysql (connects to MySQL 8)")
+    parser.add_argument("--mysql-host", default=os.environ.get("SAMVAAD_MYSQL_HOST") or os.environ.get("MYSQL_HOST", "127.0.0.1"))
+    parser.add_argument("--mysql-port", type=int, default=int(os.environ.get("SAMVAAD_MYSQL_PORT") or os.environ.get("MYSQL_PORT", "3306")))
+    parser.add_argument("--mysql-user", default=os.environ.get("SAMVAAD_MYSQL_USER") or os.environ.get("MYSQL_USER", "root"))
+    parser.add_argument("--mysql-password", default=None, help="Prefer setting $env:SAMVAAD_MYSQL_PASSWORD in PowerShell instead of putting password in CLI")
+    parser.add_argument("--mysql-db", dest="mysql_database", default=os.environ.get("SAMVAAD_MYSQL_DATABASE") or os.environ.get("MYSQL_DATABASE", "kseb_samvaad"), help="MySQL database name (default kseb_samvaad)")
+
+    parser.add_argument("--check-mysql", action="store_true", help="Test MySQL connection, create kseb_samvaad + tables, and exit")
+    parser.add_argument(
+        "--migrate-from-sqlite",
+        nargs="?",
+        const="__use_default_db__",
+        default=None,
+        help="Copy SQLite records into MySQL and exit (optionally give .sqlite3 path; defaults to --db file)",
+    )
+
     parser.add_argument(
         "--api-token",
         default=os.environ.get("SAMVAAD_API_TOKEN", ""),
@@ -57,41 +91,81 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--verbose", action="store_true", help="Print full received JSON bodies to console as well")
     args = parser.parse_args(argv)
 
-    db_path = Path(args.db).resolve()
-    srv = create_backend_server(
-        args.host,
-        args.port,
-        db_path,
-        api_token=args.api_token,
-        webhook_token=args.webhook_token,
-        verbose=args.verbose,
-    )
-    actual_port = srv.server_address[1]
+    use_mysql = bool(args.mysql or str(args.db_backend).lower() == "mysql")
+    mysql_cfg = build_mysql_config_from_args(args)
 
+    try:
+        if args.check_mysql:
+            ok = check_mysql_connection(mysql_cfg)
+            return 0 if ok else 1
+        if args.migrate_from_sqlite is not None:
+            spath = args.db if args.migrate_from_sqlite == "__use_default_db__" else args.migrate_from_sqlite
+            try:
+                migrate_sqlite_to_mysql(spath, mysql_cfg)
+                return 0
+            except FileNotFoundError as fe:
+                print(f"[migrate] {fe}")
+                return 2
+        target = mysql_cfg if use_mysql else Path(args.db).resolve()
+        srv = create_backend_server(
+            args.host,
+            args.port,
+            target,
+            api_token=args.api_token,
+            webhook_token=args.webhook_token,
+            verbose=args.verbose,
+        )
+    except RuntimeError as exc:
+        # Friendly error for missing mysql-connector-python package:
+        print("=" * 76)
+        print("MYSQL DRIVER MISSING")
+        print(str(exc))
+        print("=" * 76)
+        return 2
+    except Exception as exc:
+        msg = str(exc)
+        if mysql_cfg.password:
+            msg = msg.replace(mysql_cfg.password, "****")
+        print("=" * 76)
+        print("DATABASE STARTUP ERROR")
+        print("  " + msg)
+        if use_mysql:
+            print("\nQuick fix checklist (PowerShell):")
+            print("  1) python -m pip install mysql-connector-python")
+            print("  2) Start MySQL80 in Windows Services (services.msc)")
+            print('  3) $env:SAMVAAD_MYSQL_PASSWORD = "YourRootPassword"')
+            print("  4) python run_samvaad_backend.py --check-mysql")
+        print("=" * 76)
+        return 1
+
+    actual_port = srv.server_address[1]
     print("=" * 78)
-    print("  Samvaad Voice Agent - Backend, SQLite DB & Section Officer Dashboard")
+    print("  Samvaad Voice Agent - Backend & Section Officer Dashboard")
     print("  (Prototype/demo records only - NOT official KSEB WSS portal)")
     print("=" * 78)
     print(f"  Listening on        : http://{args.host}:{actual_port}  (accepts any Host header)")
     print(f"  Officer Dashboard   : http://localhost:{actual_port}/  (or /officer)")
-    print("  Demo logins         : sec1..sec6 pass 'kseb123' (own office) | admin pass 'admin123' (all offices)")
+    print("  Demo logins         : sec1..sec6 pass 'kseb123' (own office) | admin pass 'admin123' (all offices + consumers)")
     print(f"  Raw API tester page : http://localhost:{actual_port}/tester")
-    print(f"  1) Webhook URL path : POST /webhook/call-logs   (Auth: {'token in ?token= or header' if args.webhook_token else 'none - just paste URL'})")
-    print(f"  2) API tool URL path: POST /complaints          (Auth: {'Bearer token' if args.api_token else 'None'})")
-    print(f"  SQLite DB file      : {db_path}")
+    print(f"  1) Webhook URL path : POST /webhook/call-logs     (Auth: {'token required' if args.webhook_token else 'None - just paste URL'})")
+    print(f"  2) Register tool    : POST /complaints            (Auth: {'Bearer token' if args.api_token else 'None'}) -> {{complaint_id, status}}")
+    print("  3) Follow-up tool   : GET/POST /complaints/status (Auth: None) -> found, status, status_label, message_for_caller")
+    print("     Optional master  : GET/POST /consumers/lookup (Auth: None) -> consumer name, area, section office")
+    if is_mysql(target):
+        print(f"  MySQL DB            : mysql://{target.user}@{target.host}:{target.port}/{target.database} (utf8mb4, password hidden)")
+    else:
+        print(f"  SQLite DB file      : {target}")
     print(f"  Health & JSON URLs  : GET /health  |  GET /complaints  |  GET /call-logs")
     print("-" * 78)
     print("  Samvaad cloud needs PUBLIC HTTPS URLs (not http:// and not localhost).")
-    print("  - In Arena preview: open the Live Preview tab or https://<port>-<sandbox>.e2b.app/")
     print("  - On Windows PC:    run a tunnel in another PowerShell window, e.g.:")
     print(f"        .\\cloudflared.exe tunnel --url http://localhost:{actual_port}")
-    print("        (or: ngrok http " + str(actual_port) + "  if you already have ngrok installed)")
     print("=" * 78, flush=True)
 
     try:
         srv.serve_forever()
     except KeyboardInterrupt:
-        print("\nStopping Samvaad backend…")
+        print("\nStopping Samvaad backend...")
     finally:
         srv.server_close()
     return 0

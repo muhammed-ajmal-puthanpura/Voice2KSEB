@@ -16,7 +16,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Iterator
 
-from .db import DB_LOCK
+from .db_backend import DB_LOCK, is_mysql, open_db_conn
 
 ALLOWED_STATUSES: dict[str, str] = {
     "registered": "Registered (New)",
@@ -107,6 +107,13 @@ EXTRA_COMPLAINT_COLUMNS = {
     "updated_at": "TEXT",
 }
 
+EXTRA_COMPLAINT_COLUMNS_MYSQL = {
+    "section_office_id": "INT",
+    "assigned_to_name": "VARCHAR(120) NOT NULL DEFAULT ''",
+    "remarks": "VARCHAR(1000) NOT NULL DEFAULT ''",
+    "updated_at": "VARCHAR(40) NULL",
+}
+
 
 def _now_iso() -> str:
     from datetime import datetime, timezone
@@ -114,20 +121,9 @@ def _now_iso() -> str:
 
 
 @contextmanager
-def _open(db_path: Path) -> Iterator[sqlite3.Connection]:
-    db_path = Path(db_path)
-    db_path.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(str(db_path), timeout=15.0)
-    conn.row_factory = sqlite3.Row
-    try:
-        conn.execute("PRAGMA busy_timeout=15000")
+def _open(db_path: Any) -> Iterator[Any]:
+    with open_db_conn(db_path) as conn:
         yield conn
-        conn.commit()
-    except Exception:
-        conn.rollback()
-        raise
-    finally:
-        conn.close()
 
 
 def _hash_password(password: str, salt_hex: str | None = None) -> str:
@@ -149,13 +145,22 @@ def _token_digest(token: str) -> str:
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
 
-def init_officer_db(db_path: Path) -> None:
+def init_officer_db(db_path: Any) -> None:
+    from .consumers_db import ensure_consumers_schema, seed_demo_consumers
+    from .db_backend import ensure_mysql_core_tables
+
     with DB_LOCK:
         with _open(db_path) as conn:
-            conn.executescript(OFFICER_DDL)
+            if is_mysql(db_path):
+                ensure_mysql_core_tables(conn)
+                ensure_consumers_schema(conn)
+            else:
+                conn.executescript(OFFICER_DDL)
+                ensure_consumers_schema(conn)
             # Safe migration for existing `complaints` tables created before the officer dashboard:
-            cols = {str(r[1]) for r in conn.execute("PRAGMA table_info(complaints)").fetchall()}
-            for col_name, col_def in EXTRA_COMPLAINT_COLUMNS.items():
+            cols = conn.table_columns("complaints")
+            col_map = EXTRA_COMPLAINT_COLUMNS_MYSQL if is_mysql(db_path) else EXTRA_COMPLAINT_COLUMNS
+            for col_name, col_def in col_map.items():
                 if col_name not in cols:
                     conn.execute(f"ALTER TABLE complaints ADD COLUMN {col_name} {col_def}")
 
@@ -177,6 +182,7 @@ def init_officer_db(db_path: Path) -> None:
                 )
             # Clean expired sessions opportunistically:
             conn.execute("DELETE FROM officer_sessions WHERE expires_at < ?", (int(time.time()),))
+            seed_demo_consumers(conn)
 
 
 def list_offices(db_path: Path) -> list[dict[str, Any]]:
@@ -387,7 +393,7 @@ def list_for_officer(
         sql = "SELECT c.* FROM complaints c"
         if where:
             sql += " WHERE " + " AND ".join(where)
-        sql += " ORDER BY CASE WHEN c.status IN ('registered','assigned','in_progress') THEN 0 ELSE 1 END, c.id DESC LIMIT ?"
+        sql += " ORDER BY (c.status IN ('registered','assigned','in_progress')) DESC, c.id DESC LIMIT ?"
         params.append(limit)
         rows = conn.execute(sql, params).fetchall()
         items = _enrich_rows(conn, rows)

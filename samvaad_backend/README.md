@@ -3,8 +3,10 @@
 You already built the voice agent on **Samvaad** (Sarvam). It speaks like a human and handles the conversation.
 This folder is **only the backend + database** it talks to. It has **nothing to do with `kseb_platform/`** and **never touches `data/voice2kseb.db`**.
 
-- **Language/stack:** Python 3.10+ **standard library only** (`http.server` + `sqlite3`) — **zero `pip install` needed**.
-- **DB file (created automatically on first run):** `samvaad_backend/data/samvaad_backend.sqlite3`
+- **Language/stack:** Python 3.10+ backend (`http.server`).
+  - **SQLite mode (default)** uses Python's built-in `sqlite3` — **zero `pip install` needed**.
+  - **MySQL 8 mode** (`--mysql` or `SAMVAAD_DB_BACKEND=mysql`) uses **`mysql-connector-python`** (one `pip install`) and connects to your local database **`kseb_samvaad`** (port `3306`, `utf8mb4` / `utf8mb4_unicode_ci`).
+- **DB file (SQLite default, auto-created):** `samvaad_backend/data/samvaad_backend.sqlite3`
 - **Runs as a demo backend:** the `KSEB-10xxx` reference IDs come from this backend's own database (`is_official_kseb_ticket = 0` is stored on every row). They are project reference numbers, **not official KSEB WSS ticket numbers** (official complaints must still go through `wss.kseb.in` / KSEB's official channels).
 
 ---
@@ -101,7 +103,7 @@ Add these parameter names in Samvaad's API tool parameters panel. **Keep `consum
 |---|---|---|---|---|
 | `complaint_category` | string | No (either this OR `description` is needed) | `"NO POWER"` or `"Street light not working"` | Any clear category name the caller mentions |
 | `description` | string | No (either this OR `complaint_category` is needed) | `"വീട്ടിൽ മൂന്ന് മണിക്കൂറായി കറന്റ് ഇല്ല"` or `"No electricity at home since morning"` | Caller's problem in short natural words |
-| `consumer_number` | string | **No — leave not required!** | `"6699010000137"` | 13-digit number **if caller gave it**; omit for street lights, poles, public lines or when caller doesn't have it |
+| `consumer_number` | string | **No — leave not required!** | `"6000100001"` (demo) or caller's number | Routed to its Section Office via `consumers` table if found; omit for street lights, poles, public lines or when caller doesn't have it |
 | `contact_number` | string | No (recommended) | `"9876543210"` | Caller's callback phone number |
 | `caller_name` | string | No | `"Muhammed Ajmal"` | Caller's name if they said it |
 | `location` | string | No (very useful) | `"Dharmadam, near Govt School"` | Area/landmark so technicians know where |
@@ -123,22 +125,64 @@ Success always returns HTTP `200` with **exactly** `{"complaint_id": "...", "sta
 
 ---
 
-## 4. Bonus endpoints (lookup, status check tool later, health)
+## 4. Follow-up status tool (repeat callers) & bonus endpoints
 
-| Method & path | Purpose | Sample response |
+### 4.1 Follow-up Status Tool — `GET` or `POST /complaints/status` (Auth: None)
+Callers who already complained and call back asking *"എന്റെ പരാതിയുടെ സ്ഥിതി എന്താണ്?"* use this tool.
+
+| Setting in Samvaad | Value |
+|---|---|
+| **Tool URL** | `https://YOUR-PUBLIC-HOST/complaints/status` (use `http://` only for local tests — Samvaad cloud requires HTTPS) |
+| **Method** | `POST` (recommended — `GET` works too!) |
+| **Auth** | **None** |
+| **Content-Type** | `application/json` (if POST) |
+
+**Body parameters (send whichever the caller gave — never both required):**
+- `ref_number` (string) — the complaint reference (`"KSEB-10001"`). `complaint_id` is also accepted as an alias.
+- `consumer_number` (string) — caller's consumer number; returns the **most recent complaint** for that consumer.
+
+**Response — `found = true` example (always HTTP `200`):**
+```json
+{
+  "ok": true,
+  "found": true,
+  "complaint_id": "KSEB-10001",
+  "ref_number": "KSEB-10001",
+  "status": "in_progress",
+  "status_label": "In Progress",
+  "consumer_number": "6000100001",
+  "complaint_category": "NO POWER",
+  "location": "Thalassery North",
+  "section_office_id": 1,
+  "section_office_code": "SEC-01",
+  "section_office_name": "Thalassery North Demo Section",
+  "matched_by": "ref_number",
+  "message_for_caller": "Your complaint KSEB-10001 for NO POWER — Work on it is currently in progress. It is handled by Thalassery North section office."
+}
+```
+- `status` values come straight from the DB, reflecting any manual update made by Section Officers: `registered`, `assigned`, `in_progress`, `resolved`, `closed` (with human-readable `status_label`).
+- **Not-found is also HTTP `200`** with `"found": false` and a polite `message_for_caller` — so Samvaad speaks a graceful line instead of failing the tool call.
+
+**Prompt instruction to give Samvaad's agent for follow-up calls (English):**
+> When a caller asks about the status of an earlier complaint, ask for their reference number (`KSEB-...`) or consumer number and call the status tool (`/complaints/status`) with `ref_number` or `consumer_number`. Speak the `message_for_caller` field naturally in Malayalam. If `found` is `false`, tell the caller politely that no complaint was found for that number and ask them to check it once more.
+
+**Malayalam version:**
+> മുൻപ് പരാതി നൽകിയവർ പരാതിയുടെ സ്ഥിതി ചോദിച്ചാൽ, റഫറൻസ് നമ്പർ (`KSEB-...`) അല്ലെങ്കിൽ കൺസ്യൂമർ നമ്പർ ചോദിച്ച് `message_for_caller` എന്ന വില മലയാളത്തിൽ സ്വാഭാവികമായി വായിച്ച് പറയുക. റഫറൻസ് നമ്പർ ഉണ്ടെങ്കിൽ `ref_number` ആയിട്ടും കൺസ്യൂമർ നമ്പർ ഉണ്ടെങ്കിൽ `consumer_number` ആയിട്ടും ടൂളിലേക്ക് അയക്കുക.
+
+### 4.2 Optional Consumer Master Lookup — `GET` or `POST /consumers/lookup` (Auth: None)
+If you want the voice agent to look up the caller's `consumer_name`, `area` and `section_office_name` from their `consumer_number` during a call:
+- URL: `https://YOUR-PUBLIC-HOST/consumers/lookup` · Method: `POST` (body `{"consumer_number":"6000100001"}`) or `GET /consumers/lookup?consumer_number=6000100001` · Auth: `None`.
+- Response includes `found`, `consumer_number`, `consumer_name`, `section_office_id`, `section_office_code`, `section_office_name`, `area` and a speakable `message_for_caller`.
+
+### 4.3 Other endpoints
+| Method & path | Purpose | Auth |
 |---|---|---|
-| `GET /complaints/KSEB-10001` | Look up one complaint (agent tool "check complaint status" later if you want) | `{"complaint_id": "KSEB-10001", "status": "registered", "complaint_category": "NO POWER", ...}` |
-| `GET /complaints/lookup?complaint_id=KSEB-10001` | Same lookup via query param | same |
-| `GET /complaints` | List recent complaints (`?limit=50`) | `{"ok": true, "count": ..., "complaints": [...]}` |
-| `GET /call-logs` | List recent call logs with raw JSON | `{"ok": true, "count": ..., "call_logs": [...]}` |
-| `GET /health` | Health + counts | `{"ok": true, "status": "ok", ...}` |
-| `GET /` | Live browser dashboard | HTML page |
-
-Optional extra API-tool you can add later in Samvaad for callers asking *"എന്റെ പരാതിയുടെ സ്ഥിതി എന്താണ്?"*:
-- URL: `https://YOUR-PUBLIC-HOST/complaints/lookup`
-- Method: `GET`
-- Query param: `complaint_id` (string)
-- Returns `{"complaint_id": "KSEB-10001", "status": "registered", ...}` (currently every stored complaint has `status` = `"registered"`).
+| `GET /complaints/KSEB-10001` or `GET /complaints/lookup?complaint_id=KSEB-10001` | Raw complaint JSON | None |
+| `GET /complaints` | List recent complaints (`?limit=50`) | None |
+| `GET /call-logs` | List recent call logs with raw JSON | None |
+| `GET /health` | Health + counts (`db_backend`: `"sqlite"` or `"mysql"`, `consumers_count`) | None |
+| `GET /` or `/officer` | Section Officer Dashboard (incl. **Consumers & Mapping** tab) | Login in UI |
+| `GET /tester` | Raw API & webhook tester page | None |
 
 ---
 
@@ -188,11 +232,105 @@ A real login-protected desk for Section Officers to **find** complaints coming f
 | `sec5` | `kseb123` | Section Officer — **SEC-05 Pinarayi** (Pinarayi, Keezhallur, Kadirur) | Only own section office + Unassigned pool |
 | `sec6` | `kseb123` | Section Officer — **SEC-06 Peravoor** (Peravoor, Kanichar Road, Koottupuzha Road) | Only own section office + Unassigned pool |
 
-### How office assignment works for Samvaad complaints
-1. Samvaad still calls `POST /complaints` with `Auth: None` and gets back **only** `{"complaint_id": "KSEB-10001", "status": "registered"}` — unchanged!
-2. If the tool also passes `location` (it also checks `description` as fallback), `samvaad_backend` auto-suggests one of the 6 demo section offices by Malayalam/English area keywords (`officer_db.suggest_office_for_location`).
-3. If location does not match a known demo area, the complaint lands in the **Unassigned Pool** (`section_office_id = NULL`) where officers can claim it to their office, or `admin` can assign it.
-4. Section officers **only** see/update complaints in their own section office (`section_office_id = their office`) — enforced in SQL and API, not just hidden in HTML. Only `admin` (supervising officer) can move a complaint to another section office.
+### How office assignment works for Samvaad complaints (Consumer Master first!)
+1. Samvaad calls `POST /complaints` with `Auth: None` and gets back **only** `{"complaint_id": "KSEB-...", "status": "registered"}` — exact response unchanged! (`is_official_kseb_ticket` stays `0` in the DB.)
+2. **Step A — Consumer Number lookup:** if `consumer_number` is passed and exists in the `consumers` master table, the complaint is routed to **that consumer's `section_office_id`** (this wins even if `location` text mentions another town).
+3. **Step B — Location fallback:** if consumer number is missing, unknown, or not in the `consumers` table yet, it tries `location` (then `description`) keywords via `officer_db.suggest_office_for_location` against the 6 demo offices.
+4. **Step C — Unassigned Pool:** if still unmatched, `section_office_id` is saved as `NULL` (**Unassigned Pool**) — a complaint is **never rejected** because a consumer number is missing or unknown.
+5. Section officers **only** see/update complaints in their own section office (`section_office_id = their office`, plus viewing/claiming from the Unassigned pool) — enforced in SQL and API, not just hidden in HTML. Only `admin` (`super_admin`) can reassign a complaint to any other section office.
+
+### Consumers & Mapping tab (in `/officer` dashboard)
+Click **Consumers & Mapping** in the left sidebar (or the pill above the queue):
+- **Demo Consumer Cheat-Sheet** — 60 clearly labelled demo consumers are pre-seeded automatically (`is_demo=1`, names `Demo Consumer X-YY`, 10 per section office):
+  - `SEC-01` (Thalassery North): `6000100001` … `6000100010`
+  - `SEC-02` (Thalassery South): `6000200001` … `6000200010`
+  - `SEC-03` (Tellicherry Seaport): `6000300001` … `6000300010`
+  - `SEC-04` (Anjarakandy): `6000400001` … `6000400010`
+  - `SEC-05` (Pinarayi): `6000500001` … `6000500010`
+  - `SEC-06` (Peravoor): `6000600001` … `6000600010`
+  Click any blue number to run a follow-up lookup for it, or click **Test log** to send a test `POST /complaints` with that consumer and see which office receives it.
+- **Follow-up Status Checker** — right on the dashboard, try `/complaints/status` by ref number or consumer number (calls the same Auth-None endpoint Samvaad will call, so you see the exact JSON Samvaad gets after officer updates!).
+- **Add/Edit & CSV Upload permissions:**
+  - **`admin` (Supervising Officer)** can add/edit/delete consumers using the form or CSV upload/paste, and download the CSV template.
+  - **Section officers (`sec1`..`sec6`)** get a **read-only view of their own office's consumers only** (server-enforced — `?office_id=` cannot override it) and can view their own cheat-sheet. Server returns HTTP `403` for any consumer write attempt from section officers.
+  - **CSV format** (first row must be the header; extra/optional columns are ignored safely — **no lineman/WhatsApp/rewards fields anywhere**):
+    ```csv
+    consumer_number,consumer_name,section_office_id,area,phone
+    6111000001,Anu Prakash,1,Logeshwaram,9847000001
+    ```
+    - Required columns: `consumer_number` (digits/letters, spaces & hyphens ignored) and **office** via any of these column names:
+      - `section_office_id` = `1` to `6`, **OR**
+      - `section_office` / `office` = `SEC-01`..`SEC-06` **or** office name like `Pinarayi` / `Thalassery North` (`Thalassery North Demo Section` also works).
+    - Optional columns: `consumer_name` (or `consumerName`/`name`), `area` (`location`), `phone` (`contact_number`).
+    - Re-uploading an existing `consumer_number` **updates** its name/office/area instead of duplicating. Import report shows `created`, `updated`, `skipped` and friendly `errors` for bad rows (good rows still import!).
+    - Deleting a consumer from the master list never deletes complaints already logged for that consumer.
+
+### Officer API endpoints for consumers (require Bearer token)
+- `GET /api/officer/consumers?office_id=&q=` — scoped consumer list + `demo_consumer_sheet` (admin sees all/filter by office; section officers only their own office).
+- `POST /api/officer/consumers` (`super_admin` only) — `{consumer_number, consumer_name, section_office_id (or section_office/office), area?, phone?}` (creates or updates).
+- `POST /api/officer/consumers/import` (`super_admin` only) — `{csv: "<csv text>"}` or `{rows: [...]}`.
+- `POST /api/officer/consumers/delete` (`super_admin` only) — `{consumer_number}`.
+
+---
+
+## 🗄️ MySQL 8 Setup, Self-Test & One-Time Migration (for your Windows PC)
+
+SQLite stays the default everywhere (and in Arena/tests). To run the **same backend and dashboard on your MySQL database `kseb_samvaad`**:
+
+### Parameters used
+| Parameter | Value |
+|---|---|
+| MySQL version | **MySQL 8.x** (port **`3306`**, default user `root`) |
+| Database name | **`kseb_samvaad`** (created automatically if missing, with `CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`) |
+| Python driver | **`mysql-connector-python`** (supports MySQL 8's `caching_sha2_password` auth) |
+| Password | Read ONLY from PowerShell environment variable `SAMVAAD_MYSQL_PASSWORD` — **never hardcoded in code or DB file** |
+
+### Step 1 — Install the MySQL driver (once, inside your `.venv` or system Python)
+```powershell
+python -m pip install mysql-connector-python
+```
+*(If you use `.venv`, run `.\.venv\Scripts\python.exe -m pip install mysql-connector-python`.)*
+
+### Step 2 — Set connection settings in PowerShell (only for that PowerShell window)
+```powershell
+$env:SAMVAAD_MYSQL_PASSWORD = "YourMySQLRootPassword"   # <- your own root password; never paste it to anyone
+$env:SAMVAAD_MYSQL_HOST = "127.0.0.1"                     # default 127.0.0.1
+$env:SAMVAAD_MYSQL_PORT = "3306"                          # default 3306
+$env:SAMVAAD_MYSQL_USER = "root"                          # default root
+$env:SAMVAAD_MYSQL_DATABASE = "kseb_samvaad"              # default kseb_samvaad
+```
+*(Tip: `services.msc` should show **MySQL80** / **MySQL84** service running. `$env:...` variables last only for that PowerShell window — reopen them whenever you open a fresh window.)*
+
+### Step 3 — One-command check & auto-create `kseb_samvaad` tables
+```powershell
+python run_samvaad_backend.py --check-mysql
+```
+This connects to MySQL, creates the database `kseb_samvaad` (`utf8mb4` / `utf8mb4_unicode_ci`) if it doesn't exist, creates all tables (`complaints`, `call_logs`, `consumers`, `section_offices`, `officer_users`, `officer_sessions`, `complaint_status_history`), seeds demo offices/users/consumers, verifies a Malayalam insert/rollback round-trip, and exits with a clear message. Your password is never printed.
+
+### Step 4 — One-time copy of existing SQLite data into MySQL
+If you already logged complaints or webhook call logs in `samvaad_backend/data/samvaad_backend.sqlite3`, copy them once so nothing is lost:
+```powershell
+# Uses default samvaad_backend/data/samvaad_backend.sqlite3:
+python migrate_to_mysql.py
+# Or give a specific SQLite file path:
+python migrate_to_mysql.py samvaad_backend\data\samvaad_backend.sqlite3
+# (Equivalent to: python run_samvaad_backend.py --migrate-from-sqlite)
+```
+What it copies (idempotent — safe to run again, never deletes or edits your `.sqlite3` file!):
+- All `complaints` rows with their **exact `complaint_id` (`KSEB-xxxxx`), `status`, `section_office_id`**, Malayalam text and timestamps — and advances MySQL's `AUTO_INCREMENT` so new complaints get new non-clashing IDs!
+- All `call_logs` rows (preserving webhook deduplication IDs), `consumers` rows from SQLite, status history, and any officer users that don't exist in MySQL yet.
+
+### Step 5 — Run the backend on MySQL
+```powershell
+python run_samvaad_backend.py --mysql
+```
+(or `$env:SAMVAAD_DB_BACKEND = "mysql"` followed by `python run_samvaad_backend.py`).
+
+Open `http://localhost:8090/`:
+- Login `admin` / `admin123` -> dashboard sidebar bottom-left shows **Connected to MySQL (kseb_samvaad)**.
+- The **Consumers & Mapping** tab shows the 60 demo consumers stored inside MySQL `consumers` — add your own or upload CSV, and Samvaad calls to `POST /complaints` with those `consumer_number`s go straight into MySQL routed to the right Section Office!
+
+To go back to SQLite any time, simply run `python run_samvaad_backend.py` (without `--mysql` and with `SAMVAAD_DB_BACKEND` unset) — your SQLite file is untouched.
 
 ### How to link Samvaad call transcripts to complaints in the dashboard
 Pass Samvaad's call identifier in your tool request as `call_id` (or `callId`). When the post-call webhook arrives later at `POST /webhook/call-logs` with the same `call_id` / `interaction_id` (`attempt_id`), the complaint detail modal automatically shows the call summary and full transcript!

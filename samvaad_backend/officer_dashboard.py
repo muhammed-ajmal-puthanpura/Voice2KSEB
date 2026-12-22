@@ -405,6 +405,24 @@ OFFICER_DASHBOARD_HTML = r"""<!doctype html>
     .content { padding: 20px 16px 40px; }
     .user-meta { display: none; }
   }
+  .cons-top-grid { display: grid; grid-template-columns: 1.15fr 1fr; gap: 16px; margin-bottom: 18px; align-items: stretch; }
+  .cons-cols { min-width: 0; }
+  @media (max-width: 1120px) { .cons-top-grid { grid-template-columns: 1fr; } }
+  .cons-pad { padding: 16px 18px; }
+  .cons-cheat-card { border: 1px solid #e2e8f0; border-radius: 10px; padding: 12px 13px; margin-bottom: 10px; background: #fbfcfe; }
+  .cons-chip {
+    display: inline-block; margin: 3px 3px 1px 0; padding: 3px 8px; border-radius: 6px; border: 1px solid #dbeafe;
+    background: #eff6ff; color: #1e40af; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 11.5px; cursor: pointer;
+  }
+  .cons-chip:hover { background: #dbeafe; }
+  .cons-table { width: 100%; border-collapse: collapse; font-size: 12.5px; min-width: 680px; }
+  .cons-table thead th { text-align: left; font-size: 11px; text-transform: uppercase; letter-spacing: .5px; color: #64748b; font-weight: 700; padding: 10px 12px; background: #f8fafc; border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); }
+  .cons-table tbody td { padding: 10px 12px; border-bottom: 1px solid #f1f5f9; vertical-align: middle; color: #1e293b; }
+  .cons-table tbody tr:hover { background: #f8fafc; }
+  .cons-pre { background: #0f172a; color: #e2e8f0; padding: 12px; border-radius: 8px; font-size: 11.5px; overflow-x: auto; margin: 10px 0 0; line-height: 1.5; max-height: 260px; }
+  .cons-msg-box { background: #f0fdf4; border: 1px solid #bbf7d0; color: #14532d; border-radius: 8px; padding: 11px 13px; font-size: 13px; line-height: 1.55; margin-top: 10px; }
+  .cons-code-inline { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 11.5px; background: #f1f5f9; padding: 1px 5px; border-radius: 4px; }
+
   @media (max-width: 760px) {
     .topbar { height: auto; min-height: 60px; flex-wrap: nowrap; padding: 10px 12px; gap: 8px; }
     .topbar-left { flex: 1; min-width: 0; gap: 8px; }
@@ -422,6 +440,7 @@ OFFICER_DASHBOARD_HTML = r"""<!doctype html>
     .tbl-wrap { -webkit-overflow-scrolling: touch; }
     #toast { left: 12px; right: 12px; max-width: none; top: 10px; }
     .card-head { padding: 13px 14px; }
+    .cons-pad { padding: 12px; }
     .filter-strip { padding: 11px 12px; }
     .filter-row .inp[style*="width:auto"] { flex: 1 1 45%; min-width: 0 !important; width: auto !important; }
     .drawer-head { padding: 14px 16px 0; }
@@ -518,7 +537,7 @@ OFFICER_DASHBOARD_HTML = r"""<!doctype html>
     <div class="sb-scroll" id="sidebarNav"></div>
 
     <div class="sb-footer">
-      <div class="sb-status-row"><span class="dot-live"></span><span id="sbSyncText">Connected to local SQLite DB</span></div>
+      <div class="sb-status-row"><span class="dot-live"></span><span id="sbSyncText">Connected to backend DB</span></div>
       <div style="display:flex;justify-content:space-between;align-items:center">
         <span class="muted" style="color:#64748b">Demo build v2.0</span>
         <a href="/tester" target="_blank">API Tester ↗</a>
@@ -570,6 +589,7 @@ OFFICER_DASHBOARD_HTML = r"""<!doctype html>
         </div>
       </div>
 
+      <div id="complaintsListWrap">
       <div class="stats-grid" id="statsRow"></div>
 
       <div class="card">
@@ -638,9 +658,12 @@ OFFICER_DASHBOARD_HTML = r"""<!doctype html>
 
         <div class="tbl-foot">
           <span id="tblFootLeft">Showing 0 complaints</span>
-          <span>Click any row to view caller transcript, assign staff &amp; update status</span>
+          <span>Click any row to view caller transcript &amp; update status</span>
         </div>
       </div>
+      </div><!-- /complaintsListWrap -->
+
+      <div id="consumersViewWrap" class="hidden"></div>
     </main>
   </div>
 </div>
@@ -742,8 +765,11 @@ var OFFICE_DOTS = ["#2563eb", "#16a34a", "#0891b2", "#ca8a04", "#7c3aed", "#db27
 
 var App = {
   token: "", user: null, offices: [], scope: "office", officeId: "",
-  status: "", category: "", q: "", currentRows: [], categoriesCache: [], badges: {}
+  status: "", category: "", q: "", currentRows: [], categoriesCache: [], badges: {},
+  view: "complaints"
 };
+var consState = { items: [], counts: {}, sheet: [], q: "", officeId: "", loaded: false };
+var lastStatusCheckResult = null;
 var storeFallback = {};
 var searchTimer = null;
 var activeComplaintCid = null;
@@ -927,11 +953,25 @@ function forceLogin(msg) {
 
 function afterLoginInit() {
   var isSuper = App.user && App.user.role === "super_admin";
+  App.view = "complaints";
   App.scope = isSuper ? "all" : "office";
   App.officeId = "";
   App.status = "";
   App.category = "";
   App.q = "";
+  consState = { items: [], counts: {}, sheet: [], q: "", officeId: "", loaded: false };
+  applyViewVisibility();
+  try {
+    fetch("/health", { cache: "no-store" }).then(function (r) { return r.json(); }).then(function (h) {
+      if (h && h.db_backend === "mysql") {
+        var el = document.getElementById("sbSyncText");
+        if (el) el.textContent = "Connected to MySQL (" + (h.database || "kseb_samvaad") + ")";
+      } else {
+        var el2 = document.getElementById("sbSyncText");
+        if (el2) el2.textContent = "Connected to SQLite database";
+      }
+    }).catch(function () {});
+  } catch (e) {}
   document.getElementById("searchInput").value = "";
   document.getElementById("statusFilter").value = "";
   document.getElementById("catFilter").innerHTML = '<option value="">All categories</option>';
@@ -965,7 +1005,7 @@ function renderNavChrome() {
     var offices = App.offices || [];
     for (var i = 0; i < offices.length; i++) {
       var o = offices[i];
-      var active = App.scope === "office" && String(App.officeId) === String(o.id);
+      var active = App.view === "complaints" && App.scope === "office" && String(App.officeId) === String(o.id);
       h += '<button class="sb-item' + (active ? ' active' : '') + '" onclick="selectOffice(' + o.id + ')" title="' + esc(o.name) + '">' +
         '<span class="sb-office-code">SEC-' + ("0" + o.id).slice(-2) + '</span>' +
         '<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(cleanOfficeName(o.name)) + '</span></button>';
@@ -977,10 +1017,15 @@ function renderNavChrome() {
       '<div style="color:#f8fafc;font-weight:700;font-size:13px">' + esc(myName) + '</div>' +
       '<div style="color:#94a3b8;font-size:11px;margin-top:3px">Officer login: <code style="color:#cbd5e1">' + esc(App.user.username) + '</code></div></div>';
 
-    var myActive = App.scope !== "unassigned";
+    var myActive = App.view === "complaints" && App.scope !== "unassigned";
     h += '<button class="sb-item' + (myActive ? ' active' : '') + '" onclick="selectMyOffice()">' + icon("building", 16) + '<span>My Section Office</span><span class="sb-badge">' + (b.my_office != null ? b.my_office : "") + '</span></button>';
     h += sbBtn("unassigned", "inbox", "Unassigned Pool", b.unassigned || 0, true);
   }
+
+  h += '<div class="sb-group-label">Consumer Master</div>';
+  var consBadge = (consState && consState.loaded) ? (consState.items ? consState.items.length : "") : "";
+  h += '<button class="sb-item' + (App.view === "consumers" ? ' active' : '') + '" onclick="openConsumersView()">' + icon("user", 16) +
+    '<span>Consumers &amp; Mapping</span>' + (consBadge !== "" ? '<span class="sb-badge">' + consBadge + '</span>' : '') + '</button>';
 
   h += '<div class="sb-group-label">Shortcuts by Status</div>';
   var statLinks = [
@@ -990,7 +1035,7 @@ function renderNavChrome() {
   ];
   for (var j = 0; j < statLinks.length; j++) {
     var sl = statLinks[j];
-    var act = App.status === sl.k;
+    var act = App.view === "complaints" && App.status === sl.k;
     h += '<button class="sb-item' + (act ? ' active' : '') + '" onclick="quickFilterStatus(\'' + sl.k + '\')">' +
       '<span class="pill-dot" style="width:7px;height:7px;background:' + (sl.k === "registered" ? "#3b82f6" : sl.k === "in_progress" ? "#f97316" : "#22c55e") + '"></span>' +
       '<span>' + sl.lbl + '</span></button>';
@@ -1004,6 +1049,7 @@ function sbBtn(scopeKey, icoName, label, countVal, amber) {
   if (App.user && App.user.role !== "super_admin" && scopeKey === "unassigned") active = App.scope === "unassigned";
   if (scopeKey === "all") active = App.scope === "all" && !App.officeId;
   if (scopeKey === "unassigned") active = App.scope === "unassigned";
+  if (App.view !== "complaints") active = false;
   var onclick = scopeKey === "all" ? "setScope('all')" : "setScope('unassigned')";
   return '<button class="sb-item' + (active ? ' active' : '') + '" onclick="' + onclick + '">' + icon(icoName, 16) +
     '<span>' + esc(label) + '</span>' +
@@ -1011,6 +1057,13 @@ function sbBtn(scopeKey, icoName, label, countVal, amber) {
 }
 
 function renderTabs() {
+  if (!App.user) return;
+  if (App.view === "consumers") {
+    document.getElementById("scopeTabs").innerHTML = '<div class="scope-pills">' +
+      '<button class="scope-pill" onclick="switchToComplaintsView()">Complaints Queue</button>' +
+      '<button class="scope-pill active">Consumers &amp; Cheat-Sheet</button></div>';
+    return;
+  }
   var isSuper = App.user.role === "super_admin";
   var h = '<div class="scope-pills">';
   if (isSuper) {
@@ -1020,11 +1073,30 @@ function renderTabs() {
     h += '<button class="scope-pill' + (App.scope !== "unassigned" ? ' active' : '') + '" onclick="selectMyOffice()">My Section Office</button>';
     h += '<button class="scope-pill' + (App.scope === "unassigned" ? ' active' : '') + '" onclick="setScope(\'unassigned\')">Unassigned Pool (' + ((App.badges || {}).unassigned || 0) + ')</button>';
   }
+  h += '<button class="scope-pill" onclick="openConsumersView()">Consumers &amp; Cheat-Sheet</button>';
   h += '</div>';
   document.getElementById("scopeTabs").innerHTML = h;
 }
 
+function applyViewVisibility() {
+  var cl = document.getElementById("complaintsListWrap");
+  var cv = document.getElementById("consumersViewWrap");
+  if (cl) cl.classList.toggle("hidden", App.view !== "complaints");
+  if (cv) cv.classList.toggle("hidden", App.view !== "consumers");
+}
+
+function switchToComplaintsView() {
+  App.view = "complaints";
+  applyViewVisibility();
+  renderPageHeading();
+  renderNavChrome();
+  renderTabs();
+  loadList(true);
+}
+
 function setScope(s) {
+  App.view = "complaints";
+  applyViewVisibility();
   App.scope = s;
   App.officeId = "";
   document.getElementById("sidebar").classList.remove("open");
@@ -1035,6 +1107,8 @@ function setScope(s) {
 }
 
 function selectMyOffice() {
+  App.view = "complaints";
+  applyViewVisibility();
   App.scope = "office";
   App.officeId = "";
   document.getElementById("sidebar").classList.remove("open");
@@ -1045,6 +1119,8 @@ function selectMyOffice() {
 }
 
 function selectOffice(id) {
+  App.view = "complaints";
+  applyViewVisibility();
   App.scope = "office";
   App.officeId = String(id);
   document.getElementById("sidebar").classList.remove("open");
@@ -1055,9 +1131,12 @@ function selectOffice(id) {
 }
 
 function quickFilterStatus(st) {
+  App.view = "complaints";
+  applyViewVisibility();
   App.status = st;
   document.getElementById("statusFilter").value = st;
   document.getElementById("sidebar").classList.remove("open");
+  renderPageHeading();
   renderNavChrome();
   loadList();
 }
@@ -1068,6 +1147,16 @@ function toggleSidebar() {
 
 function renderPageHeading() {
   if (!App.user) return;
+  if (App.view === "consumers") {
+    var isSuperC = App.user.role === "super_admin";
+    document.getElementById("officeTitle").textContent = "Consumers & Section Office Mapping";
+    document.getElementById("officeSub").textContent = isSuperC
+      ? "Manage the consumer master list (form or CSV) that Samvaad uses to route each complaint to the right section office."
+      : "Consumers of your section office (" + (cleanOfficeName(App.user.section_office_name) || App.user.username) + ") — read-only view for section officers.";
+    document.getElementById("crumbTitle").textContent = "Consumers";
+    renderTabs();
+    return;
+  }
   var isSuper = App.user.role === "super_admin";
   var title = "", sub = "", crumb = "";
   if (isSuper) {
@@ -1270,13 +1359,19 @@ function renderRows() {
 function refreshNow(btn) {
   var ic = document.getElementById("refreshIcon");
   if (ic) ic.style.animation = "spin .6s linear";
-  loadList(true).then(function () {
+  var done = function () {
     if (ic) ic.style.animation = "";
-    toast("Complaint list refreshed.", "info");
-  });
+    toast(App.view === "consumers" ? "Consumer list refreshed." : "Complaint list refreshed.", "info");
+  };
+  if (App.view === "consumers") {
+    loadConsumers(true).then(done).catch(done);
+  } else {
+    loadList(true).then(done);
+  }
 }
 setInterval(function () {
   if (!App.user || document.getElementById("appView").classList.contains("hidden")) return;
+  if (App.view === "consumers") return;
   if (document.getElementById("modalOverlay").style.display === "flex") return;
   if (document.activeElement && document.activeElement.id === "searchInput" && document.activeElement.value !== App.q) return;
   loadList(true);
@@ -1310,6 +1405,8 @@ function exportCsv() {
 
 async function simulateComplaint() {
   try {
+    App.view = "complaints";
+    applyViewVisibility();
     var d = await api("/api/officer/demo-sample", "POST", { office_id: App.officeId || 0 });
     toast("Sample complaint " + d.complaint_id + " created" + (d.office_name ? " in " + cleanOfficeName(d.office_name) : "") + ".", "success");
     App.q = "";
@@ -1474,10 +1571,10 @@ function renderDetail(c) {
     formHtml += '<div class="form-2">' +
       '<div><label class="form-lbl" for="mStatus">Status</label><select id="mStatus" class="inp">' + statusOpts + '</select></div>' +
       officeField +
-      '<div class="span-2"><label class="form-lbl" for="mStaff">Assigned Field Staff / Line Inspector</label>' +
-      '<input id="mStaff" type="text" class="inp" value="' + esc(c.assigned_to_name || "") + '" placeholder="e.g. Line Inspector Ramesh — Gang 2"></div>' +
+      '<div class="span-2"><label class="form-lbl" for="mStaff">Handled By (Office Staff / Team Note — optional)</label>' +
+      '<input id="mStaff" type="text" class="inp" value="' + esc(c.assigned_to_name || "") + '" placeholder="e.g. Office clerk / duty team note (optional)"></div>' +
       '<div class="span-2"><label class="form-lbl" for="mRemark">Officer Remark / Action Note</label>' +
-      '<input id="mRemark" type="text" class="inp" placeholder="e.g. Visited site, lineman dispatched, fuse replaced…" onkeydown="if(event.key===\'Enter\')saveDetailUpdate(\'' + safeJs(c.complaint_id) + '\', ' + autoFlag + ')"></div>' +
+      '<input id="mRemark" type="text" class="inp" placeholder="e.g. Visited site, inspected feeder, issue resolved…" onkeydown="if(event.key===\'Enter\')saveDetailUpdate(\'' + safeJs(c.complaint_id) + '\', ' + autoFlag + ')"></div>' +
       '<div class="span-2" style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px">' +
       '<span class="muted" style="font-size:11.5px">Changes are recorded in History with your username.</span>' +
       '<button id="mSaveBtn" class="btn btn-primary" onclick="saveDetailUpdate(\'' + safeJs(c.complaint_id) + '\', ' + autoFlag + ')">Save Update</button></div>' +
@@ -1488,7 +1585,7 @@ function renderDetail(c) {
   // Section office & staff summary card:
   var crewBody = '<div class="kv-grid">' +
     '<div><div class="kv-k">Current Section Office</div><div class="kv-v">' + (c.section_office_id ? esc(cleanOfficeName(c.section_office_name)) : '<span style="color:#b45309">Unassigned</span>') + '</div></div>' +
-    '<div><div class="kv-k">Assigned Field Staff</div><div class="kv-v">' + esc(c.assigned_to_name || "Not assigned yet") + '</div></div>' +
+    '<div><div class="kv-k">Handled By (Note)</div><div class="kv-v">' + esc(c.assigned_to_name || "—") + '</div></div>' +
     (c.remarks ? '<div class="span-2"><div class="kv-k">Latest Remarks</div><div class="kv-v" style="font-weight:500;white-space:pre-wrap">' + esc(c.remarks) + '</div></div>' : "") +
     '</div>';
   ov += sectionCard(icon("building", 14) + 'Current Assignment', crewBody);
@@ -1659,6 +1756,538 @@ function copyRawJson(btn) {
   } catch (e) {}
 }
 
+/* ================= Consumers Master & Cheat-Sheet View ================= */
+function openConsumersView() {
+  if (!App.user) return;
+  App.view = "consumers";
+  document.getElementById("sidebar").classList.remove("open");
+  applyViewVisibility();
+  renderPageHeading();
+  renderNavChrome();
+  renderTabs();
+  renderConsumersView();
+  loadConsumers();
+}
+
+function renderConsumersView() {
+  var wrap = document.getElementById("consumersViewWrap");
+  if (!wrap || !App.user) return;
+  var isSuper = App.user.role === "super_admin";
+  var offices = App.offices || [];
+  var offOpts = '<option value="">All 6 section offices</option>';
+  for (var i = 0; i < offices.length; i++) {
+    var o = offices[i];
+    offOpts += '<option value="' + o.id + '"' + (String(consState.officeId) === String(o.id) ? " selected" : "") + '>' + esc(officeCode(o)) + ' - ' + esc(cleanOfficeName(o.name)) + '</option>';
+  }
+
+  var h = '';
+  h += '<div class="cons-top-grid">';
+  // LEFT: Demo Cheat Sheet
+  var cheatBadge = isSuper ? "60 demo consumers" : "10 demo consumers (your office)";
+  var cheatIntro = isSuper
+    ? 'Each demo section office has <b>10 pre-loaded demo consumer numbers</b> in the <code class="cons-code-inline">consumers</code> table (labelled <b>Demo Consumer X-YY</b>, <code class="cons-code-inline">is_demo=1</code>). '
+    : 'Your section office has <b>10 pre-loaded demo consumer numbers</b> in the <code class="cons-code-inline">consumers</code> table (labelled <b>Demo Consumer X-YY</b>, <code class="cons-code-inline">is_demo=1</code>). ';
+  cheatIntro += 'When Samvaad sends a <b>consumer_number</b> from this list to <code class="cons-code-inline">POST /complaints</code>, the complaint goes straight to that section office. ' +
+    'Click any number to load it into the follow-up checker on the right, or click <b>Test log</b> to log a real complaint for that consumer and see which office gets it.';
+  h += '<div class="card cons-cols" style="margin-bottom:0">' +
+    '<div class="card-head">' +
+      '<div class="card-title">' + icon("layers", 17) + 'Demo Consumer Cheat-Sheet <span class="count-chip">' + esc(cheatBadge) + '</span></div>' +
+      '<button class="btn btn-outline btn-sm" onclick="copyAllDemoNumbers(this)" title="Copy visible demo consumer numbers to clipboard">Copy list</button>' +
+    '</div>' +
+    '<div class="cons-pad">' +
+      '<p class="muted" style="margin:0 0 10px;font-size:12.5px;line-height:1.5">' + cheatIntro + '</p>' +
+      '<div id="cheatResultBox" style="margin-bottom:10px"></div>' +
+      '<div id="cheatSheetBody"><div class="muted" style="padding:8px 0">Loading demo numbers…</div></div>' +
+    '</div></div>';
+
+  // RIGHT: Follow-up Status Checker (calls public /complaints/status, Auth None)
+  h += '<div class="card cons-cols" style="margin-bottom:0">' +
+    '<div class="card-head"><div class="card-title">' + icon("phone", 17) + 'Follow-up Status Checker (for repeat calls)</div></div>' +
+    '<div class="cons-pad">' +
+      '<div style="font-size:12px;color:#334155;line-height:1.55;margin-bottom:12px">' +
+      'Checks the public tool endpoint <b><code class="cons-code-inline">GET / POST /complaints/status</code></b> with <b>Auth: None</b>. ' +
+      'Give either the <b>Ref Number</b> (<code class="cons-code-inline">KSEB-…</code>) OR a <b>Consumer Number</b> (to get the latest complaint for that consumer). ' +
+      'Updates made by Section Officers on the status form appear here immediately.' +
+      '</div>' +
+      '<div style="margin-bottom:9px"><label class="form-lbl" for="refLookupInp">Reference Number (KSEB-xxxxx)</label>' +
+      '<input id="refLookupInp" class="inp" placeholder="e.g. KSEB-10012 (or just 10012)" onkeydown="if(event.key===\'Enter\')runFollowupCheck()"></div>' +
+      '<div style="margin-bottom:10px"><label class="form-lbl" for="cnLookupInp">Or Consumer Number</label>' +
+      '<input id="cnLookupInp" class="inp mono" placeholder="e.g. 6000100001" onkeydown="if(event.key===\'Enter\')runFollowupCheck()"></div>' +
+      '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">' +
+      '<button class="btn btn-primary" id="followupCheckBtn" onclick="runFollowupCheck()">Check Status</button>' +
+      '<button class="btn btn-outline" onclick="clearFollowupCheck()">Clear</button>' +
+      '</div>' +
+      '<div id="followupResult" style="margin-top:12px"></div>' +
+      '<div style="margin-top:14px;border-top:1px dashed #e2e8f0;padding-top:12px">' +
+      '<div class="form-lbl" style="margin-bottom:4px">Samvaad Tool Settings (Follow-up Status)</div>' +
+      '<div style="font-size:11.5px;color:#475569;line-height:1.65">' +
+      'URL: <code class="cons-code-inline">https://&lt;your-public-tunnel&gt;.trycloudflare.com/complaints/status</code><br>' +
+      'Method: <b>POST</b> &nbsp;·&nbsp; Auth: <b>None</b><br>' +
+      'Body (JSON): <code class="cons-code-inline">{"ref_number": "{{ref_number}}"}</code> or <code class="cons-code-inline">{"consumer_number": "{{consumer_number}}"}</code><br>' +
+      'Agent speaks field: <code class="cons-code-inline">message_for_caller</code>' +
+      '</div></div>' +
+    '</div></div>';
+  h += '</div>';
+
+  // Consumers Master Table
+  h += '<div class="card" style="margin-bottom:18px">' +
+    '<div class="card-head">' +
+      '<div class="card-title">' + icon("building", 17) + 'Consumer Master Records <span class="count-chip" id="consCountChip">0</span></div>' +
+      '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">' +
+        '<button class="btn btn-outline btn-sm" onclick="exportConsumersCsv()">Export visible as CSV</button>' +
+        (isSuper ? '<button class="btn btn-soft-blue btn-sm" onclick="focusConsumerForm()">+ Add Consumer</button>' : '') +
+      '</div>' +
+    '</div>' +
+    '<div class="filter-strip"><div class="filter-row">' +
+      '<div class="search-box" style="flex:1;min-width:200px">' +
+      '<input type="text" id="consSearchInp" class="inp" placeholder="Search consumer number, name, area or phone…" value="' + esc(consState.q || "") + '" oninput="onConsSearchInput()">' +
+      '</div>' +
+      (isSuper
+        ? '<select id="consOfficeFilter" class="inp" style="width:auto;min-width:200px;height:40px" onchange="consState.officeId=this.value; loadConsumers()">' + offOpts + '</select>'
+        : '<span class="muted" style="font-size:12px">Showing only your office\'s consumers (server-enforced)</span>') +
+      '<button class="btn btn-outline btn-sm" onclick="refreshConsumersList()">Refresh</button>' +
+    '</div></div>' +
+    '<div class="tbl-wrap"><table class="cons-table">' +
+      '<thead><tr><th>Consumer Number</th><th>Consumer Name</th><th>Area</th><th>Section Office</th><th>Type</th>' + (isSuper ? '<th style="width:120px">Manage</th>' : '') + '</tr></thead>' +
+      '<tbody id="consTableBody"><tr><td colspan="' + (isSuper ? 6 : 5) + '" class="muted" style="padding:18px">Loading consumers…</td></tr></tbody>' +
+    '</table></div>' +
+    '<div class="tbl-foot"><span id="consFootLeft">Loading…</span><span>' + (isSuper ? 'Admin can add, edit, delete or import CSV below' : 'Read-only: only Supervising Officer (admin) can modify consumers') + '</span></div>' +
+  '</div>';
+
+  // Admin-only Add/Edit + CSV upload
+  if (isSuper) {
+    var addOffOpts = "";
+    for (var k = 0; k < offices.length; k++) {
+      var offk = offices[k];
+      addOffOpts += '<option value="' + offk.id + '">' + esc(officeCode(offk)) + ' — ' + esc(cleanOfficeName(offk.name)) + '</option>';
+    }
+    h += '<div class="cons-top-grid">' +
+      '<div class="card cons-cols" style="margin-bottom:0">' +
+        '<div class="card-head"><div class="card-title">' + icon("user", 17) + '<span id="consFormTitle">Add Consumer (Admin only)</span></div>' +
+        '<button class="btn btn-ghost btn-sm" onclick="resetConsumerForm()">Clear form</button></div>' +
+        '<div class="cons-pad">' +
+          '<div class="form-2">' +
+            '<div><label class="form-lbl" for="c_add_num">Consumer Number *</label>' +
+            '<input id="c_add_num" class="inp mono" placeholder="e.g. 601234567890"></div>' +
+            '<div><label class="form-lbl" for="c_add_name">Consumer Name</label>' +
+            '<input id="c_add_name" class="inp" placeholder="e.g. Suresh Kumar"></div>' +
+            '<div><label class="form-lbl" for="c_add_office">Section Office *</label>' +
+            '<select id="c_add_office" class="inp">' + addOffOpts + '</select></div>' +
+            '<div><label class="form-lbl" for="c_add_area">Area / Locality (optional)</label>' +
+            '<input id="c_add_area" class="inp" placeholder="e.g. Logeshwaram"></div>' +
+            '<div class="span-2"><label class="form-lbl" for="c_add_phone">Phone (optional)</label>' +
+            '<input id="c_add_phone" class="inp" placeholder="e.g. 9847012345"></div>' +
+          '</div>' +
+          '<div style="margin-top:12px;display:flex;align-items:center;gap:10px;flex-wrap:wrap">' +
+            '<button class="btn btn-primary" id="c_add_btn" onclick="saveConsumerForm()">Save Consumer</button>' +
+            '<span class="muted" style="font-size:11.5px">If consumer number already exists, its mapping is updated.</span>' +
+          '</div>' +
+          '<div id="consFormMsg" style="margin-top:10px"></div>' +
+        '</div></div>';
+
+    h += '<div class="card cons-cols" style="margin-bottom:0">' +
+      '<div class="card-head"><div class="card-title">' + icon("folder", 17) + 'Upload Consumers via CSV (Admin only)</div>' +
+      '<button class="btn btn-outline btn-sm" onclick="downloadConsumerTemplate()">Download CSV Template</button></div>' +
+      '<div class="cons-pad">' +
+        '<div style="font-size:12px;color:#475569;line-height:1.6;margin-bottom:10px">' +
+          'Header columns: <code class="cons-code-inline">consumer_number,consumer_name,section_office_id,area,phone</code><br>' +
+          '<b>Required:</b> <code class="cons-code-inline">consumer_number</code> and a valid section office in <code class="cons-code-inline">section_office_id</code> (1–6), <code class="cons-code-inline">section_office</code> (e.g. <code class="cons-code-inline">SEC-02</code>) or <code class="cons-code-inline">office</code>. ' +
+          'Consumer name, area and phone are optional.' +
+        '</div>' +
+        '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px">' +
+          '<input type="file" id="consumerCsvFile" accept=".csv,text/csv" class="inp" style="height:auto;padding:6px;font-size:12px;max-width:100%;flex:1">' +
+          '<button class="btn btn-primary btn-sm" onclick="uploadConsumerCsvFile()">Upload CSV</button>' +
+        '</div>' +
+        '<details><summary style="font-size:12px;color:#2563eb;cursor:pointer;font-weight:600">Or paste CSV text directly</summary>' +
+          '<textarea id="consCsvPaste" class="inp" rows="4" style="height:auto;margin-top:8px;font-family:monospace;font-size:11.5px" placeholder="consumer_number,consumer_name,section_office_id,area\n6111000001,Test Person,1,Logeshwaram"></textarea>' +
+          '<button class="btn btn-soft-blue btn-sm" style="margin-top:6px" onclick="importPastedCsv()">Import Pasted CSV</button>' +
+        '</details>' +
+        '<div id="csvImportResult" style="margin-top:10px"></div>' +
+      '</div></div>';
+    h += '</div>';
+  }
+
+  wrap.innerHTML = h;
+  renderCheatSheet();
+  renderConsumerRows();
+}
+
+function renderCheatSheet() {
+  var el = document.getElementById("cheatSheetBody");
+  if (!el) return;
+  var isSuper = App.user && App.user.role === "super_admin";
+  var myOffice = App.user ? Number(App.user.section_office_id || 0) : 0;
+  var sheet = consState.sheet || [];
+  if (!sheet.length) {
+    // Fallback computed numbers (same formula as server: 600 + 2-digit office + 5-digit seq):
+    for (var oid = 1; oid <= 6; oid++) {
+      var nums = [];
+      for (var s = 1; s <= 10; s++) nums.push("600" + ("0" + oid).slice(-2) + ("0000" + s).slice(-5));
+      sheet.push({ office_id: oid, code: "SEC-" + ("0" + oid).slice(-2), name: "Section Office " + oid, numbers: nums });
+    }
+  }
+  var h = "";
+  for (var i = 0; i < sheet.length; i++) {
+    var row = sheet[i];
+    if (!isSuper && Number(row.office_id) !== myOffice) continue;
+    h += '<div class="cons-cheat-card">' +
+      '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">' +
+      '<div style="font-weight:700;font-size:12.5px;color:#0f172a"><span class="cons-code-inline" style="background:#e0f2fe;color:#075985">' + esc(row.code) + '</span> ' + esc(cleanOfficeName(row.name)) + '</div>' +
+      '<button class="btn btn-xs btn-soft-blue" onclick="quickTestConsumerComplaint(\'' + row.numbers[0] + '\')">Test log</button>' +
+      '</div><div style="margin-top:6px">';
+    for (var j = 0; j < row.numbers.length; j++) {
+      var cn = String(row.numbers[j]);
+      h += '<button type="button" class="cons-chip" title="Load ' + esc(cn) + ' into Follow-up Status Checker" onclick="useCheatNumber(\'' + cn + '\')">' + esc(cn) + '</button>';
+    }
+    h += '</div></div>';
+  }
+  el.innerHTML = h || '<div class="muted">No demo consumers loaded yet.</div>';
+}
+
+function useCheatNumber(cn) {
+  var inp = document.getElementById("cnLookupInp");
+  var rInp = document.getElementById("refLookupInp");
+  if (inp) inp.value = cn;
+  if (rInp) rInp.value = "";
+  runFollowupCheck();
+}
+
+async function quickTestConsumerComplaint(cn) {
+  var box = document.getElementById("cheatResultBox");
+  if (box) box.innerHTML = '<div class="cons-msg-box">Registering test complaint for consumer <b>' + esc(cn) + '</b> via <code class="cons-code-inline">POST /complaints</code>…</div>';
+  try {
+    var cats = ["NO POWER", "LOW VOLTAGE", "METER BURNT", "Street light not working"];
+    var cat = cats[Math.floor(Math.random() * cats.length)];
+    var res = await fetch("/complaints", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ consumer_number: cn, complaint_category: cat, description: "പരീക്ഷണ പരാതി — പരാതി ഫോളോ-അപ്പ് പരിശോധനയ്ക്കായി", location: "Demo test via dashboard" })
+    });
+    var data = await res.json();
+    if (!res.ok || !data.complaint_id) throw new Error((data && data.message) || ("HTTP " + res.status));
+    // Immediately look up full office via public status tool to show routing result:
+    var st = await fetch("/complaints/status?complaint_id=" + encodeURIComponent(data.complaint_id)).then(function (r) { return r.json(); });
+    if (box) {
+      box.innerHTML = '<div class="cons-msg-box" style="background:#eff6ff;border-color:#bfdbfe;color:#1e3a8a">' +
+        'Logged <b>' + esc(data.complaint_id) + '</b> for consumer <b>' + esc(cn) + '</b> (' + esc(cat) + ') -> routed to <b>' +
+        esc(st.section_office_name || (st.section_office_id ? "Office " + st.section_office_id : "Unassigned")) + '</b>! ' +
+        '<button class="btn btn-xs btn-primary" style="margin-left:6px" onclick="openComplaintFromConsumers(\'' + safeJs(data.complaint_id) + '\')">Open in Queue</button> ' +
+        '<button class="btn btn-xs btn-outline" style="margin-left:4px" onclick="openComplaintFollowup(\'' + safeJs(data.complaint_id) + '\')">Check Status</button>' +
+        '</div>';
+    }
+    loadList(true);
+  } catch (e) {
+    if (box) box.innerHTML = '<div class="cons-msg-box" style="background:#fef2f2;border-color:#fecaca;color:#991b1b">Error: ' + esc(e.message || String(e)) + '</div>';
+  }
+}
+
+function openComplaintFromConsumers(cid) {
+  switchToComplaintsView();
+  setTimeout(function () { openDetail(cid); }, 150);
+}
+
+function openComplaintFollowup(cid) {
+  var r = document.getElementById("refLookupInp");
+  var c = document.getElementById("cnLookupInp");
+  if (r) r.value = cid;
+  if (c) c.value = "";
+  runFollowupCheck();
+}
+
+function copyAllDemoNumbers(btn) {
+  var isSuper = App.user && App.user.role === "super_admin";
+  var lines = [];
+  var sheet = consState.sheet || [];
+  if (sheet.length) {
+    for (var i = 0; i < sheet.length; i++) {
+      if (!isSuper && App.user && Number(sheet[i].office_id) !== Number(App.user.section_office_id || 0)) continue;
+      lines.push(sheet[i].code + " (" + cleanOfficeName(sheet[i].name) + "): " + sheet[i].numbers.join(", "));
+    }
+  } else {
+    for (var oid = 1; oid <= (isSuper ? 6 : 1); oid++) {
+      var realOid = isSuper ? oid : Number(App.user.section_office_id || 1);
+      var ns = [];
+      for (var s = 1; s <= 10; s++) ns.push("600" + ("0" + realOid).slice(-2) + ("0000" + s).slice(-5));
+      lines.push("SEC-" + ("0" + realOid).slice(-2) + ": " + ns.join(", "));
+      if (!isSuper) break;
+    }
+  }
+  var txt = lines.join("\n");
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(txt).then(function () { toast("60 demo consumer numbers copied to clipboard.", "success"); }).catch(function () { toast(txt.slice(0, 60) + "…", "info"); });
+  } else {
+    toast("Demo numbers start 6000100001 (SEC-01) through 6000600010 (SEC-06).", "info");
+  }
+}
+
+function officeLabelById(oid) {
+  for (var i = 0; i < (App.offices || []).length; i++) {
+    if (Number(App.offices[i].id) === Number(oid)) return cleanOfficeName(App.offices[i].name);
+  }
+  return "Office " + oid;
+}
+
+var consSearchTimer = null;
+function onConsSearchInput() {
+  var el = document.getElementById("consSearchInp");
+  consState.q = el ? el.value : "";
+  if (consSearchTimer) clearTimeout(consSearchTimer);
+  consSearchTimer = setTimeout(function () { loadConsumers(true); }, 230);
+}
+
+function refreshConsumersList() {
+  return loadConsumers(false).then(function () { loadList(true); });
+}
+
+async function loadConsumers(silent) {
+  if (!App.user) return;
+  try {
+    var qs = "?office_id=" + encodeURIComponent(consState.officeId || "") + "&q=" + encodeURIComponent(consState.q || "");
+    var d = await api("/api/officer/consumers" + qs, "GET");
+    consState.items = d.consumers || [];
+    consState.counts = d.counts_by_office || {};
+    consState.sheet = d.demo_consumer_sheet || consState.sheet || [];
+    consState.loaded = true;
+    renderCheatSheet();
+    renderConsumerRows();
+    renderNavChrome();
+  } catch (e) {
+    if (e && e.status === 401) return;
+    var tb = document.getElementById("consTableBody");
+    if (tb) {
+      var cols = App.user && App.user.role === "super_admin" ? 6 : 5;
+      tb.innerHTML = '<tr><td colspan="' + cols + '" style="padding:20px;color:#b91c1c">Could not load consumers: ' + esc(e.message || "error") + '</td></tr>';
+    }
+  }
+}
+
+function renderConsumerRows() {
+  var tb = document.getElementById("consTableBody");
+  if (!tb || !App.user) return;
+  var isSuper = App.user.role === "super_admin";
+  var cols = isSuper ? 6 : 5;
+  var items = consState.items || [];
+  var chip = document.getElementById("consCountChip");
+  if (chip) chip.textContent = items.length;
+  var fl = document.getElementById("consFootLeft");
+  if (fl) fl.textContent = "Showing " + items.length + " consumer" + (items.length === 1 ? "" : "s") + (isSuper ? "" : " for your section office");
+
+  if (!items.length) {
+    tb.innerHTML = '<tr><td colspan="' + cols + '" style="text-align:center;padding:26px;color:#64748b">No consumers found in this view.</td></tr>';
+    return;
+  }
+  var h = "";
+  for (var i = 0; i < items.length; i++) {
+    var r = items[i];
+    var cnS = safeJs(r.consumer_number);
+    h += '<tr>' +
+      '<td class="mono" style="font-weight:700;color:#0f172a">' + esc(r.consumer_number) + '</td>' +
+      '<td>' + esc(r.consumer_name || "—") + '</td>' +
+      '<td>' + esc(r.area || "—") + '</td>' +
+      '<td><span class="cons-code-inline" style="background:#e0f2fe;color:#075985">' + esc(r.section_office_code || "") + '</span> ' + esc(cleanOfficeName(r.section_office_name || "")) + '</td>' +
+      '<td>' + (r.is_demo ? '<span style="font-size:11px;background:#fef3c7;color:#92400e;padding:2px 7px;border-radius:99px;font-weight:600">Demo</span>' : '<span style="font-size:11px;background:#dcfce7;color:#166534;padding:2px 7px;border-radius:99px;font-weight:600">Manual</span>') + '</td>';
+    if (isSuper) {
+      h += '<td style="white-space:nowrap"><button class="btn btn-xs btn-outline" onclick="editConsumer(\'' + cnS + '\')">Edit</button> ' +
+           '<button class="btn btn-xs btn-ghost" style="color:#dc2626" title="Remove from consumer master list (never deletes complaints)" onclick="deleteConsumerByNumber(\'' + cnS + '\')">Delete</button></td>';
+    }
+    h += '</tr>';
+  }
+  tb.innerHTML = h;
+}
+
+function editConsumer(cn) {
+  for (var i = 0; i < (consState.items || []).length; i++) {
+    var r = consState.items[i];
+    if (String(r.consumer_number) === String(cn)) {
+      var setVal = function (id, v) { var el = document.getElementById(id); if (el) el.value = v; };
+      setVal("c_add_num", r.consumer_number);
+      setVal("c_add_name", r.consumer_name || "");
+      setVal("c_add_office", r.section_office_id);
+      setVal("c_add_area", r.area || "");
+      setVal("c_add_phone", r.phone || "");
+      setVal("consFormTitle", "Edit Consumer " + r.consumer_number + " (Admin only)");
+      var msg = document.getElementById("consFormMsg");
+      if (msg) msg.innerHTML = "";
+      var numEl = document.getElementById("c_add_num");
+      if (numEl && numEl.scrollIntoView) numEl.scrollIntoView({ behavior: "smooth", block: "center" });
+      return;
+    }
+  }
+}
+
+function resetConsumerForm() {
+  var setVal = function (id, v) { var el = document.getElementById(id); if (el) el.value = v; };
+  setVal("c_add_num", ""); setVal("c_add_name", ""); setVal("c_add_area", ""); setVal("c_add_phone", "");
+  setVal("consFormTitle", "Add Consumer (Admin only)");
+  var msg = document.getElementById("consFormMsg");
+  if (msg) msg.innerHTML = "";
+}
+
+function focusConsumerForm() {
+  resetConsumerForm();
+  var numEl = document.getElementById("c_add_num");
+  if (numEl) {
+    if (numEl.scrollIntoView) numEl.scrollIntoView({ behavior: "smooth", block: "center" });
+    numEl.focus();
+  }
+}
+
+async function saveConsumerForm() {
+  var msg = document.getElementById("consFormMsg");
+  var cn = (document.getElementById("c_add_num") || {}).value || "";
+  var name = (document.getElementById("c_add_name") || {}).value || "";
+  var offId = (document.getElementById("c_add_office") || {}).value || "";
+  var area = (document.getElementById("c_add_area") || {}).value || "";
+  var phone = (document.getElementById("c_add_phone") || {}).value || "";
+  if (!cn.trim()) {
+    if (msg) msg.innerHTML = '<div class="cons-msg-box" style="background:#fef2f2;border-color:#fecaca;color:#991b1b">Consumer number is required.</div>';
+    return;
+  }
+  try {
+    var d = await api("/api/officer/consumers", "POST", {
+      consumer_number: cn.trim(), consumer_name: name.trim(),
+      section_office_id: Number(offId || 1), area: area.trim(), phone: phone.trim()
+    });
+    if (msg) msg.innerHTML = '<div class="cons-msg-box">Consumer <b>' + esc(d.consumer.consumer_number) + '</b> ' + esc(d.action) + ' under ' + esc(d.consumer.section_office_code) + ' (' + esc(cleanOfficeName(d.consumer.section_office_name)) + ').</div>';
+    toast("Consumer saved.", "success");
+    await loadConsumers(true);
+  } catch (e) {
+    if (msg) msg.innerHTML = '<div class="cons-msg-box" style="background:#fef2f2;border-color:#fecaca;color:#991b1b">' + esc(e.message || "Could not save consumer") + '</div>';
+  }
+}
+
+async function deleteConsumerByNumber(cn) {
+  try {
+    var d = await api("/api/officer/consumers/delete", "POST", { consumer_number: cn });
+    toast(d.deleted ? ("Consumer " + cn + " removed from master list (complaints are kept).") : "Consumer was not in master list.", "info");
+    await loadConsumers(true);
+  } catch (e) {
+    toast("Delete failed: " + (e.message || ""), "error");
+  }
+}
+
+function downloadConsumerTemplate() {
+  var lines = [
+    "consumer_number,consumer_name,section_office_id,area,phone",
+    "6111000001,Anu Prakash,1,Logeshwaram,9847000001",
+    "6111000002,Ravi Menon,SEC-02,Dharmadam,9847000002",
+    "6111000003,Leela V,Thalassery South,Chokli Road,9847000003",
+    "6111000004,Salim P,3,Fort Road,9847000004",
+    "6111000005,Bindu Rajan,4,Anjarakandy,9847000005",
+    "6111000006,Haris K,5,Pinarayi,9847000006"
+  ];
+  downloadTextFile("consumer_import_template.csv", "\uFEFF" + lines.join("\r\n"), "text/csv;charset=utf-8");
+  toast("Sample CSV template downloaded (shows SEC-02 / office-name headers too).", "info");
+}
+
+function downloadTextFile(filename, text, mime) {
+  try {
+    var blob = new Blob([text], { type: mime });
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement("a");
+    a.href = url; a.download = filename;
+    document.body.appendChild(a); a.click();
+    document.body.removeChild(a);
+    setTimeout(function () { try { URL.revokeObjectURL(url); } catch (e) {} }, 1500);
+  } catch (e) {
+    toast("Browser blocked file download in this preview.", "error");
+  }
+}
+
+function uploadConsumerCsvFile() {
+  var fEl = document.getElementById("consumerCsvFile");
+  var box = document.getElementById("csvImportResult");
+  if (!fEl || !fEl.files || !fEl.files.length) {
+    toast("Choose a .csv file first (or download the template to see the format).", "error");
+    return;
+  }
+  var file = fEl.files[0];
+  var reader = new FileReader();
+  reader.onload = async function () {
+    await sendCsvText(String(reader.result || ""), box);
+  };
+  reader.onerror = function () { toast("Could not read selected file.", "error"); };
+  reader.readAsText(file, "utf-8");
+}
+
+async function importPastedCsv() {
+  var ta = document.getElementById("consCsvPaste");
+  var box = document.getElementById("csvImportResult");
+  var txt = ta ? ta.value : "";
+  if (!txt || !txt.trim()) {
+    toast("Paste some CSV lines with header consumer_number,consumer_name,section_office_id,area", "error");
+    return;
+  }
+  await sendCsvText(txt, box);
+}
+
+async function sendCsvText(txt, box) {
+  if (box) box.innerHTML = '<div class="muted" style="font-size:12px">Importing…</div>';
+  try {
+    var d = await api("/api/officer/consumers/import", "POST", { csv: txt });
+    var html = '<div class="cons-msg-box">Import complete: <b>' + (d.created || 0) + '</b> added, <b>' + (d.updated || 0) + '</b> updated, <b>' + (d.skipped || 0) + '</b> skipped.</div>';
+    if (d.errors && d.errors.length) {
+      html += '<div class="cons-pre" style="background:#fff7ed;color:#9a3412;border:1px solid #fed7aa;max-height:140px">' + esc(d.errors.join("\n")) + '</div>';
+    }
+    if (box) box.innerHTML = html;
+    await loadConsumers(true);
+  } catch (e) {
+    if (box) box.innerHTML = '<div class="cons-msg-box" style="background:#fef2f2;border-color:#fecaca;color:#991b1b">CSV import failed: ' + esc(e.message || "") + '</div>';
+  }
+}
+
+function exportConsumersCsv() {
+  var rows = consState.items || [];
+  if (!rows.length) { toast("No consumers in the current view to export.", "error"); return; }
+  var head = ["consumer_number", "consumer_name", "section_office_id", "section_office_code", "area", "phone", "is_demo"];
+  function cc(v) { return '"' + String(v == null ? "" : v).replace(/"/g, '""') + '"'; }
+  var lines = [head.map(cc).join(",")];
+  for (var i = 0; i < rows.length; i++) lines.push(head.map(function (k) { return cc(rows[i][k]); }).join(","));
+  downloadTextFile("consumers_export.csv", "\uFEFF" + lines.join("\r\n"), "text/csv;charset=utf-8");
+}
+
+async function runFollowupCheck() {
+  var ref = ((document.getElementById("refLookupInp") || {}).value || "").trim();
+  var cn = ((document.getElementById("cnLookupInp") || {}).value || "").trim();
+  var out = document.getElementById("followupResult");
+  if (!out) return;
+  if (!ref && !cn) {
+    out.innerHTML = '<div class="cons-msg-box" style="background:#fffbeb;border-color:#fde68a;color:#92400e">Enter either a Reference Number (like KSEB-10001) OR a Consumer Number (or click any blue consumer number on the left).</div>';
+    return;
+  }
+  out.innerHTML = '<div class="muted" style="font-size:12px;padding:6px 0">Querying <code class="cons-code-inline">/complaints/status</code>…</div>';
+  try {
+    var qs = ref ? ("ref_number=" + encodeURIComponent(ref)) : ("consumer_number=" + encodeURIComponent(cn));
+    var resp = await fetch("/complaints/status?" + qs, { method: "GET", headers: { "Accept": "application/json" } });
+    var d = await resp.json();
+    lastStatusCheckResult = d;
+    if (!d.found) {
+      out.innerHTML = '<div class="cons-msg-box" style="background:#fff7ed;border-color:#fed7aa;color:#9a3412"><b>Not found (found = false)</b><br>' + esc(d.message_for_caller) + '</div>' +
+        '<pre class="cons-pre">' + esc(JSON.stringify(d, null, 2)) + '</pre>';
+      return;
+    }
+    out.innerHTML = '<div class="cons-msg-box">' +
+      '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px">' +
+      '<strong style="font-size:14px">' + esc(d.complaint_id) + '</strong>' + statusBadge(d.status, d.status_label) + '</div>' +
+      '<div style="margin-bottom:6px">' + esc(d.message_for_caller) + '</div>' +
+      '<div style="font-size:11.5px;opacity:.9">Office: <b>' + esc(d.section_office_name ? cleanOfficeName(d.section_office_name) : "Unassigned") + '</b>' +
+      (d.location ? ' · Location: ' + esc(d.location) : '') + (d.matched_by ? ' · Matched by: ' + esc(d.matched_by) : '') + '</div>' +
+      '</div>' +
+      '<div class="muted" style="font-size:11px;margin-top:8px">Exact JSON Samvaad receives (HTTP ' + resp.status + ', Auth: None):</div>' +
+      '<pre class="cons-pre">' + esc(JSON.stringify(d, null, 2)) + '</pre>';
+  } catch (e) {
+    out.innerHTML = '<div class="cons-msg-box" style="background:#fef2f2;border-color:#fecaca;color:#991b1b">Lookup request failed: ' + esc(e.message || "network error") + '</div>';
+  }
+}
+
+function clearFollowupCheck() {
+  var r = document.getElementById("refLookupInp");
+  var c = document.getElementById("cnLookupInp");
+  var o = document.getElementById("followupResult");
+  if (r) r.value = ""; if (c) c.value = "";
+  if (o) o.innerHTML = "";
+}
+
 // Global keyboard shortcuts: '/' focuses search, 'Escape' closes drawer / sidebar
 document.addEventListener("keydown", function (ev) {
   if (ev.key === "Escape") {
@@ -1670,7 +2299,8 @@ document.addEventListener("keydown", function (ev) {
     var tag = (document.activeElement && document.activeElement.tagName) || "";
     if (tag !== "INPUT" && tag !== "TEXTAREA" && tag !== "SELECT") {
       ev.preventDefault();
-      document.getElementById("searchInput").focus();
+      var si = document.getElementById(App.view === "consumers" ? "consSearchInp" : "searchInput");
+      if (si) si.focus();
     }
   }
 });
