@@ -111,6 +111,8 @@ Add these parameter names in Samvaad's API tool parameters panel. **Keep `consum
 
 Backend also accepts aliases (`category`, `consumerNumber`, `phoneNumber`, `callerName`, `subcategory`, etc.) and stores any extra keys in `extra_json` (plus full raw request in `raw_json`), so nothing Samvaad sends is lost.
 
+**Stored description:** the saved `description` keeps the caller's own words first, followed by a `Received details: …` line with the other details received (category, location, landmark sent separately, caller name, phone, consumer number, and any extra fields like urgency) — so an officer reading only the description in the dashboard/API/MySQL gets the full picture. Details already mentioned in the caller's words are not repeated. Complaints registered before this enrichment get the same treatment automatically once on the next backend startup. The agent's `complaint_details` field is accepted as the description text (alongside `description`/`details`), and `locality`/`phone_number` map to location/contact as usual.
+
 **Response example to paste into Samvaad's tool response/return example box:**
 ```json
 {"complaint_id": "KSEB-10001", "status": "registered"}

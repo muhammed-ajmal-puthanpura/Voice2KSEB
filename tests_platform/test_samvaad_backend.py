@@ -20,6 +20,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
+from samvaad_backend.db import enrich_existing_complaint_descriptions
 from samvaad_backend.server import create_backend_server
 
 
@@ -91,7 +92,12 @@ class SamvaadBackendTests(unittest.TestCase):
         self.assertIsNotNone(row)
         self.assertEqual(row["consumer_number"], "6699010000137")  # exact string, no float conversion
         self.assertEqual(row["complaint_category"], "NO POWER")
-        self.assertEqual(row["description"], "രാവിലെ മുതൽ വീട്ടിൽ കറന്റ് ഇല്ല")
+        # Stored description keeps the caller's words first, then the received details:
+        self.assertTrue(row["description"].startswith("രാവിലെ മുതൽ വീട്ടിൽ കറന്റ് ഇല്ല"))
+        self.assertIn("Received details: Category: NO POWER", row["description"])
+        self.assertIn("Caller: Ajmal", row["description"])
+        self.assertIn("Phone: 9876543210", row["description"])
+        self.assertIn("Consumer No.: 6699010000137", row["description"])
         self.assertEqual(row["contact_number"], "9876543210")
         self.assertEqual(row["caller_name"], "Ajmal")
         self.assertEqual(row["status"], "registered")
@@ -127,6 +133,10 @@ class SamvaadBackendTests(unittest.TestCase):
         self.assertEqual(g1["consumer_number"], "")
         self.assertEqual(g1["contact_number"], "9876500001")
         self.assertEqual(g1["extra"].get("landmark_extra_hint"), "Opposite school gate")
+        # Received details (incl. the separately-sent landmark) are in the stored description:
+        self.assertIn("Road light dark for two nights", g1["description"])
+        self.assertIn("Location: Dharmadam beach road", g1["description"])
+        self.assertIn("Landmark: Opposite school gate", g1["description"])
 
         g2 = self.req("GET", "/complaints/lookup?complaint_id=" + r2["complaint_id"])[1]
         self.assertEqual(g2["consumer_number"], "6699010000999")
@@ -351,6 +361,122 @@ class SamvaadBackendTests(unittest.TestCase):
                 js_file.write_text(m.group(1), encoding="utf-8")
                 r = subprocess.run(["node", "--check", str(js_file)], capture_output=True, text=True)
                 self.assertEqual(r.returncode, 0, r.stderr)
+
+
+    def test_10_stored_description_carries_received_details_and_backfill_is_idempotent(self):
+        # Full received details: separate landmark + an extra field (urgency):
+        st, res, _ = self.req("POST", "/complaints", {
+            "complaint_category": "NO POWER",
+            "description": "No current since morning",
+            "location": "Logeshwaram junction",
+            "landmark": "Near temple",
+            "caller_name": "Sajeev Kumar K.",
+            "contact_number": "9440010001",
+            "consumer_number": "6000100001",
+            "urgency": "high",
+        })
+        self.assertEqual(st, 200, res)
+        self.assertEqual(set(res.keys()), {"complaint_id", "status"})  # contract unchanged
+
+        conn = sqlite3.connect(str(self.db_path))
+        conn.row_factory = sqlite3.Row
+        row = conn.execute("SELECT description FROM complaints WHERE complaint_id=?", (res["complaint_id"],)).fetchone()
+        desc = row["description"]
+        self.assertTrue(desc.startswith("No current since morning"))
+        self.assertIn("Received details: Category: NO POWER", desc)
+        self.assertIn("Location: Logeshwaram junction", desc)
+        self.assertIn("Landmark: Near temple", desc)
+        self.assertIn("Caller: Sajeev Kumar K.", desc)
+        self.assertIn("Phone: 9440010001", desc)
+        self.assertIn("Consumer No.: 6000100001", desc)
+        self.assertIn("Urgency: high", desc)
+
+        # Category-only complaint (no description text) still gets a readable stored description:
+        st2, res2, _ = self.req("POST", "/complaints", {
+            "complaint_category": "Street light not working", "location": "Dharmadam beach road",
+        })
+        self.assertEqual(st2, 200, res2)
+        desc2 = conn.execute("SELECT description FROM complaints WHERE complaint_id=?", (res2["complaint_id"],)).fetchone()["description"]
+        self.assertTrue(desc2.startswith("Received details: Category: Street light not working"))
+        self.assertIn("Location: Dharmadam beach road", desc2)
+        conn.close()
+
+        # The exact field names the Samvaad agent sends (complaint_details / locality / phone_number):
+        agent_payload = {
+            "caller_name": "Sunitha Devi M.",
+            "complaint_category": "Meter Complaint",
+            "complaint_details": "Meter box not working for a week, completely failed today. Location: Palayam.",
+            "confirm_new_issue": "false",
+            "consumer_number": "6000100004",
+            "locality": "Palayam",
+            "phone_number": "9440010004",
+        }
+        st3, res3, _ = self.req("POST", "/complaints", agent_payload)
+        self.assertEqual(st3, 200, res3)
+        self.assertEqual(set(res3.keys()), {"complaint_id", "status"})
+        conn = sqlite3.connect(str(self.db_path))
+        conn.row_factory = sqlite3.Row
+        desc3 = conn.execute("SELECT description FROM complaints WHERE complaint_id=?", (res3["complaint_id"],)).fetchone()["description"]
+        conn.close()
+        self.assertTrue(desc3.startswith("Meter box not working for a week"))
+        self.assertIn("Received details: Category: Meter Complaint", desc3)
+        self.assertIn("Caller: Sunitha Devi M.", desc3)
+        self.assertIn("Phone: 9440010004", desc3)
+        self.assertIn("Consumer No.: 6000100004", desc3)
+        # ...and the website (officer API) serves that same description text:
+        g3 = self.req("GET", f"/complaints/{urllib.parse.quote(res3['complaint_id'])}")[1]
+        self.assertTrue(g3["description"].startswith("Meter box not working for a week"))
+
+        # Backfill: a pre-existing bare row gains the received details once, then never again:
+        conn = sqlite3.connect(str(self.db_path))
+        try:
+            conn.execute(
+                "INSERT INTO complaints (complaint_id, status, consumer_number, complaint_category, description, "
+                "contact_number, caller_name, location, raw_json, created_at) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                ("KSEB-10099", "registered", "6000500003", "BILL ISSUE", "Big bill",
+                 "9440050003", "Suresh Kumar A.", "Pinarayi",
+                 json.dumps({"landmark_extra_hint": "Near panchayat office"}), "2026-12-01T10:00:00Z"),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+        self.assertGreaterEqual(enrich_existing_complaint_descriptions(self.db_path), 1)
+        conn = sqlite3.connect(str(self.db_path))
+        conn.row_factory = sqlite3.Row
+        after1 = conn.execute("SELECT description FROM complaints WHERE complaint_id='KSEB-10099'").fetchone()["description"]
+        conn.close()
+        self.assertTrue(after1.startswith("Big bill"))
+        self.assertIn("Received details: Category: BILL ISSUE", after1)
+        self.assertIn("Landmark: Near panchayat office", after1)
+        self.assertIn("Consumer No.: 6000500003", after1)
+        # Second run: nothing left to enrich (already-enriched rows untouched):
+        # A row received BEFORE complaint_details was a known alias (empty description,
+        # text only inside raw_json) also regains its complaint text from the raw payload:
+        conn = sqlite3.connect(str(self.db_path))
+        try:
+            conn.execute(
+                "INSERT INTO complaints (complaint_id, status, consumer_number, complaint_category, description, "
+                "contact_number, caller_name, location, raw_json, created_at) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                ("KSEB-10098", "registered", "6000100004", "Meter Complaint", "",
+                 "9440010004", "Sunitha Devi M.", "Palayam",
+                 json.dumps(agent_payload), "2026-12-01T11:00:00Z"),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+        enrich_existing_complaint_descriptions(self.db_path)
+        conn = sqlite3.connect(str(self.db_path))
+        conn.row_factory = sqlite3.Row
+        old3 = conn.execute("SELECT description FROM complaints WHERE complaint_id='KSEB-10098'").fetchone()["description"]
+        conn.close()
+        self.assertTrue(old3.startswith("Meter box not working for a week"))
+        self.assertIn("Received details: Category: Meter Complaint", old3)
+        self.assertEqual(enrich_existing_complaint_descriptions(self.db_path), 0)
+        conn = sqlite3.connect(str(self.db_path))
+        conn.row_factory = sqlite3.Row
+        after2 = conn.execute("SELECT description FROM complaints WHERE complaint_id='KSEB-10099'").fetchone()["description"]
+        conn.close()
+        self.assertEqual(after1, after2)
 
 
 if __name__ == "__main__":

@@ -425,7 +425,7 @@ class SamvaadBackendHandler(BaseHTTPRequestHandler):
                 srv = self.server  # type: ignore[assignment]
                 allowed_dup = (
                     "location", "area", "affected_area", "place", "locality", "address", "ward", "landmark", "nearby_landmark", "landmark_extra_hint", "nearby",
-                    "complaint_category", "category", "complaintCategory", "subcategory", "description", "complaint_description",
+                    "complaint_category", "category", "complaintCategory", "subcategory", "description", "complaint_description", "complaint_details", "complaintDetails",
                     "consumer_number", "consumerNumber", "consumer_no",
                     "confirm_new_issue", "caller_confirmed_new_issue", "confirmed_new_issue", "force_register", "force_new_complaint",
                     "flag_followup",

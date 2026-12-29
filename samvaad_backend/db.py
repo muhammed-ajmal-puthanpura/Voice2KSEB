@@ -65,7 +65,7 @@ FIELD_ALIASES: dict[str, tuple[str, ...]] = {
     "consumer_number": ("consumer_number", "consumerNumber", "consumer_no", "consumerNo", "consumer_id", "consumerId", "k_number", "service_number"),
     "complaint_category": ("complaint_category", "complaintCategory", "category", "category_name", "categoryName", "complaint_type", "complaintType", "issue_category", "issueCategory"),
     "subcategory": ("subcategory", "sub_category", "subCategory"),
-    "description": ("description", "complaint_description", "complaintDescription", "details", "issue_description", "issue", "summary", "message"),
+    "description": ("description", "complaint_description", "complaintDescription", "complaint_details", "complaintDetails", "complaint_detail", "details", "issue_details", "issue_description", "issue", "summary", "message"),
     "contact_number": ("contact_number", "contactNumber", "phone_number", "phoneNumber", "mobile_number", "mobileNumber", "mobile", "phone", "caller_phone", "callerPhone", "caller_number", "callback_number"),
     "caller_name": ("caller_name", "callerName", "name", "consumer_name", "consumerName", "customer_name", "customerName"),
     "location": ("location", "address", "area", "place", "locality", "landmark", "location_text", "ward", "panchayat", "village", "town"),
@@ -91,6 +91,7 @@ def init_db(db_path: Any) -> None:
         from .officer_db import init_officer_db
         init_mysql_schema_for_config(db_path)
         init_officer_db(db_path)
+        enrich_existing_complaint_descriptions(db_path)
         return
     p = Path(db_path)
     p.parent.mkdir(parents=True, exist_ok=True)
@@ -100,6 +101,7 @@ def init_db(db_path: Any) -> None:
         # Officer dashboard tables, users, and additive column migrations on existing DBs:
         from .officer_db import init_officer_db
         init_officer_db(p)
+        enrich_existing_complaint_descriptions(p)
 
 
 def _clean_str(value: Any) -> str:
@@ -148,6 +150,165 @@ def validate_complaint_payload(payload: dict[str, Any]) -> list[str]:
     if not fields["complaint_category"] and not fields["description"]:
         missing.extend(["complaint_category", "description"])
     return missing
+
+
+# Marker appended to stored descriptions carrying the structured received details.
+DESCRIPTION_DETAIL_MARKER = "Received details:"
+
+_LANDMARK_KEYS = ("landmark", "nearby_landmark", "landmark_extra_hint", "nearby")
+# Payload keys that are instructions/flags, never complaint details for the officer:
+_TECHNICAL_DETAIL_KEYS = {
+    "confirm_new_issue", "caller_confirmed_new_issue", "confirmed_new_issue",
+    "force_register", "force_new_complaint", "flag_followup",
+    "office_routing_source", "is_official_kseb_ticket",
+}
+
+
+def _detail_value_text(value: Any) -> str:
+    """Readable short text for one received detail value ('' when not usable)."""
+    if isinstance(value, list):
+        parts = [_clean_str(v) for v in value]
+        text = ", ".join(x for x in parts if x)
+    elif isinstance(value, dict):
+        return ""  # nested objects stay in extra_json/raw_json, not the description
+    else:
+        text = _clean_str(value)
+    text = " ".join(text.split())
+    return text[:200]
+
+
+def build_stored_description(
+    fields: dict[str, Any],
+    payload: dict[str, Any] | None = None,
+    *,
+    extra_items: list[tuple[str, Any]] | None = None,
+) -> str:
+    """Stored complaint description = caller's own words, followed by the other
+    details received with the complaint, so an officer reading only the
+    description sees the full picture (category, place, landmark, caller,
+    phone, consumer number, plus any extra fields the agent sent).
+
+    Details whose value already appears in the caller's text are not repeated.
+    Idempotent: text already carrying DESCRIPTION_DETAIL_MARKER is returned as-is.
+    """
+    original = _clean_str(fields.get("description") or "")
+    if DESCRIPTION_DETAIL_MARKER in original:
+        return original
+    original_low = original.lower()
+
+    pairs: list[tuple[str, str]] = []
+
+    def add(label: str, value: Any) -> None:
+        text = _detail_value_text(value)
+        if not text:
+            return
+        if len(text) >= 3 and text.lower() in original_low:
+            return  # already explained in the caller's own words
+        if any(lbl.lower() == label.lower() and val.lower() == text.lower() for lbl, val in pairs):
+            return
+        pairs.append((label, text))
+
+    category = _clean_str(fields.get("complaint_category") or "")
+    add("Category", category)
+    subcategory = _clean_str(fields.get("subcategory") or "")
+    if subcategory and subcategory.lower() != category.lower():
+        add("Subcategory", subcategory)
+    add("Location", fields.get("location") or "")
+
+    # Landmarks are often sent as their own field; keep them visible in the description:
+    landmark_values: list[str] = []
+    sources: list[dict[str, Any]] = []
+    if isinstance(payload, dict):
+        sources.append(payload)
+    if extra_items:
+        sources.append(dict(extra_items))
+    for src in sources:
+        for key in _LANDMARK_KEYS:
+            if key in src:
+                v = _detail_value_text(src.get(key))
+                if v and v not in landmark_values:
+                    landmark_values.append(v)
+    for v in landmark_values:
+        add("Landmark", v)
+
+    add("Caller", fields.get("caller_name") or "")
+    add("Phone", fields.get("contact_number") or "")
+    add("Consumer No.", fields.get("consumer_number") or "")
+
+    # Any other meaningful fields received (urgency, affected area, ...):
+    seen_extra: set[str] = set()
+    extra_pairs: list[tuple[str, Any]] = []
+    if isinstance(payload, dict):
+        extra_pairs.extend(payload.items())
+    if extra_items:
+        extra_pairs.extend(extra_items)
+    for key, value in extra_pairs:
+        if not isinstance(key, str) or key in _ALL_KNOWN_ALIASES or key in _TECHNICAL_DETAIL_KEYS or key in _LANDMARK_KEYS:
+            continue
+        if key.startswith("_") or key in seen_extra:
+            continue
+        seen_extra.add(key)
+        label = key.replace("_", " ").strip()
+        label = label[:1].upper() + label[1:] if label else label
+        add(label, value)
+
+    if not pairs:
+        return original
+    details_line = "; ".join(f"{label}: {value}" for label, value in pairs)
+    if original:
+        return f"{original}\n\n{DESCRIPTION_DETAIL_MARKER} {details_line}"
+    return f"{DESCRIPTION_DETAIL_MARKER} {details_line}"
+
+
+def enrich_existing_complaint_descriptions(db_path: Any) -> int:
+    """One-time-per-row backfill for complaints registered before stored
+    descriptions carried the received details. Idempotent (marker-based):
+    rows already enriched — or with nothing extra to add — are left untouched.
+    Returns the number of rows updated."""
+    updated = 0
+    with DB_LOCK:
+        with open_db(db_path) as conn:
+            try:
+                rows = conn.execute(
+                    "SELECT id, complaint_category, subcategory, description, contact_number, "
+                    "caller_name, location, consumer_number, raw_json, extra_json FROM complaints"
+                ).fetchall()
+            except Exception:
+                return 0
+            for row in rows:
+                desc = _clean_str(row["description"] or "")
+                if DESCRIPTION_DETAIL_MARKER in desc:
+                    continue
+                payload: dict[str, Any] = {}
+                try:
+                    raw = json.loads(row["raw_json"] or "{}")
+                    if isinstance(raw, dict):
+                        payload = raw
+                except Exception:
+                    payload = {}
+                extra_items: list[tuple[str, Any]] = []
+                try:
+                    extra = json.loads(row["extra_json"] or "{}")
+                    if isinstance(extra, dict):
+                        extra_items = [(k, v) for k, v in extra.items() if k not in payload]
+                except Exception:
+                    extra_items = []
+                if not desc and payload:
+                    desc = _pick_first(payload, FIELD_ALIASES["description"])
+                fields = {
+                    "complaint_category": row["complaint_category"] or "",
+                    "subcategory": row["subcategory"] or "",
+                    "description": desc,
+                    "contact_number": row["contact_number"] or "",
+                    "caller_name": row["caller_name"] or "",
+                    "location": row["location"] or "",
+                    "consumer_number": row["consumer_number"] or "",
+                }
+                enriched = build_stored_description(fields, payload, extra_items=extra_items)
+                if enriched and enriched != desc:
+                    conn.execute("UPDATE complaints SET description=? WHERE id=?", (enriched, row["id"]))
+                    updated += 1
+    return updated
 
 
 def insert_complaint(db_path: Any, payload: dict[str, Any]) -> dict[str, Any]:
@@ -252,7 +413,7 @@ def insert_complaint(db_path: Any, payload: dict[str, Any]) -> dict[str, Any]:
                     fields["consumer_number"] or None,
                     fields["complaint_category"] or None,
                     fields["subcategory"] or None,
-                    fields["description"] or None,
+                    build_stored_description(fields, payload if isinstance(payload, dict) else {}) or None,
                     fields["contact_number"] or None,
                     fields["caller_name"] or None,
                     fields["location"] or None,

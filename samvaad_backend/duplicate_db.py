@@ -672,7 +672,7 @@ def check_duplicate(target: Any, data: dict[str, Any] | None = None, *, allow_fl
     data = data if isinstance(data, dict) else {}
     location_text = collect_location_text(data)
     category = data.get("complaint_category") or data.get("category") or data.get("complaintCategory") or ""
-    description = data.get("description") or data.get("complaint_description") or ""
+    description = data.get("description") or data.get("complaint_description") or data.get("complaint_details") or data.get("complaintDetails") or ""
     consumer_number = data.get("consumer_number") or data.get("consumerNumber") or data.get("consumer_no") or ""
     confirm_new = any(
         truthy(data.get(k))
