@@ -366,41 +366,101 @@ def _area_exact_office_id(offices: list[dict[str, Any]], area: Any) -> int | Non
     return None
 
 
-def _match_section_office(conn: Any, section_name: Any, area: Any = "") -> tuple[dict[str, Any] | None, str]:
+def _resolve_area_office_id(conn: Any, offices: list[dict[str, Any]], area: Any) -> int | None:
+    """Which section a reported locality area falls under (None when the area
+    is not recognisable under any section). Resolution, strongest first:
+    exact alias (area_text part / keyword) -> longest alias phrase contained
+    in the area text ("Dharmadam near Govt School") -> the shared location
+    routing suggester -> fuzzy whole-area match ("Lokeshwaram")."""
+    akey = _section_key(area)
+    if not akey or len(akey) < 3:
+        return None
+    exact = _area_exact_office_id(offices, area)
+    if exact is not None:
+        return exact
+    contained: list[tuple[int, int, int]] = []
+    for off in offices:
+        oid = int(off["id"])
+        for alias, _rank in _section_aliases(off):
+            alias_key = _section_key(alias)
+            if len(alias_key) >= 4 and alias_key in akey:
+                contained.append((-len(alias_key), akey.index(alias_key), oid))
+    if contained:
+        contained.sort()
+        return contained[0][2]
+    try:
+        suggested = suggest_office_for_location(conn, clean_str(area))
+        if suggested is not None:
+            return int(suggested)
+    except Exception:
+        pass
+    scored: list[tuple[float, int]] = []
+    for off in offices:
+        best = 0.0
+        for alias, _rank in _section_aliases(off):
+            score = fuzzy_ratio(akey, _section_key(alias))
+            if score > best:
+                best = score
+        scored.append((best, int(off["id"])))
+    if not scored:
+        return None
+    scored.sort(key=lambda x: (-x[0], x[1]))
+    thr = fuzzy_threshold()
+    if scored[0][0] < thr:
+        return None
+    if len(scored) > 1 and scored[1][0] >= thr and (scored[0][0] - scored[1][0]) < 5.0:
+        return None  # area too ambiguous to place under one section
+    return scored[0][1]
+
+
+def _match_section_office(conn: Any, section_name: Any, area: Any = "") -> tuple[dict[str, Any] | None, str, dict[str, Any] | None]:
     """Match a caller-spoken section name against `section_offices`.
-    Returns (office, "exact"|"fuzzy") or (None, "none").
+    Returns (office, "exact"|"fuzzy", None) on a verified match,
+    (None, "none", matched_office) when the section name matched but the
+    reported area does not fall under that section, or (None, "none", None)
+    when nothing matched.
     Exact: normalized (case/spaces/punctuation, trailing "section office"
     dropped) equality with code, full/short name, an area_text part or a
     keyword. Fuzzy: whole-name phonetic-fold similarity >= threshold against
     the best alias (token-only matches never count, so "…Norht" cannot tie
-    North/South). Ambiguous top scores fall back to the optional area."""
+    North/South). Ambiguous top scores fall back to the optional area.
+    Area cross-check: when an area is reported, it must resolve under the
+    matched section (see _resolve_area_office_id) — e.g. Thalassery North
+    does not verify for area Dharmadam (Thalassery South). No area reported
+    means the section name alone decides, exactly as before."""
     offices = _load_section_offices(conn)
     if not offices:
-        return None, "none"
+        return None, "none", None
     incoming = clean_str(section_name)
     ikey = _section_key(incoming)
-    area_id = _area_exact_office_id(offices, area)
+    has_area = bool(_section_key(area))
+    area_id = _resolve_area_office_id(conn, offices, area) if has_area else None
+
+    def finish(off: dict[str, Any], match_type: str) -> tuple[dict[str, Any] | None, str, dict[str, Any] | None]:
+        if has_area and area_id != int(off["id"]):
+            return None, "none", off
+        return off, match_type, None
 
     if not ikey:
         # No section name spoken: a recognisable locality alone still verifies.
         if area_id is not None:
             for off in offices:
                 if int(off["id"]) == area_id:
-                    return off, "fuzzy"
-        return None, "none"
+                    return off, "fuzzy", None
+        return None, "none", None
 
     # Bare office number spoken/sent as digits ("3") counts as the code form:
     if ikey.isdigit():
         off = _office_for_section_number(offices, int(ikey))
         if off is not None:
-            return off, "exact"
+            return finish(off, "exact")
 
     # Direct code form: "SEC-03", "sec 3", "section 3":
     m = re.fullmatch(r"sec(?:tion)?\s*0*(\d{1,3})", ikey)
     if m:
         off = _office_for_section_number(offices, int(m.group(1)))
         if off is not None:
-            return off, "exact"
+            return finish(off, "exact")
 
     # Exact pass (identity aliases beat area/keyword aliases):
     exact_hits: list[tuple[int, int, dict[str, Any]]] = []
@@ -416,8 +476,8 @@ def _match_section_office(conn: Any, section_name: Any, area: Any = "") -> tuple
         if area_id is not None:
             for _rank, oid, off in top:
                 if oid == area_id:
-                    return off, "exact"
-        return top[0][2], "exact"
+                    return finish(off, "exact")
+        return finish(top[0][2], "exact")
 
     # Fuzzy pass: best whole-alias similarity per office.
     scored: list[tuple[float, int, dict[str, Any]]] = []
@@ -431,7 +491,7 @@ def _match_section_office(conn: Any, section_name: Any, area: Any = "") -> tuple
     scored.sort(key=lambda x: (-x[0], x[1]))
     thr = fuzzy_threshold()
     if not scored or scored[0][0] < thr:
-        return None, "none"
+        return None, "none", None
     best_score, _bid, best_off = scored[0]
     second_score = scored[1][0] if len(scored) > 1 else 0.0
     if second_score >= thr and (best_score - second_score) < 5.0:
@@ -439,20 +499,26 @@ def _match_section_office(conn: Any, section_name: Any, area: Any = "") -> tuple
         if area_id is not None:
             for score, oid, off in scored:
                 if oid == area_id and score >= thr and (best_score - score) < 5.0:
-                    return off, "fuzzy"
-        return None, "none"
-    return best_off, "fuzzy"
+                    return finish(off, "fuzzy")
+        return None, "none", None
+    return finish(best_off, "fuzzy")
 
 
 def verify_section_office_on_conn(conn: Any, section_name: Any = "", area: Any = "") -> dict[str, Any]:
     """Voice-agent section verification payload (exact keys the agent reads)."""
-    off, match_type = _match_section_office(conn, section_name, area)
+    off, match_type, area_mismatch = _match_section_office(conn, section_name, area)
     if off is None:
+        if area_mismatch is not None:
+            ms = str(area_mismatch.get("short_name") or "")
+            area_txt = clean_str(area) or "that area"
+            message = f"Section office not confirmed: {ms} does not cover {area_txt}."
+        else:
+            message = "Section office not confirmed. Please tell me your section office name once more."
         return {
             "found": False,
             "section_office_short_name": "",
             "match_type": "none",
-            "message_for_caller": "Section office not confirmed. Please tell me your section office name once more.",
+            "message_for_caller": message,
         }
     short_name = str(off.get("short_name") or "")
     return {
@@ -474,7 +540,7 @@ def resolve_office_id_for_section_text(conn: Any, section_text: Any) -> int | No
     (exact or fuzzy, same matching as /sections/verify); None when unknown."""
     if not clean_str(section_text):
         return None
-    off, _match_type = _match_section_office(conn, section_text, "")
+    off, _match_type, _area_mismatch = _match_section_office(conn, section_text, "")
     return int(off["id"]) if off is not None else None
 
 

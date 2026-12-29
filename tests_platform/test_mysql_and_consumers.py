@@ -597,6 +597,35 @@ class ConsumersAndFollowupSqliteTests(unittest.TestCase):
             self.assertEqual(r["section_office_short_name"], "")
             self.assertEqual(r["match_type"], "none")
 
+        # --- Area cross-check: reported area must fall under the matched section ---
+        # The Dharmadam scenario from the live call: North must NOT verify, South must:
+        st, r = http_req(self.port, "POST", "/sections/verify", {"section_name": "Thalassery North", "area": "Dharmadam"})
+        self.assertEqual(st, 200, r)
+        self.assertEqual(set(r.keys()), exact_keys)
+        self.assertEqual(r["found"], False)
+        self.assertEqual(r["section_office_short_name"], "")
+        self.assertEqual(r["match_type"], "none")
+        self.assertIn("does not cover Dharmadam", r["message_for_caller"])
+        st, r = http_req(self.port, "POST", "/sections/verify", {"section_name": "Thalassery South", "area": "Dharmadam"})
+        self.assertEqual((r["found"], r["section_office_short_name"], r["match_type"]), (True, "Thalassery South", "exact"))
+        # Fuzzy section name with a mismatched area is likewise not found:
+        st, r = http_req(self.port, "POST", "/sections/verify", {"section_name": "thalassery norht", "area": "Dharmadam"})
+        self.assertEqual((r["found"], r["match_type"]), (False, "none"))
+        # Area under the matched section (incl. fuzzy-spoken "Lokeshwaram") verifies:
+        st, r = http_req(self.port, "POST", "/sections/verify", {"section_name": "Thalassery North", "area": "Lokeshwaram"})
+        self.assertEqual((r["found"], r["section_office_short_name"], r["match_type"]), (True, "Thalassery North", "exact"))
+        st, r = http_req(self.port, "POST", "/sections/verify", {"section_name": "Thalassery South", "area": "Lokeshwaram"})
+        self.assertEqual((r["found"], r["match_type"]), (False, "none"))
+        # Long area phrases containing a covered locality still cross-check:
+        st, r = http_req(self.port, "POST", "/sections/verify", {"section_name": "Thalassery North", "area": "Dharmadam near Govt School"})
+        self.assertEqual((r["found"], r["match_type"]), (False, "none"))
+        # An area recognisable under no section does not confirm the named section:
+        st, r = http_req(self.port, "POST", "/sections/verify", {"section_name": "Thalassery North", "area": "Zzzzzunknown"})
+        self.assertEqual((r["found"], r["section_office_short_name"], r["match_type"]), (False, "", "none"))
+        # No area reported: the section name alone decides (unchanged):
+        st, r = http_req(self.port, "POST", "/sections/verify", {"section_name": "Thalassery North"})
+        self.assertEqual((r["found"], r["section_office_short_name"], r["match_type"]), (True, "Thalassery North", "exact"))
+
         # --- register_complaint accepts section_office; stored + routed ---
         st, res = http_req(self.port, "POST", "/complaints", {
             "complaint_category": "NO POWER RELATED",

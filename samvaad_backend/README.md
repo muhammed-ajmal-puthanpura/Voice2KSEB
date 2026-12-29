@@ -238,7 +238,7 @@ Section Officers plan maintenance/shutdowns from the dashboard's **Scheduled Mai
 Before registering, the agent asks the caller for their section office (in English letters) and verifies it here. The spoken name is fuzzy-matched against the `section_offices` table (codes `SEC-01`…`SEC-06`, full/short names, `area_text` and keywords): case/spaces/punctuation are normalized and sound-alike letters folded (k/g, t/d, p/b, ch/j, s/sh, zh/l), so *"thalassery norht"* verifies to Thalassery North while an unrelated town does not match.
 
 - URL: `https://YOUR-PUBLIC-HOST/sections/verify` (same public HTTPS host as the tools above; Auth: **None**; `/api/sections/verify` also works).
-- Request body: `{"section_name": "spoken section name", "area": "locality (optional)"}` — `area` only breaks ties / confirms a locality-only answer.
+- Request body: `{"section_name": "spoken section name", "area": "locality (optional)"}` — **when `area` is reported it must fall under the verified section**: the area is resolved against the same table (exact area/keyword, area phrase containing a covered locality, then fuzzy — so *"Lokeshwaram"* counts under Thalassery North). If the area is under a different section (or under none), the result is `found: false`, `match_type: "none"`, empty short name, with a `message_for_caller` like *"Section office not confirmed: Thalassery North does not cover Dharmadam."* — e.g. `{"section_name": "Thalassery North", "area": "Dharmadam"}` is **not** verified, while the same area with `"Thalassery South"` verifies exactly. With no `area`, the section name alone decides.
 - Response (HTTP 200 always; keys exactly these): `found` (bool), `section_office_short_name` (canonical short name to send back as `section_office` on `POST /complaints`, empty when not found), `match_type` (`"exact"` clean match | `"fuzzy"` close match | `"none"` nothing close), `message_for_caller` (speakable confirmation).
 
 ```json
@@ -250,7 +250,7 @@ Before registering, the agent asks the caller for their section office (in Engli
 ```
 
 - Sections in the table right now (short name ↔ code): **Thalassery North** (SEC-01), **Thalassery South** (SEC-02), **Tellicherry Seaport** (SEC-03), **Anjarakandy** (SEC-04), **Pinarayi** (SEC-05), **Peravoor** (SEC-06) — each also matches its areas (e.g. Dharmadam → Thalassery South, Beach Road → Tellicherry Seaport).
-- Agent rule: when `found` is true, send `section_office_short_name` as `section_office` on every `POST /complaints`; the backend stores it on the complaint and routes it to that section first.
+- Agent rule: when `found` is true, send `section_office_short_name` as `section_office` on every `POST /complaints`; the backend stores it on the complaint and routes it to that section first. When `found` is false (including the area-not-covered case), register without `section_office` and let the backend route as before — never block the call on this question.
 
 ### 4.6 Other endpoints
 | Method & path | Purpose | Auth |
