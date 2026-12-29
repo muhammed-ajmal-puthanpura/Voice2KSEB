@@ -30,6 +30,7 @@ from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
 from .db_backend import DB_LOCK, clean_str, open_db_conn
+from .fuzzy_match import area_matches
 
 MAINTENANCE_STATUSES: dict[str, str] = {
     "scheduled": "Scheduled",
@@ -541,10 +542,9 @@ def _filter_where(where: list[str], params: list[Any], *, status: str = "", q: s
             return 400, {"ok": False, "error": f"Invalid status filter '{st}'.", "allowed_statuses": list(MAINTENANCE_STATUSES.keys())}
         where.append("status=?")
         params.append(st)
-    area_clean = clean_str(area)
-    if area_clean:
-        where.append("affected_area LIKE ?")
-        params.append(f"%{area_clean}%")
+    # NOTE: `area` is intentionally NOT a SQL LIKE here — callers apply fuzzy
+    # area matching (normalize + phonetic fold + >=80 similarity) in Python,
+    # so misheard locality names still match. See fuzzy_match.area_matches.
     q_clean = clean_str(q)
     if q_clean:
         like = f"%{q_clean}%"
@@ -617,9 +617,11 @@ def list_for_officer(
         if where:
             sql += " WHERE " + " AND ".join(where)
         sql += " ORDER BY start_time ASC, created_at DESC LIMIT ?"
-        params.append(limit)
+        params.append(10000 if clean_str(area) else limit)
         rows = conn.execute(sql, params).fetchall()
-        items = [_maint_public(r, by_id, users) for r in rows]
+        if clean_str(area):
+            rows = [r for r in rows if area_matches(area, r["affected_area"])]
+        items = [_maint_public(r, by_id, users) for r in rows[:limit]]
         return 200, {
             "ok": True,
             "count": len(items),
@@ -675,10 +677,9 @@ def _public_query(target: Any, data: dict[str, Any]) -> tuple[list[dict[str, Any
             else:
                 # Unknown section label -> no matches (same friendly 200 style as other lookups).
                 return [], by_id
-        if area:
-            # Match by area text directly, else by any area keyword of a section office.
-            where.append("affected_area LIKE ?")
-            params.append(f"%{area}%")
+        # Area matching is fuzzy (normalize + phonetic fold + >=80 similarity),
+        # applied in Python below — caller-spoken variants like "Lokeshwaram"
+        # match stored "Logeshwaram" without matching other localities.
         if q:
             like = f"%{q}%"
             where.append("(maintenance_title LIKE ? OR description LIKE ? OR affected_area LIKE ?)")
@@ -694,9 +695,11 @@ def _public_query(target: Any, data: dict[str, Any]) -> tuple[list[dict[str, Any
         if where:
             sql += " WHERE " + " AND ".join(where)
         sql += " ORDER BY start_time ASC LIMIT ?"
-        params.append(limit)
+        params.append(10000 if area else limit)
         rows = conn.execute(sql, params).fetchall()
-        return [_maint_public(r, by_id, users) for r in rows], by_id
+        if area:
+            rows = [r for r in rows if area_matches(area, r["affected_area"])]
+        return [_maint_public(r, by_id, users) for r in rows[:limit]], by_id
 
 
 def _speakable_time(iso_like: str) -> str:

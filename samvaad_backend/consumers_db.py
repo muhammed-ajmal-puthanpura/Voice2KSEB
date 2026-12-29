@@ -15,6 +15,7 @@ import unicodedata
 from typing import Any
 
 from .db_backend import MySQLConfig, clean_str, open_db_conn
+from .fuzzy_match import area_matches
 
 CONSUMERS_DDL_SQLITE = """
 CREATE TABLE IF NOT EXISTS consumers (
@@ -419,7 +420,9 @@ def public_lookup_consumer(target: Any, data: Any) -> dict[str, Any]:
             narrowed = []
             for r in candidates:
                 r_area = str(r["area"] or "").lower()
-                if (a_low and a_low in r_area) or (area_office_id is not None and int(r["section_office_id"]) == int(area_office_id)):
+                # Exact substring OR fuzzy area match (caller may mispronounce the
+                # locality, e.g. "Lokeshwaram" for stored "Logeshwaram") OR office match:
+                if (a_low and a_low in r_area) or area_matches(area_trim, r["area"]) or (area_office_id is not None and int(r["section_office_id"]) == int(area_office_id)):
                     narrowed.append(r)
             if narrowed:
                 candidates = narrowed

@@ -45,6 +45,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from .db_backend import DB_LOCK, clean_str, open_db_conn
+from .fuzzy_match import fold_name, fuzzy_ratio
 
 DEFAULT_WINDOW_HOURS = 6.0
 
@@ -105,6 +106,8 @@ def _normalize_token(token: str) -> str:
 # Normalize the generic/stopword sets the same way tokens are normalized:
 _STOPWORDS = {_normalize_token(t) for t in _STOPWORDS}
 _GENERIC_TOKENS = {_normalize_token(t) for t in _GENERIC_TOKENS}
+# Phonetic-folded forms (k/g, t/d, ...) so folded tokens compare against generics correctly:
+_GENERIC_FOLDED = {fold_name(t) for t in _GENERIC_TOKENS}
 
 
 def duplicate_window_hours() -> float:
@@ -162,7 +165,7 @@ def _norm_text(text: Any) -> str:
 
 
 def _is_distinctive(token: str) -> bool:
-    if token in _GENERIC_TOKENS:
+    if token in _GENERIC_TOKENS or token in _GENERIC_FOLDED:
         return False
     if token.isdigit():
         return True
@@ -171,49 +174,66 @@ def _is_distinctive(token: str) -> bool:
 
 def location_match(new_location: Any, existing_location: Any, group: str) -> tuple[str, float, list[str]]:
     """Compare two location strings. Returns (level, score, shared_distinctive_tokens)
-    where level is 'strong' | 'possible' | 'none'."""
-    new_norm = _norm_text(new_location)
-    old_norm = _norm_text(existing_location)
-    if not new_norm or not old_norm:
+    where level is 'strong' | 'possible' | 'none'.
+
+    Tokens are phonetically folded on both sides first (k/g, t/d, p/b, ch/j, s/sh,
+    zh/l), so caller-spoken variants like "Lokeshwaram" match stored "Logeshwaram".
+    A whole-string fuzzy ratio (>=85, or >=90 for street lights) acts as backstop.
+    """
+    new_whole = fold_name(new_location)
+    old_whole = fold_name(existing_location)
+    if not new_whole or not old_whole:
         return "none", 0.0, []
-    new_set = set(new_norm.split())
-    old_set = set(old_norm.split())
+    new_set = {fold_name(tok) for tok in _tokens(new_location)}
+    old_set = {fold_name(tok) for tok in _tokens(existing_location)}
+    if not new_set or not old_set:
+        return "none", 0.0, []
     inter = new_set & old_set
     if not inter:
+        # No folded token overlap at all — whole-string fuzzy is the only backstop:
+        wr = fuzzy_ratio(new_location, existing_location)
+        thr = 90.0 if group == "streetlight" else 85.0
+        if wr >= thr:
+            return "strong", wr / 100.0, []
         return "none", 0.0, []
     overlap = len(inter) / float(min(len(new_set), len(old_set)))
     jaccard = len(inter) / float(len(new_set | old_set)) if (new_set | old_set) else 0.0
-    shared_distinctive = sorted(t for t in inter if _is_distinctive(t))
+    shared_distinctive = sorted(tok for tok in inter if _is_distinctive(tok))
     containment = new_set <= old_set or old_set <= new_set
-    if new_norm == old_norm:
+
+    if new_whole == old_whole:
         return "strong", 1.0, shared_distinctive
 
     if group == "streetlight":
         # Exact street-light location required — different lights in the same
         # locality must not merge (share only the locality token -> possible only).
+        # The Jaccard guard stops a short new location ("Dharmadam school") from
+        # looking like a near-full match of a longer different location.
         if containment:
             return "strong", max(overlap, 0.8), shared_distinctive
         if overlap >= 0.6 and jaccard >= 0.5 and shared_distinctive:
             return "strong", overlap, shared_distinctive
-        if overlap >= 0.34 or shared_distinctive:
-            return "possible", overlap, shared_distinctive
-        return "none", overlap, shared_distinctive
-
-    if group == "outage":
+        level, score = ("possible", overlap) if (overlap >= 0.34 or shared_distinctive) else ("none", overlap)
+    elif group == "outage":
         # Area-level: a shared distinctive locality token + reasonable overlap.
         if shared_distinctive and (overlap >= 0.34 or containment):
             return "strong", overlap, shared_distinctive
-        return "possible", overlap, shared_distinctive
+        level, score = "possible", overlap
+    else:
+        # Other categories: exact-category complaints need a strong place match too.
+        if containment:
+            return "strong", max(overlap, 0.8), shared_distinctive
+        if overlap >= 0.6 and jaccard >= 0.4 and shared_distinctive:
+            return "strong", overlap, shared_distinctive
+        level, score = ("possible", overlap) if (overlap >= 0.34 or shared_distinctive) else ("none", overlap)
 
-    # Other categories: exact-category complaints need a strong place match too.
-    if containment:
-        return "strong", max(overlap, 0.8), shared_distinctive
-    if overlap >= 0.6 and jaccard >= 0.4 and shared_distinctive:
-        return "strong", overlap, shared_distinctive
-    if overlap >= 0.34 or shared_distinctive:
-        return "possible", overlap, shared_distinctive
-    return "none", overlap, shared_distinctive
-
+    # Fuzzy backstop: whole folded strings are near-identical even though token
+    # overlap rules above did not fire (e.g. one merged/misheard locality word).
+    wr = fuzzy_ratio(new_location, existing_location)
+    thr = 90.0 if group == "streetlight" else 85.0
+    if wr >= thr:
+        return "strong", wr / 100.0, shared_distinctive
+    return level, score, shared_distinctive
 
 def collect_location_text(data: dict[str, Any]) -> str:
     """Location + landmark fields from an agent/tool payload, joined for matching."""
