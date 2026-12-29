@@ -108,10 +108,11 @@ Add these parameter names in Samvaad's API tool parameters panel. **Keep `consum
 | `caller_name` | string | No | `"Muhammed Ajmal"` | Caller's name if they said it |
 | `location` | string | No (very useful) | `"Dharmadam, near Govt School"` | Area/landmark so technicians know where |
 | `call_id` | string | No | `"{{call_id}}"` or Samvaad's call id variable | Links the complaint to its post-call log! |
+| `section_office` | string | No | `"Pinarayi"` (the `section_office_short_name` returned by `/sections/verify`) | **Verified section office from the call** — stored on the complaint and routed to that section first; leave empty when the caller did not know it (routing then works exactly as before) |
 
 Backend also accepts aliases (`category`, `consumerNumber`, `phoneNumber`, `callerName`, `subcategory`, etc.) and stores any extra keys in `extra_json` (plus full raw request in `raw_json`), so nothing Samvaad sends is lost.
 
-**Stored description:** the saved `description` keeps the caller's own words first, followed by a `Received details: …` line with the other details received (category, location, landmark sent separately, caller name, phone, consumer number, and any extra fields like urgency) — so an officer reading only the description in the dashboard/API/MySQL gets the full picture. Details already mentioned in the caller's words are not repeated. Complaints registered before this enrichment get the same treatment automatically once on the next backend startup. The agent's `complaint_details` field is accepted as the description text (alongside `description`/`details`), and `locality`/`phone_number` map to location/contact as usual. **One category only:** the agent sends exactly one of the 19 final categories — registered on the call (tickets): `NO POWER RELATED`, `LINE RELATED`, `POLE RELATED`, `TRANSFORMER RELATED`, `SERVICE WIRE RELATED`, `VOLTAGE RELATED`, `FREQUENT INTERRUPTION`, `METER RELATED`, `STREETLIGHT RELATED`, `BILLING RELATED`; registered as a report (no WSS ticket number): `THEFT RELATED`; emergency hand-off (safety first, then a complaint): `ACCIDENT/EMERGENCY RELATED`, `HAZARD/ACCIDENT RELATED`; guidance only (procedure, documents, where to apply): `NEW CONNECTION AT DOORSTEPS`, `SERVICE AT DOORSTEPS` and its service-request types; inform and redirect, no ticket (the agent never registers these): `DATA CORRECTION`, `SOLAR RELATED`, `GRIEVANCE ON SERVICE REQUEST`, `MISCONDUCT BY EMPLOYEES` — and the backend stores the name as-is. If an older/free-form name ever arrives (`Meter Complaint`, `NO POWER`, …), it is mapped to the one matching standard category at registration using the category/subcategory/details received, with the original wording kept as the complaint's `subcategory`; complaints already stored under free-form names are mapped the same way automatically once on the next backend startup.
+**Stored description:** the saved `description` keeps the caller's own words first, followed by a `Received details: …` line with the other details received (category, location, landmark sent separately, caller name, phone, consumer number, and any extra fields like urgency) — so an officer reading only the description in the dashboard/API/MySQL gets the full picture. Details already mentioned in the caller's words are not repeated. Complaints registered before this enrichment get the same treatment automatically once on the next backend startup. The agent's `complaint_details` field is accepted as the description text (alongside `description`/`details`), and `locality`/`phone_number` map to location/contact as usual. **One category only:** the agent sends exactly one of the 19 final categories — registered on the call (tickets): `NO POWER RELATED`, `LINE RELATED`, `POLE RELATED`, `TRANSFORMER RELATED`, `SERVICE WIRE RELATED`, `VOLTAGE RELATED`, `FREQUENT INTERRUPTION`, `METER RELATED`, `STREETLIGHT RELATED`, `BILLING RELATED`; registered as a report (no WSS ticket number): `THEFT RELATED`; emergency hand-off (safety first, then a complaint): `ACCIDENT/EMERGENCY RELATED`, `HAZARD/ACCIDENT RELATED`; guidance only (procedure, documents, where to apply): `NEW CONNECTION AT DOORSTEPS`, `SERVICE AT DOORSTEPS` and its service-request types; inform and redirect, no ticket (the agent never registers these): `DATA CORRECTION`, `SOLAR RELATED`, `GRIEVANCE ON SERVICE REQUEST`, `MISCONDUCT BY EMPLOYEES` — and the backend stores the name as-is. If an older/free-form name ever arrives (`Meter Complaint`, `NO POWER`, …), it is mapped to the one matching standard category at registration using the category/subcategory/details received, with the original wording kept as the complaint's `subcategory`; complaints already stored under free-form names are mapped the same way automatically once on the next backend startup. **Theft reports:** connection theft sends the verified `consumer_number` (routes by consumer master / agent section); line/post theft sends location only — a `THEFT RELATED` report without a consumer number still registers (see §4.5), with a console WARNING and a `theft_without_consumer_number` flag in `extra_json`.
 
 **Response example to paste into Samvaad's tool response/return example box:**
 ```json
@@ -202,7 +203,7 @@ For the voice agent to **look in the DB and validate `consumer_name` and `phone`
   ```
 - **More than 1 match** (common for last 5 digits like `00003`, because multiple people can share last-5 digits): `found: true`, `verified: false`, `multiple_matches: true`, `match_count` (e.g. `6`), and a `matches` list (each with its own `consumer_name`, `phone`, `area`, `consumer_number`). Top-level `consumer_name`/`phone` are omitted so the agent does **not** accidentally confirm one wrong person — `message_for_caller` politely asks the caller for their full consumer number, area, or phone number.
 - **No match:** Always **HTTP 200 OK** (never 404!) with `found: false`, `verified: false` and a polite `message_for_caller`.
-- **Agent rule:** Confirm details only when `found == true` **and** `verified == true`. Once validated (even via `last5` or `phone`), pass the returned full **`consumer_number`** into `POST /complaints` — the backend routes the complaint to that consumer's `section_office_id` automatically.
+- **Agent rule:** Confirm details only when `found == true` **and** `verified == true`. Once validated (even via `last5` or `phone`), pass the returned full **`consumer_number`** into `POST /complaints` (along with the verified `section_office` from `/sections/verify` when known) — the backend routes the complaint to that section, falling back to the consumer's `section_office_id`.
 - Seeded rows note: all 60 seeded consumers (real names, e.g. `Suresh Kumar A.` for `6000500003`) already have phone numbers (`SEC-01` `9440010001`…`9440010010`, `SEC-02` `9440020001`…, up to `SEC-06` `9440060010`), visible in the **Consumers & Mapping → Consumer Master Records** table (**Phone** column). You can also try it live in that tab's **Agent DB Validation Lookup** tester card.
 
 ### 4.3 Duplicate Complaint Check — `GET` or `POST /complaints/duplicate-check` (Auth: None)
@@ -233,7 +234,25 @@ Section Officers plan maintenance/shutdowns from the dashboard's **Scheduled Mai
 - `GET /maintenance` returns the same filtered list without the single-record `maintenance` field.
 - Agent rule: when a caller asks "when is the current off / is there maintenance in my area?", call this tool with the caller's area (or validated consumer's section office) and speak `message_for_caller`.
 
-### 4.5 Other endpoints
+### 4.5 Section Office Verify — `POST /sections/verify` (Auth: None)
+Before registering, the agent asks the caller for their section office (in English letters) and verifies it here. The spoken name is fuzzy-matched against the `section_offices` table (codes `SEC-01`…`SEC-06`, full/short names, `area_text` and keywords): case/spaces/punctuation are normalized and sound-alike letters folded (k/g, t/d, p/b, ch/j, s/sh, zh/l), so *"thalassery norht"* verifies to Thalassery North while an unrelated town does not match.
+
+- URL: `https://YOUR-PUBLIC-HOST/sections/verify` (same public HTTPS host as the tools above; Auth: **None**; `/api/sections/verify` also works).
+- Request body: `{"section_name": "spoken section name", "area": "locality (optional)"}` — `area` only breaks ties / confirms a locality-only answer.
+- Response (HTTP 200 always; keys exactly these): `found` (bool), `section_office_short_name` (canonical short name to send back as `section_office` on `POST /complaints`, empty when not found), `match_type` (`"exact"` clean match | `"fuzzy"` close match | `"none"` nothing close), `message_for_caller` (speakable confirmation).
+
+```json
+{"found": true, "section_office_short_name": "Pinarayi", "match_type": "exact", "message_for_caller": "Section office confirmed: Pinarayi section."}
+```
+
+```json
+{"found": false, "section_office_short_name": "", "match_type": "none", "message_for_caller": "Section office not confirmed. Please tell me your section office name once more."}
+```
+
+- Sections in the table right now (short name ↔ code): **Thalassery North** (SEC-01), **Thalassery South** (SEC-02), **Tellicherry Seaport** (SEC-03), **Anjarakandy** (SEC-04), **Pinarayi** (SEC-05), **Peravoor** (SEC-06) — each also matches its areas (e.g. Dharmadam → Thalassery South, Beach Road → Tellicherry Seaport).
+- Agent rule: when `found` is true, send `section_office_short_name` as `section_office` on every `POST /complaints`; the backend stores it on the complaint and routes it to that section first.
+
+### 4.6 Other endpoints
 | Method & path | Purpose | Auth |
 |---|---|---|
 | `GET /complaints/KSEB-10001` or `GET /complaints/lookup?complaint_id=KSEB-10001` | Raw complaint JSON | None |
@@ -241,6 +260,7 @@ Section Officers plan maintenance/shutdowns from the dashboard's **Scheduled Mai
 | `GET /call-logs` | List recent call logs with raw JSON | None |
 | `GET|POST /complaints/duplicate-check` | Smart duplicate check before registering no-consumer-number complaints (time + latest-status decisions A–D) | None |
 | `GET|POST /maintenance/lookup` | Public upcoming scheduled-maintenance lookup for the voice agent (`message_for_caller`) | None |
+| `POST /sections/verify` | Fuzzy-verify a caller-spoken section office name (`found`, `section_office_short_name`, `match_type`, `message_for_caller`) | None |
 | `GET /health` | Health + counts (`db_backend`: `"sqlite"` or `"mysql"`, `consumers_count`, `scheduled_maintenance_count`) | None |
 | `GET /` or `/officer` | Section Officer Dashboard (incl. **Consumers & Mapping** tab) | Login in UI |
 | `GET /tester` | Raw API & webhook tester page | None |
@@ -293,9 +313,10 @@ A real login-protected desk for Section Officers to **find** complaints coming f
 | `sec5` | `kseb123` | Section Officer — **SEC-05 Pinarayi** (Pinarayi, Keezhallur, Kadirur) | Only own section office + Unassigned pool |
 | `sec6` | `kseb123` | Section Officer — **SEC-06 Peravoor** (Peravoor, Kanichar Road, Koottupuzha Road) | Only own section office + Unassigned pool |
 
-### How office assignment works for Samvaad complaints (Consumer Master first!)
+### How office assignment works for Samvaad complaints (agent-verified section first!)
 1. Samvaad calls `POST /complaints` with `Auth: None` and gets back **only** `{"complaint_id": "KSEB-...", "status": "registered"}` — exact response unchanged! (`is_official_kseb_ticket` stays `0` in the DB.)
-2. **Step A — Consumer Number lookup:** if `consumer_number` is passed and exists in the `consumers` master table, the complaint is routed to **that consumer's `section_office_id`** (this wins even if `location` text mentions another town). Malayalam numerals (`൬൦൦...`) and spaces/hyphens are normalized automatically.
+2. **Step 0 — Agent-verified section:** if `section_office` is passed and resolves (exact/fuzzy, same matching as `/sections/verify` — short name, full name, or code like `SEC-03`), the complaint is routed to **that section office** and the sent text is stored on the complaint (`section_office` column + `Section Office:` in the stored description). Unrecognised text is kept but routing falls through to the steps below — never rejected. Empty/absent `section_office` = routing exactly as before.
+3. **Step A — Consumer Number lookup:** if `consumer_number` is passed and exists in the `consumers` master table, the complaint is routed to **that consumer's `section_office_id`** (this wins even if `location` text mentions another town). Malayalam numerals (`൬൦൦...`) and spaces/hyphens are normalized automatically.
 3. **Step A2 — Caller phone lookup:** if `consumer_number` was missing or not in `consumers`, it checks whether `contact_number` matches a phone number in the `consumers` master table, and routes to that consumer's office.
 4. **Step B — Area / locality keywords (English + Malayalam):** checks `location` (also accepts `address`, `area`, `place`, `locality`, `landmark`, `ward`, `panchayat`, `village`, `town`) and then `description`:
    - **Specific locality wins first** (`officer_db.SPECIFIC_AREA_KEYWORDS` + `area_text` towns in `section_offices`):

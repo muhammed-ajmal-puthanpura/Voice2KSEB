@@ -219,6 +219,7 @@ def lookup_office_id_for_phone_conn(conn: Any, phone: Any) -> int | None:
 def resolve_section_office_for_fields(
     conn: Any,
     *,
+    section_office: Any = "",
     consumer_number: Any = "",
     location: Any = "",
     description: Any = "",
@@ -227,12 +228,25 @@ def resolve_section_office_for_fields(
     """Single shared resolver so new complaints and 'Auto-route Unassigned' behave identically.
 
     Priority order:
-      1. consumer_number in `consumers` master table -> its section_office_id
-      2. contact_number (caller phone) registered in `consumers.phone` -> that office
-      3. location keywords (English + Malayalam) -> matching office
-      4. description keywords (if area mentioned inside complaint text) -> matching office
-      5. Unassigned Pool (section_office_id = NULL) — complaint is still saved (never rejected).
+      1. `section_office` sent by the agent (the short name verified via
+         POST /sections/verify, a code like "SEC-03", or a spoken section
+         name) -> that office; unresolved text falls through, never rejects.
+      2. consumer_number in `consumers` master table -> its section_office_id
+      3. contact_number (caller phone) registered in `consumers.phone` -> that office
+      4. location keywords (English + Malayalam) -> matching office
+      5. description keywords (if area mentioned inside complaint text) -> matching office
+      6. Unassigned Pool (section_office_id = NULL) — complaint is still saved (never rejected).
     """
+    so = clean_str(section_office)
+    if so:
+        try:
+            from .officer_db import resolve_office_id_for_section_text
+            oid = resolve_office_id_for_section_text(conn, so)
+            if oid is not None:
+                return oid, "agent_section_office"
+        except Exception:
+            pass
+
     cn = clean_str(consumer_number)
     if cn:
         try:
@@ -275,12 +289,19 @@ def route_unassigned_complaints(target: Any, actor_name: str = "admin") -> dict[
     routed = 0
     details: list[dict[str, Any]] = []
     with open_db_conn(target) as conn:
+        _cols = set()
+        try:
+            _cols = conn.table_columns("complaints")
+        except Exception:
+            _cols = set()
+        _so_sel = "section_office" if "section_office" in _cols else "'' AS section_office"
         rows = conn.execute(
-            "SELECT id, complaint_id, status, consumer_number, contact_number, location, description FROM complaints WHERE section_office_id IS NULL ORDER BY id ASC"
+            f"SELECT id, complaint_id, status, consumer_number, contact_number, location, description, {_so_sel} FROM complaints WHERE section_office_id IS NULL ORDER BY id ASC"
         ).fetchall()
         for r in rows:
             oid, source = resolve_section_office_for_fields(
                 conn,
+                section_office=(r["section_office"] if "section_office" in r.keys() else ""),
                 consumer_number=r["consumer_number"],
                 location=r["location"],
                 description=r["description"],

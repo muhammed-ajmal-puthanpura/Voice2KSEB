@@ -44,6 +44,13 @@ WEBHOOK_PATHS = {
     "/webhooks",
 }
 
+SECTION_VERIFY_PATHS = {
+    "/sections/verify",
+    "/api/sections/verify",
+    "/section/verify",
+    "/api/section/verify",
+}
+
 COMPLAINT_POST_PATHS = {
     "/complaints",
     "/api/complaints",
@@ -446,6 +453,50 @@ class SamvaadBackendHandler(BaseHTTPRequestHandler):
                         pass
                 _allow_dup_flag = (method == "POST" and duplicate_db.truthy(dup_data.get("flag_followup", True) if "flag_followup" in dup_data else True))
                 self._send_json(200, duplicate_db.check_duplicate(srv.db_path, dup_data, allow_flag=_allow_dup_flag))
+                return
+
+            # 2f) Section office verify for the Voice Agent (Auth None) — fuzzy-match the
+            # caller-spoken section name against the `section_offices` table.
+            # Response keys are exactly what the agent reads:
+            # {"found", "section_office_short_name", "match_type", "message_for_caller"}.
+            if path in SECTION_VERIFY_PATHS and method in ("GET", "HEAD", "POST"):
+                srv = self.server  # type: ignore[assignment]
+                allowed_sv = (
+                    "section_name", "sectionName", "section_office_short_name", "section_office_name",
+                    "section_office", "sectionOffice", "section", "office", "name",
+                    "area", "location", "locality", "place",
+                )
+                sv_data: dict[str, Any] = {}
+                for k in allowed_sv:
+                    vals = query.get(k) or []
+                    if vals and vals[0] is not None and str(vals[0]).strip() != "":
+                        sv_data[k] = vals[0]
+                if method == "POST" and raw_body:
+                    ctype_sv = (self.headers.get("Content-Type") or "").lower()
+                    if "application/x-www-form-urlencoded" in ctype_sv:
+                        for k, v in parse_qs(raw_body.decode("utf-8", errors="replace")).items():
+                            if k in allowed_sv and v and str(v[-1]).strip() != "":
+                                sv_data[k] = v[-1]
+                    else:
+                        try:
+                            obj_sv = json.loads(raw_body.decode("utf-8-sig", errors="replace") or "{}")
+                            if isinstance(obj_sv, dict):
+                                for k in allowed_sv:
+                                    if k in obj_sv and obj_sv[k] is not None and str(obj_sv[k]).strip() != "":
+                                        sv_data[k] = obj_sv[k]
+                        except Exception:
+                            pass
+                _sv_name = ""
+                for _k in ("section_name", "sectionName", "section_office_short_name", "section_office_name", "section_office", "sectionOffice", "section", "office", "name"):
+                    if sv_data.get(_k) is not None and str(sv_data[_k]).strip() != "":
+                        _sv_name = sv_data[_k]
+                        break
+                _sv_area = ""
+                for _k in ("area", "location", "locality", "place"):
+                    if sv_data.get(_k) is not None and str(sv_data[_k]).strip() != "":
+                        _sv_area = sv_data[_k]
+                        break
+                self._send_json(200, officer_db.verify_section_office(srv.db_path, _sv_name, _sv_area))
                 return
 
             # 3) Read/list/lookup endpoints

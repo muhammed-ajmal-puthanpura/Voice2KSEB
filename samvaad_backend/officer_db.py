@@ -18,7 +18,8 @@ from pathlib import Path
 from typing import Any, Iterator
 
 from .category_map import CATEGORY_GROUPS, STANDARD_CATEGORIES, category_like_patterns as _category_like_patterns
-from .db_backend import DB_LOCK, is_mysql, open_db_conn
+from .db_backend import DB_LOCK, clean_str, is_mysql, open_db_conn
+from .fuzzy_match import fuzzy_ratio, fuzzy_threshold, normalize_name
 
 ALLOWED_STATUSES: dict[str, str] = {
     "registered": "Registered (New)",
@@ -144,6 +145,7 @@ CREATE INDEX IF NOT EXISTS idx_csh_complaint ON complaint_status_history(complai
 
 EXTRA_COMPLAINT_COLUMNS = {
     "section_office_id": "INTEGER",
+    "section_office": "TEXT",
     "assigned_to_name": "TEXT NOT NULL DEFAULT ''",
     "remarks": "TEXT NOT NULL DEFAULT ''",
     "updated_at": "TEXT",
@@ -151,6 +153,7 @@ EXTRA_COMPLAINT_COLUMNS = {
 
 EXTRA_COMPLAINT_COLUMNS_MYSQL = {
     "section_office_id": "INT",
+    "section_office": "VARCHAR(255)",
     "assigned_to_name": "VARCHAR(120) NOT NULL DEFAULT ''",
     "remarks": "VARCHAR(1000) NOT NULL DEFAULT ''",
     "updated_at": "VARCHAR(40) NULL",
@@ -252,6 +255,227 @@ def list_offices(db_path: Path) -> list[dict[str, Any]]:
     with _open(db_path) as conn:
         rows = conn.execute("SELECT id, code, name, area_text, is_demo FROM section_offices ORDER BY id").fetchall()
         return [{"id": r["id"], "code": r["code"], "name": r["name"], "area_text": r["area_text"], "is_demo": bool(r["is_demo"])} for r in rows]
+
+
+def office_short_name(name: Any) -> str:
+    """Clean office display name without the trailing "Section" (e.g. "Pinarayi")."""
+    return str(name or "").replace(" Demo Section", "").replace(" Section", "").strip()
+
+
+def _row_value(row: Any, key: str, idx: int) -> Any:
+    try:
+        return row[key]
+    except Exception:
+        try:
+            return row[idx]
+        except Exception:
+            return ""
+
+
+def _load_section_offices(conn: Any) -> list[dict[str, Any]]:
+    """All rows of the `section_offices` table (id/code/name/area_text/keywords)."""
+    try:
+        rows = conn.execute("SELECT id, code, name, area_text, keywords_json FROM section_offices ORDER BY id").fetchall()
+    except Exception:
+        try:
+            rows = conn.execute("SELECT id, code, name FROM section_offices ORDER BY id").fetchall()
+        except Exception:
+            return []
+    offices: list[dict[str, Any]] = []
+    for r in rows:
+        keywords: list[str] = []
+        raw_kw = _row_value(r, "keywords_json", 4)
+        if raw_kw:
+            try:
+                parsed = json.loads(str(raw_kw))
+                if isinstance(parsed, list):
+                    keywords = [str(k) for k in parsed if str(k).strip()]
+            except Exception:
+                keywords = []
+        oid = _row_value(r, "id", 0)
+        # Seeded offices also match on their built-in area keywords even if a
+        # hand-edited row lost its keywords_json:
+        try:
+            oid_int = int(oid)
+        except Exception:
+            oid_int = -1
+        for kw in list(SPECIFIC_AREA_KEYWORDS.get(oid_int, [])) + list(GENERIC_AREA_KEYWORDS.get(oid_int, [])):
+            if kw not in keywords:
+                keywords.append(kw)
+        name = str(_row_value(r, "name", 2) or "")
+        offices.append({
+            "id": oid_int,
+            "code": str(_row_value(r, "code", 1) or ""),
+            "name": name,
+            "short_name": office_short_name(name),
+            "area_text": str(_row_value(r, "area_text", 3) or ""),
+            "keywords": keywords,
+        })
+    return offices
+
+
+def _section_aliases(office: dict[str, Any]) -> list[tuple[str, int]]:
+    """(alias, rank) pairs a spoken section name may cleanly match.
+    Rank 0 = identity (code/full name/short name), 1 = its areas/keywords."""
+    out: list[tuple[str, int]] = []
+    def add(value: Any, rank: int) -> None:
+        s = clean_str(value)
+        if s and all(s.lower() != a.lower() or rank != rk for a, rk in out):
+            out.append((s, rank))
+    add(office.get("code"), 0)
+    add(office.get("name"), 0)
+    add(office.get("short_name"), 0)
+    for part in str(office.get("area_text") or "").split(","):
+        add(part, 1)
+        for sub in part.split("/"):
+            add(sub, 1)
+    for kw in office.get("keywords") or []:
+        add(kw, 1)
+    return out
+
+
+def _section_key(text: Any) -> str:
+    """Comparison key: normalized name without trailing section/office words,
+    so "Pinarayi Section", "Pinarayi section office" and "pinarayi" coincide."""
+    words = normalize_name(text).split()
+    while words and words[-1] in ("section", "office", "offices"):
+        words.pop()
+    return " ".join(words)
+
+
+def _office_for_section_number(offices: list[dict[str, Any]], num: int) -> dict[str, Any] | None:
+    for off in offices:
+        if int(off.get("id") or -1) == num:
+            return off
+    for off in offices:
+        m = re.search(r"(\d+)\s*$", str(off.get("code") or ""))
+        if m and int(m.group(1)) == num:
+            return off
+    return None
+
+
+def _area_exact_office_id(offices: list[dict[str, Any]], area: Any) -> int | None:
+    """Office whose area/keyword alias exactly equals the given locality."""
+    akey = _section_key(area)
+    if not akey or len(akey) < 3:
+        return None
+    for off in offices:
+        for alias, _rank in _section_aliases(off):
+            if _section_key(alias) == akey:
+                return int(off["id"])
+    return None
+
+
+def _match_section_office(conn: Any, section_name: Any, area: Any = "") -> tuple[dict[str, Any] | None, str]:
+    """Match a caller-spoken section name against `section_offices`.
+    Returns (office, "exact"|"fuzzy") or (None, "none").
+    Exact: normalized (case/spaces/punctuation, trailing "section office"
+    dropped) equality with code, full/short name, an area_text part or a
+    keyword. Fuzzy: whole-name phonetic-fold similarity >= threshold against
+    the best alias (token-only matches never count, so "…Norht" cannot tie
+    North/South). Ambiguous top scores fall back to the optional area."""
+    offices = _load_section_offices(conn)
+    if not offices:
+        return None, "none"
+    incoming = clean_str(section_name)
+    ikey = _section_key(incoming)
+    area_id = _area_exact_office_id(offices, area)
+
+    if not ikey:
+        # No section name spoken: a recognisable locality alone still verifies.
+        if area_id is not None:
+            for off in offices:
+                if int(off["id"]) == area_id:
+                    return off, "fuzzy"
+        return None, "none"
+
+    # Bare office number spoken/sent as digits ("3") counts as the code form:
+    if ikey.isdigit():
+        off = _office_for_section_number(offices, int(ikey))
+        if off is not None:
+            return off, "exact"
+
+    # Direct code form: "SEC-03", "sec 3", "section 3":
+    m = re.fullmatch(r"sec(?:tion)?\s*0*(\d{1,3})", ikey)
+    if m:
+        off = _office_for_section_number(offices, int(m.group(1)))
+        if off is not None:
+            return off, "exact"
+
+    # Exact pass (identity aliases beat area/keyword aliases):
+    exact_hits: list[tuple[int, int, dict[str, Any]]] = []
+    for off in offices:
+        for alias, rank in _section_aliases(off):
+            if _section_key(alias) == ikey:
+                exact_hits.append((rank, int(off["id"]), off))
+                break
+    if exact_hits:
+        exact_hits.sort(key=lambda x: (x[0], x[1]))
+        best_rank = exact_hits[0][0]
+        top = [h for h in exact_hits if h[0] == best_rank]
+        if area_id is not None:
+            for _rank, oid, off in top:
+                if oid == area_id:
+                    return off, "exact"
+        return top[0][2], "exact"
+
+    # Fuzzy pass: best whole-alias similarity per office.
+    scored: list[tuple[float, int, dict[str, Any]]] = []
+    for off in offices:
+        best = 0.0
+        for alias, _rank in _section_aliases(off):
+            score = fuzzy_ratio(ikey, _section_key(alias))
+            if score > best:
+                best = score
+        scored.append((best, int(off["id"]), off))
+    scored.sort(key=lambda x: (-x[0], x[1]))
+    thr = fuzzy_threshold()
+    if not scored or scored[0][0] < thr:
+        return None, "none"
+    best_score, _bid, best_off = scored[0]
+    second_score = scored[1][0] if len(scored) > 1 else 0.0
+    if second_score >= thr and (best_score - second_score) < 5.0:
+        # Too close to call from the name alone: the locality may decide.
+        if area_id is not None:
+            for score, oid, off in scored:
+                if oid == area_id and score >= thr and (best_score - score) < 5.0:
+                    return off, "fuzzy"
+        return None, "none"
+    return best_off, "fuzzy"
+
+
+def verify_section_office_on_conn(conn: Any, section_name: Any = "", area: Any = "") -> dict[str, Any]:
+    """Voice-agent section verification payload (exact keys the agent reads)."""
+    off, match_type = _match_section_office(conn, section_name, area)
+    if off is None:
+        return {
+            "found": False,
+            "section_office_short_name": "",
+            "match_type": "none",
+            "message_for_caller": "Section office not confirmed. Please tell me your section office name once more.",
+        }
+    short_name = str(off.get("short_name") or "")
+    return {
+        "found": True,
+        "section_office_short_name": short_name,
+        "match_type": match_type,
+        "message_for_caller": f"Section office confirmed: {short_name} section.",
+    }
+
+
+def verify_section_office(db_path: Any, section_name: Any = "", area: Any = "") -> dict[str, Any]:
+    """Public verify used by POST /sections/verify (see verify_section_office_on_conn)."""
+    with _open(db_path) as conn:
+        return verify_section_office_on_conn(conn, section_name, area)
+
+
+def resolve_office_id_for_section_text(conn: Any, section_text: Any) -> int | None:
+    """Office id for a section name/code sent by the agent on registration
+    (exact or fuzzy, same matching as /sections/verify); None when unknown."""
+    if not clean_str(section_text):
+        return None
+    off, _match_type = _match_section_office(conn, section_text, "")
+    return int(off["id"]) if off is not None else None
 
 
 def suggest_office_for_location(conn: sqlite3.Connection, location_text: str) -> int | None:
@@ -390,6 +614,7 @@ def _enrich_rows(conn: sqlite3.Connection, rows: list[sqlite3.Row]) -> list[dict
             "call_id": d.get("call_id") or "",
             "section_office_id": soid,
             "section_office_name": office_map.get(int(soid), "Unassigned") if soid is not None else "Unassigned",
+            "section_office": d.get("section_office") or "",
             "assigned_to_name": d.get("assigned_to_name") or "",
             "remarks": d.get("remarks") or "",
             "is_official_kseb_ticket": int(d.get("is_official_kseb_ticket") or 0),

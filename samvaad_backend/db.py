@@ -71,6 +71,9 @@ FIELD_ALIASES: dict[str, tuple[str, ...]] = {
     "caller_name": ("caller_name", "callerName", "name", "consumer_name", "consumerName", "customer_name", "customerName"),
     "location": ("location", "address", "area", "place", "locality", "landmark", "location_text", "ward", "panchayat", "village", "town"),
     "call_id": ("call_id", "callId", "sarvam_call_id", "sarvamCallId", "interaction_id", "interactionId"),
+    # Optional verified section office sent by the agent (short name from
+    # POST /sections/verify, a code like "SEC-03", or a spoken section name):
+    "section_office": ("section_office", "sectionOffice", "section_office_short_name", "section_office_name", "section_name", "sectionName", "section", "office"),
 }
 
 _ALL_KNOWN_ALIASES: set[str] = {k for keys in FIELD_ALIASES.values() for k in keys}
@@ -237,6 +240,7 @@ def build_stored_description(
     add("Caller", fields.get("caller_name") or "")
     add("Phone", fields.get("contact_number") or "")
     add("Consumer No.", fields.get("consumer_number") or "")
+    add("Section Office", fields.get("section_office") or "")
 
     # Any other meaningful fields received (urgency, affected area, ...):
     seen_extra: set[str] = set()
@@ -327,6 +331,7 @@ def enrich_existing_complaint_descriptions(db_path: Any) -> int:
                 if not desc and payload:
                     desc = _pick_first(payload, FIELD_ALIASES["description"])
                 fields = {
+                    "section_office": _pick_first(payload, FIELD_ALIASES["section_office"]) if payload else "",
                     "complaint_category": row["complaint_category"] or "",
                     "subcategory": row["subcategory"] or "",
                     "description": desc,
@@ -344,9 +349,10 @@ def enrich_existing_complaint_descriptions(db_path: Any) -> int:
 
 def insert_complaint(db_path: Any, payload: dict[str, Any]) -> dict[str, Any]:
     """Log a new complaint. Office routing priority:
-      1. consumer_number found in `consumers` table -> that consumer's `section_office_id`.
-      2. Otherwise location/description keyword match -> suggested section office.
-      3. Otherwise -> Unassigned Pool (section_office_id = NULL) — NEVER rejects the complaint.
+      1. Agent-sent `section_office` (verified short name/code) -> that section office.
+      2. consumer_number found in `consumers` table -> that consumer's `section_office_id`.
+      3. Otherwise location/description keyword match -> suggested section office.
+      4. Otherwise -> Unassigned Pool (section_office_id = NULL) — NEVER rejects the complaint.
 
     Keeps the exact 2-field response Samvaad's agent expects: {"complaint_id": ..., "status": "registered"}.
     """
@@ -363,16 +369,28 @@ def insert_complaint(db_path: Any, payload: dict[str, Any]) -> dict[str, Any]:
         if _orig_cat and _orig_cat.lower() != _canonical_cat.lower() and not _clean_str(fields.get("subcategory") or ""):
             fields["subcategory"] = _orig_cat
         fields["complaint_category"] = _canonical_cat
+    if fields.get("complaint_category") == "THEFT RELATED" and not _clean_str(fields.get("consumer_number") or ""):
+        # Connection theft should carry the verified consumer number; line/post
+        # theft legitimately has none. Warn only — never reject the report.
+        print("[complaint-tool] WARNING: THEFT RELATED report registered without consumer_number (line/post theft reports have location only).", flush=True)
     now = utc_now_iso()
     with DB_LOCK:
         with open_db(db_path) as conn:
             s_office: int | None = None
             route_source = "unassigned"
-            if "section_office_id" in conn.table_columns("complaints"):
+            _complaint_cols = conn.table_columns("complaints")
+            if "section_office" not in _complaint_cols:
+                try:
+                    _so_type = "VARCHAR(255)" if getattr(conn, "is_mysql", False) else "TEXT"
+                    conn.execute(f"ALTER TABLE complaints ADD COLUMN section_office {_so_type}")
+                except Exception:
+                    pass
+            if "section_office_id" in _complaint_cols:
                 try:
                     from .consumers_db import resolve_section_office_for_fields
                     s_office, route_source = resolve_section_office_for_fields(
                         conn,
+                        section_office=fields.get("section_office") or "",
                         consumer_number=fields.get("consumer_number") or "",
                         location=fields.get("location") or "",
                         description=fields.get("description") or "",
@@ -436,6 +454,11 @@ def insert_complaint(db_path: Any, payload: dict[str, Any]) -> dict[str, Any]:
                 extra_info = json.loads(fields["extra_json"] or "{}")
                 if isinstance(extra_info, dict):
                     extra_info["office_routing_source"] = route_source
+                    if _clean_str(fields.get("section_office") or ""):
+                        extra_info["section_office_requested"] = _clean_str(fields.get("section_office"))
+                        extra_info["section_office_requested_id"] = s_office if route_source == "agent_section_office" else None
+                    if fields.get("complaint_category") == "THEFT RELATED" and not _clean_str(fields.get("consumer_number") or ""):
+                        extra_info["theft_without_consumer_number"] = True
                     extra_json_to_save = json.dumps(extra_info, ensure_ascii=False)
                 else:
                     extra_json_to_save = fields["extra_json"]
@@ -448,8 +471,8 @@ def insert_complaint(db_path: Any, payload: dict[str, Any]) -> dict[str, Any]:
                 INSERT INTO complaints (
                     complaint_id, status, consumer_number, complaint_category, subcategory,
                     description, contact_number, caller_name, location, call_id,
-                    is_official_kseb_ticket, extra_json, raw_json, created_at, section_office_id
-                ) VALUES (?, 'registered', ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?)
+                    is_official_kseb_ticket, extra_json, raw_json, created_at, section_office_id, section_office
+                ) VALUES (?, 'registered', ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?)
                 """,
                 (
                     tmp_cid,
@@ -465,6 +488,7 @@ def insert_complaint(db_path: Any, payload: dict[str, Any]) -> dict[str, Any]:
                     json.dumps(extra_payload, ensure_ascii=False),
                     now,
                     s_office,
+                    fields.get("section_office") or None,
                 ),
             )
             row_id = int(cur.lastrowid or 0)
@@ -594,6 +618,7 @@ def _row_to_complaint(r: sqlite3.Row) -> dict[str, Any]:
         "contact_number": r["contact_number"] or "",
         "caller_name": r["caller_name"] or "",
         "location": r["location"] or "",
+        "section_office": (r["section_office"] or "") if "section_office" in r.keys() else "",
         "call_id": r["call_id"] or "",
         "is_official_kseb_ticket": int(r["is_official_kseb_ticket"]),
         "extra": extra if isinstance(extra, dict) else {},

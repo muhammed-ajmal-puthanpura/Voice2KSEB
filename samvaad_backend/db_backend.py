@@ -315,6 +315,7 @@ CREATE TABLE IF NOT EXISTS complaints (
     raw_json LONGTEXT,
     created_at VARCHAR(40) NOT NULL,
     section_office_id INT,
+    section_office VARCHAR(255),
     assigned_to_name VARCHAR(120) NOT NULL DEFAULT '',
     remarks VARCHAR(1000) NOT NULL DEFAULT '',
     updated_at VARCHAR(40),
@@ -407,6 +408,7 @@ MYSQL_BASE_DDLS = (
 # Extra complaint columns added safely on older DBs (also used via PRAGMA on SQLite):
 EXTRA_COMPLAINT_COLUMNS_COMPAT = {
     "section_office_id": "INT",
+    "section_office": "VARCHAR(255)",
     "assigned_to_name": "VARCHAR(120) NOT NULL DEFAULT ''",
     "remarks": "VARCHAR(1000) NOT NULL DEFAULT ''",
     "updated_at": "VARCHAR(40) NULL",

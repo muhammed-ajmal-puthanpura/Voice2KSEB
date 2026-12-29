@@ -555,6 +555,116 @@ class ConsumersAndFollowupSqliteTests(unittest.TestCase):
         self.assertEqual(r["consumer_name"], "Suresh Kumar A.")
         self.assertEqual(r["section_office_short_name"], "Pinarayi")
 
+    def test_10_section_verify_endpoint_and_agent_section_office_routing(self):
+        # --- POST /sections/verify: exact, fuzzy and none (exact response keys) ---
+        exact_keys = {"found", "section_office_short_name", "match_type", "message_for_caller"}
+        st, r = http_req(self.port, "POST", "/sections/verify", {"section_name": "Pinarayi"})
+        self.assertEqual(st, 200, r)
+        self.assertEqual(set(r.keys()), exact_keys)
+        self.assertEqual(r, {
+            "found": True,
+            "section_office_short_name": "Pinarayi",
+            "match_type": "exact",
+            "message_for_caller": "Section office confirmed: Pinarayi section.",
+        })
+
+        # Case/extra spaces and "Section Office" wording still match cleanly:
+        st, r = http_req(self.port, "POST", "/sections/verify", {"section_name": "  thalassery   NORTH section office "})
+        self.assertEqual((r["section_office_short_name"], r["match_type"]), ("Thalassery North", "exact"))
+
+        # Close-but-not-exact spoken spellings are fuzzy (never the neighbouring office):
+        st, r = http_req(self.port, "POST", "/sections/verify", {"section_name": "thalassery norht"})
+        self.assertEqual((r["found"], r["section_office_short_name"], r["match_type"]), (True, "Thalassery North", "fuzzy"))
+        st, r = http_req(self.port, "POST", "/sections/verify", {"section_name": "Anjarakandi", "area": "Kannavam"})
+        self.assertEqual((r["found"], r["section_office_short_name"], r["match_type"]), (True, "Anjarakandy", "fuzzy"))
+
+        # Office codes verify exactly; GET + /api alias work too:
+        st, r = http_req(self.port, "POST", "/sections/verify", {"section_name": "5"})
+        self.assertEqual((r["section_office_short_name"], r["match_type"]), ("Pinarayi", "exact"))
+        st, r = http_req(self.port, "POST", "/sections/verify", {"section_name": "SEC-04"})
+        self.assertEqual((r["section_office_short_name"], r["match_type"]), ("Anjarakandy", "exact"))
+        st, r = http_req(self.port, "GET", "/sections/verify?section_name=Peravoor")
+        self.assertEqual((r["found"], r["section_office_short_name"]), (True, "Peravoor"))
+        st, r = http_req(self.port, "POST", "/api/sections/verify", {"section_name": "Pinarayi"})
+        self.assertEqual(st, 200, r)
+
+        # Unknown / empty names: found=false, match_type "none", empty short name:
+        for body in ({"section_name": "Kozhikode"}, {"section_name": ""}, {}):
+            st, r = http_req(self.port, "POST", "/sections/verify", body)
+            self.assertEqual(st, 200, r)
+            self.assertEqual(set(r.keys()), exact_keys)
+            self.assertEqual(r["found"], False)
+            self.assertEqual(r["section_office_short_name"], "")
+            self.assertEqual(r["match_type"], "none")
+
+        # --- register_complaint accepts section_office; stored + routed ---
+        st, res = http_req(self.port, "POST", "/complaints", {
+            "complaint_category": "NO POWER RELATED",
+            "description": "Power off since morning",
+            "location": "Somewhere near temple",
+            "section_office": "Pinarayi",
+        })
+        self.assertEqual(st, 200, res)
+        self.assertEqual(set(res.keys()), {"complaint_id", "status"})
+        row = self.db_query("SELECT section_office_id, section_office, extra_json FROM complaints WHERE complaint_id=?", (res["complaint_id"],))[0]
+        self.assertEqual(row["section_office_id"], 5)
+        self.assertEqual(row["section_office"], "Pinarayi")
+        self.assertEqual(json.loads(row["extra_json"]).get("office_routing_source"), "agent_section_office")
+
+        # Code form works, and a theft report without a consumer number is
+        # still registered (flagged in extra_json, never rejected):
+        st, res = http_req(self.port, "POST", "/complaints", {
+            "complaint_category": "THEFT RELATED",
+            "description": "Cable stolen from the line",
+            "location": "Beach Road",
+            "section_office": "SEC-03",
+        })
+        self.assertEqual(st, 200, res)
+        row = self.db_query("SELECT section_office_id, section_office, extra_json FROM complaints WHERE complaint_id=?", (res["complaint_id"],))[0]
+        self.assertEqual(row["section_office_id"], 3)
+        self.assertEqual(row["section_office"], "SEC-03")
+        self.assertTrue(json.loads(row["extra_json"]).get("theft_without_consumer_number"))
+
+        # Agent-sent section wins over the consumer-number mapping:
+        cn1 = demo_consumer_number(1, 1)  # SEC-01 consumer
+        st, res = http_req(self.port, "POST", "/complaints", {
+            "consumer_number": cn1,
+            "complaint_category": "LINE RELATED",
+            "description": "Line low lying",
+            "location": "Palayam",
+            "section_office": "Pinarayi",
+        })
+        self.assertEqual(st, 200, res)
+        row = self.db_query("SELECT section_office_id FROM complaints WHERE complaint_id=?", (res["complaint_id"],))[0]
+        self.assertEqual(row["section_office_id"], 5)
+
+        # Empty section_office routes exactly as before (consumer number wins):
+        cn5 = demo_consumer_number(5, 3)
+        st, res = http_req(self.port, "POST", "/complaints", {
+            "consumer_number": cn5,
+            "complaint_category": "METER RELATED",
+            "description": "Meter burnt",
+            "location": "Logeshwaram Thalassery North",
+            "section_office": "",
+        })
+        self.assertEqual(st, 200, res)
+        row = self.db_query("SELECT section_office_id, section_office FROM complaints WHERE complaint_id=?", (res["complaint_id"],))[0]
+        self.assertEqual(row["section_office_id"], 5)
+        self.assertIn(row["section_office"], ("", None))
+
+        # An unrecognised section_office falls through to today's routing (never rejected):
+        st, res = http_req(self.port, "POST", "/complaints", {
+            "consumer_number": cn1,
+            "complaint_category": "LINE RELATED",
+            "description": "Conductor snapped",
+            "location": "Palayam",
+            "section_office": "Nowhereville",
+        })
+        self.assertEqual(st, 200, res)
+        row = self.db_query("SELECT section_office_id, section_office FROM complaints WHERE complaint_id=?", (res["complaint_id"],))[0]
+        self.assertEqual(row["section_office_id"], 1)
+        self.assertEqual(row["section_office"], "Nowhereville")
+
 
 # ==============================================================================
 # 2) Simulated mysql.connector driver backed by an isolated per-DB SQLite store
