@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, unquote, urlparse
 
-from . import consumers_db, officer_db
+from . import consumers_db, maintenance_db, officer_db
 from .dashboard import DASHBOARD_HTML
 from .db_backend import MySQLConfig, is_mysql, open_db_conn
 from .officer_dashboard import OFFICER_DASHBOARD_HTML
@@ -150,7 +150,7 @@ class SamvaadBackendHandler(BaseHTTPRequestHandler):
 
     def _cors_headers(self) -> None:
         self.send_header("Access-Control-Allow-Origin", "*")
-        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+        self.send_header("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
         self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization, X-API-Key")
         self.send_header("Access-Control-Max-Age", "86400")
 
@@ -200,6 +200,9 @@ class SamvaadBackendHandler(BaseHTTPRequestHandler):
 
     def do_PUT(self) -> None:
         self._dispatch("PUT")
+
+    def do_DELETE(self) -> None:
+        self._dispatch("DELETE")
 
     # ---------------- Auth helpers ----------------
     def _bearer_token(self) -> str:
@@ -377,6 +380,39 @@ class SamvaadBackendHandler(BaseHTTPRequestHandler):
                 self._send_json(200, consumers_db.public_lookup_consumer(srv.db_path, lk_data))
                 return
 
+            # 2d) Public scheduled-maintenance read (Auth None) — the Voice Agent can tell callers
+            # about upcoming/planned maintenance for an area/section/date. Read-only; cancelled
+            # records are hidden unless status=cancelled is explicitly requested.
+            if path in ("/maintenance", "/api/maintenance", "/scheduled-maintenance", "/api/scheduled-maintenance",
+                        "/maintenance/lookup", "/api/maintenance/lookup",
+                        "/scheduled-maintenance/lookup", "/api/scheduled-maintenance/lookup") and method in ("GET", "HEAD", "POST"):
+                srv = self.server  # type: ignore[assignment]
+                allowed_mt = (
+                    "id", "maintenance_id", "title", "q", "search",
+                    "affected_area", "area", "location", "locality", "place",
+                    "section_id", "section_office_id", "office_id", "section", "office",
+                    "status", "date", "day", "from", "start_from", "from_time", "to", "start_to", "to_time", "limit",
+                )
+                mt_data: dict[str, Any] = {}
+                for k in allowed_mt:
+                    vals = query.get(k) or []
+                    if vals and vals[0] is not None and str(vals[0]).strip() != "":
+                        mt_data[k] = vals[0]
+                if method == "POST" and raw_body:
+                    try:
+                        obj_m = json.loads(raw_body.decode("utf-8-sig", errors="replace") or "{}")
+                        if isinstance(obj_m, dict):
+                            for k in allowed_mt:
+                                if k in obj_m and obj_m[k] is not None and str(obj_m[k]).strip() != "":
+                                    mt_data[k] = obj_m[k]
+                    except Exception:
+                        pass
+                if path.endswith("/lookup"):
+                    self._send_json(200, maintenance_db.public_lookup_maintenance(srv.db_path, mt_data))
+                else:
+                    self._send_json(200, maintenance_db.public_list_maintenance(srv.db_path, mt_data))
+                return
+
             # 3) Read/list/lookup endpoints
             if method in ("GET", "HEAD"):
                 srv = self.server  # type: ignore[assignment]
@@ -390,6 +426,12 @@ class SamvaadBackendHandler(BaseHTTPRequestHandler):
                             c_consumers = int(conn_c.execute("SELECT COUNT(*) FROM consumers").fetchone()[0])
                     except Exception:
                         c_consumers = 0
+                    c_maintenance = 0
+                    try:
+                        with open_db_conn(db) as conn_m:
+                            c_maintenance = int(conn_m.execute("SELECT COUNT(*) FROM scheduled_maintenance").fetchone()[0])
+                    except Exception:
+                        c_maintenance = 0
                     self._send_json(200, {
                         "ok": True,
                         "status": "ok",
@@ -397,6 +439,7 @@ class SamvaadBackendHandler(BaseHTTPRequestHandler):
                         "db_backend": getattr(srv, "db_backend", "sqlite"),
                         "database": (db.database if is_mysql(db) else str(getattr(db, "name", db))),
                         "consumers_count": c_consumers,
+                        "scheduled_maintenance_count": c_maintenance,
                         "complaints_count": snap["complaints_count"],
                         "call_logs_count": snap["call_logs_count"],
                         "complaint_auth": ("none" if not srv.api_token else "bearer_or_api_key"),
@@ -475,6 +518,7 @@ class SamvaadBackendHandler(BaseHTTPRequestHandler):
                     "POST /webhook/call-logs",
                     "GET|POST /complaints/status",
                     "GET|POST /consumers/lookup",
+                    "GET|POST /maintenance/lookup",
                     "GET /complaints/<complaint_id>",
                     "GET /health",
                     "GET /",
@@ -680,6 +724,66 @@ class SamvaadBackendHandler(BaseHTTPRequestHandler):
             code, out_del = consumers_db.delete_consumer(db, user, b_del.get("consumer_number") or b_del.get("cn") or "")
             self._send_json(code, out_del)
             return
+
+        # Scheduled Maintenance management (auth required):
+        #   - Section Officers create/view/edit/cancel ONLY their own section's records
+        #     (enforced in maintenance_db SQL; query/body section params cannot widen scope).
+        #   - Supervising Officer (admin) manages all sections (section_id filter optional).
+        if path == "/api/officer/maintenance":
+            if method in ("GET", "HEAD"):
+                mt_section = (query.get("section_id") or query.get("section_office_id") or query.get("office_id") or [""])[0]
+                try:
+                    mt_limit = int((query.get("limit") or ["200"])[0] or 200)
+                except ValueError:
+                    mt_limit = 200
+                code_mt, out_mt = maintenance_db.list_for_officer(
+                    db, user,
+                    section_raw=mt_section,
+                    status=(query.get("status") or [""])[0],
+                    q=(query.get("q") or [""])[0],
+                    area=(query.get("area") or query.get("affected_area") or [""])[0],
+                    date_day=(query.get("date") or [""])[0],
+                    start_from=(query.get("from") or [""])[0],
+                    start_to=(query.get("to") or [""])[0],
+                    limit=mt_limit,
+                )
+                self._send_json(code_mt, out_mt)
+                return
+            if method == "POST":
+                b_mt = _json_dict()
+                if b_mt is None:
+                    self._send_json(400, {"ok": False, "error": "Request body must be a JSON object."})
+                    return
+                code_mt, out_mt = maintenance_db.create_maintenance(db, user, b_mt)
+                self._send_json(code_mt, out_mt)
+                return
+
+        if path.startswith("/api/officer/maintenance/"):
+            mt_rest = path[len("/api/officer/maintenance/"):]
+            mt_id = mt_rest.split("/", 1)[0]
+            mt_action = mt_rest.split("/", 1)[1] if "/" in mt_rest else ""
+            if method in ("GET", "HEAD") and not mt_action:
+                code_mt, out_mt = maintenance_db.get_maintenance(db, user, mt_id)
+                self._send_json(code_mt, out_mt)
+                return
+            if method in ("POST", "PUT") and mt_action in ("update", ""):
+                b_mt = _json_dict()
+                if b_mt is None:
+                    self._send_json(400, {"ok": False, "error": "Request body must be a JSON object."})
+                    return
+                code_mt, out_mt = maintenance_db.update_maintenance(db, user, mt_id, b_mt)
+                self._send_json(code_mt, out_mt)
+                return
+            if method in ("POST", "PUT") and mt_action == "cancel":
+                b_mt = _json_dict() or {}
+                code_mt, out_mt = maintenance_db.cancel_maintenance(db, user, mt_id)
+                self._send_json(code_mt, out_mt)
+                return
+            if method == "DELETE" and not mt_action:
+                # Cancelling (status=cancelled), not hard-deleting, keeps the audit trail:
+                code_mt, out_mt = maintenance_db.cancel_maintenance(db, user, mt_id)
+                self._send_json(code_mt, out_mt)
+                return
 
         if path.startswith("/api/officer/complaints/"):
             rest = path[len("/api/officer/complaints/"):]

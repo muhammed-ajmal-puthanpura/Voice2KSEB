@@ -188,15 +188,19 @@ def _token_digest(token: str) -> str:
 def init_officer_db(db_path: Any) -> None:
     from .consumers_db import ensure_consumers_schema, seed_demo_consumers
     from .db_backend import ensure_mysql_core_tables
+    from .maintenance_db import ensure_maintenance_schema
 
     with DB_LOCK:
         with _open(db_path) as conn:
             if is_mysql(db_path):
                 ensure_mysql_core_tables(conn)
                 ensure_consumers_schema(conn)
+                # scheduled_maintenance references section_offices + officer_users (created above):
+                ensure_maintenance_schema(conn)
             else:
                 conn.executescript(OFFICER_DDL)
                 ensure_consumers_schema(conn)
+                ensure_maintenance_schema(conn)
             # Safe migration for existing `complaints` tables created before the officer dashboard:
             cols = conn.table_columns("complaints")
             col_map = EXTRA_COMPLAINT_COLUMNS_MYSQL if is_mysql(db_path) else EXTRA_COMPLAINT_COLUMNS

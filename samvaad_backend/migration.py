@@ -72,7 +72,7 @@ def migrate_sqlite_to_mysql(
 
     sc = sqlite3.connect(str(sp))
     sc.row_factory = sqlite3.Row
-    summary = {"complaints": 0, "call_logs": 0, "consumers": 0, "history": 0, "skipped_users": 0}
+    summary = {"complaints": 0, "call_logs": 0, "consumers": 0, "history": 0, "scheduled_maintenance": 0, "skipped_users": 0}
     try:
         # Ensure all non-demo consumers referenced by copied complaints or stored in SQLite consumers exist in MySQL too:
         # Seed default demo consumers + any rows from SQLite consumers table:
@@ -176,6 +176,22 @@ def migrate_sqlite_to_mysql(
                         "INSERT OR IGNORE INTO officer_users (username, password_hash, full_name, role, section_office_id, active) VALUES (?,?,?,?,?,?)",
                         (r["username"], r["password_hash"], r["full_name"], r["role"], r["section_office_id"], r["active"]),
                     )
+
+            # 6) Copy scheduled_maintenance (section officers/users already exist in MySQL from init_db):
+            if _table_exists(sc, "scheduled_maintenance"):
+                from .maintenance_db import ensure_maintenance_schema
+                ensure_maintenance_schema(mc)
+                hcols_m = _sqlite_columns(sc, "scheduled_maintenance")
+                want_m = [c for c in ("id", "section_id", "maintenance_title", "description", "affected_area", "start_time", "end_time", "status", "created_by", "created_at", "updated_at") if c in hcols_m and c in mc.table_columns("scheduled_maintenance")]
+                if want_m:
+                    q_m = f"SELECT {', '.join(want_m)} FROM scheduled_maintenance"
+                    for r in sc.execute(q_m):
+                        vals_m = [r[k] for k in want_m]
+                        cur = mc.execute(
+                            f"INSERT OR IGNORE INTO scheduled_maintenance ({', '.join(want_m)}) VALUES ({', '.join('?' for _ in want_m)})",
+                            vals_m,
+                        )
+                        summary["scheduled_maintenance"] += max(0, int(cur.rowcount or 0))
     finally:
         sc.close()
 

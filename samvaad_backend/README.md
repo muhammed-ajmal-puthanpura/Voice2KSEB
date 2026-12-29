@@ -203,13 +203,24 @@ For the voice agent to **look in the DB and validate `consumer_name` and `phone`
 - **Agent rule:** Confirm details only when `found == true` **and** `verified == true`. Once validated (even via `last5` or `phone`), pass the returned full **`consumer_number`** into `POST /complaints` — the backend routes the complaint to that consumer's `section_office_id` automatically.
 - Demo rows note: all 60 demo consumers already have phone numbers (`SEC-01` `9440010001`…`9440010010`, `SEC-02` `9440020001`…, up to `SEC-06` `9440060010`), visible in the **Consumers & Mapping → Consumer Master Records** table (**Phone** column). You can also try it live in that tab's **Agent DB Validation Lookup** tester card.
 
-### 4.3 Other endpoints
+### 4.3 Scheduled Maintenance Lookup — `GET` or `POST /maintenance/lookup` (Auth: None)
+
+Section Officers plan maintenance/shutdowns from the dashboard's **Scheduled Maintenance** screen; records are stored in the `scheduled_maintenance` table (UUID `id`, `section_id` → `section_offices`, `created_by` → `officer_users`, title/description/affected area, start/end, status `scheduled|ongoing|completed|cancelled`). The table is auto-created on startup on existing databases — nothing to migrate by hand.
+
+- URL: `https://YOUR-PUBLIC-HOST/maintenance/lookup` (same public HTTPS host as the tools above; Auth: **None**).
+- Params (query or JSON body): `area` (or `affected_area`/`location`), `section_id`/`section_office_id` (1–6 or `SEC-02`), `date` (`YYYY-MM-DD`, matches maintenance overlapping that day), `status`, `q`, `limit`.
+- Response: HTTP 200 always — `found`, `maintenance` (next/current record or `null`), `maintenances` list, and a speakable `message_for_caller` (e.g. *"Scheduled maintenance: Feeder shutdown in Logeshwaram (Thalassery North), from 05 Jan 2027, 10:00 AM to 05 Jan 2027, 12:30 PM. Status: Scheduled."*). Cancelled records are hidden unless `status=cancelled` is asked for; by default only not-yet-ended `scheduled`/`ongoing` records are returned.
+- `GET /maintenance` returns the same filtered list without the single-record `maintenance` field.
+- Agent rule: when a caller asks "when is the current off / is there maintenance in my area?", call this tool with the caller's area (or validated consumer's section office) and speak `message_for_caller`.
+
+### 4.4 Other endpoints
 | Method & path | Purpose | Auth |
 |---|---|---|
 | `GET /complaints/KSEB-10001` or `GET /complaints/lookup?complaint_id=KSEB-10001` | Raw complaint JSON | None |
 | `GET /complaints` | List recent complaints (`?limit=50`) | None |
 | `GET /call-logs` | List recent call logs with raw JSON | None |
-| `GET /health` | Health + counts (`db_backend`: `"sqlite"` or `"mysql"`, `consumers_count`) | None |
+| `GET|POST /maintenance/lookup` | Public upcoming scheduled-maintenance lookup for the voice agent (`message_for_caller`) | None |
+| `GET /health` | Health + counts (`db_backend`: `"sqlite"` or `"mysql"`, `consumers_count`, `scheduled_maintenance_count`) | None |
 | `GET /` or `/officer` | Section Officer Dashboard (incl. **Consumers & Mapping** tab) | Login in UI |
 | `GET /tester` | Raw API & webhook tester page | None |
 
@@ -387,7 +398,12 @@ Pass Samvaad's call identifier in your tool request as `call_id` (or `callId`). 
 - `GET /api/officer/dashboard?scope=office&q=...&status=...&category=...&office_id=...` — list + filter + counts (office scoping always enforced for section officers)
 - `GET /api/officer/complaints/{complaint_id}` — detail, linked call transcript, related complaints from same consumer/phone, status history
 - `POST /api/officer/complaints/{complaint_id}/update` — body keys: `status` (`registered`/`assigned`/`in_progress`/`resolved`/`closed`), `assigned_to_name`, `remark`, `section_office_id` (1..6; `0` unassign allowed for `admin` only)
+- `GET /api/officer/maintenance?section_id=&status=&q=&area=&date=&limit=` — list maintenance (officers: own section only; `admin`: all sections, filterable)
+- `POST /api/officer/maintenance` — create `{maintenance_title, description, affected_area, start_time, end_time, status?, section_id?}` (officers are forced to their own section; `end_time` must be later than `start_time`)
+- `GET /api/officer/maintenance/{id}` — one record (403 for another section's record)
+- `POST /api/officer/maintenance/{id}/update` (or `PUT .../{id}`) — partial edit incl. `status` (`scheduled`/`ongoing`/`completed`/`cancelled`); moving sections is `admin`-only
+- `POST /api/officer/maintenance/{id}/cancel` (or `DELETE .../{id}`) — marks the record `cancelled` (kept for audit, hidden from public upcoming lookups)
 - `POST /api/officer/demo-sample` — creates one realistic sample complaint (+ call transcript log) to test dashboard features without calling Sarvam
 
 ### Updating an existing local SQLite DB
-Nothing to delete! On startup `init_db()` runs additive migrations (`ALTER TABLE ADD COLUMN` only for missing columns, `CREATE TABLE IF NOT EXISTS` for `section_offices`, `officer_users`, `officer_sessions`, `complaint_status_history`), and seeds the 6 demo offices & demo users with `INSERT OR IGNORE` (so passwords you change in DB are kept on restart). All existing `KSEB-…` complaints and `call_logs` rows stay intact.
+Nothing to delete! On startup `init_db()` runs additive migrations (`ALTER TABLE ADD COLUMN` only for missing columns, `CREATE TABLE IF NOT EXISTS` for `section_offices`, `officer_users`, `officer_sessions`, `complaint_status_history`, `scheduled_maintenance` with FKs to `section_offices`/`officer_users` and indexes on section+start, status+start, affected area), and seeds the 6 demo offices & demo users with `INSERT OR IGNORE` (so passwords you change in DB are kept on restart). All existing `KSEB-…` complaints and `call_logs` rows stay intact.

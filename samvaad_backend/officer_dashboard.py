@@ -297,6 +297,14 @@ OFFICER_DASHBOARD_HTML = r"""<!doctype html>
   .p-resolved .pill-dot { background: #22c55e; }
   .p-closed { background: #f8fafc; color: #475569; border: 1px solid #e2e8f0; }
   .p-closed .pill-dot { background: #94a3b8; }
+  .p-scheduled { background: #eff6ff; color: #1d4ed8; border: 1px solid #dbeafe; }
+  .p-scheduled .pill-dot { background: #3b82f6; }
+  .p-ongoing { background: #fff7ed; color: #c2410c; border: 1px solid #fed7aa; }
+  .p-ongoing .pill-dot { background: #f97316; }
+  .p-completed { background: #f0fdf4; color: #15803d; border: 1px solid #bbf7d0; }
+  .p-completed .pill-dot { background: #22c55e; }
+  .p-cancelled { background: #fef2f2; color: #b91c1c; border: 1px solid #fecaca; }
+  .p-cancelled .pill-dot { background: #ef4444; }
 
   .office-tag { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-2); font-weight: 500; white-space: nowrap; max-width: 100%; overflow: hidden; }
   .office-tag span.lbl { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -670,6 +678,7 @@ OFFICER_DASHBOARD_HTML = r"""<!doctype html>
       </div><!-- /complaintsListWrap -->
 
       <div id="consumersViewWrap" class="hidden"></div>
+      <div id="maintenanceViewWrap" class="hidden"></div>
     </main>
   </div>
 </div>
@@ -727,6 +736,7 @@ var ICONS = {
   globe: '<circle cx="12" cy="12" r="10"/><path d="M2 12h20"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/>',
   file: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/>',
   clock: '<circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>',
+  calendar: '<rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/>',
   zap: '<polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>',
   usercheck: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><polyline points="16 11 18 13 22 9"/>',
   checkcircle: '<path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/>',
@@ -775,6 +785,8 @@ var App = {
   view: "complaints"
 };
 var consState = { items: [], counts: {}, sheet: [], q: "", officeId: "", loaded: false };
+var MAINT_STATUS_LABELS = { scheduled: "Scheduled", ongoing: "Ongoing", completed: "Completed", cancelled: "Cancelled" };
+var maintState = { items: [], stats: null, q: "", status: "", officeId: "", loaded: false, editingId: "" };
 var lastStatusCheckResult = null;
 var storeFallback = {};
 var searchTimer = null;
@@ -838,6 +850,12 @@ function statusBadge(st, labelOverride) {
   var key = STATUS_LABELS[st] ? st : "registered";
   var lbl = labelOverride || STATUS_LABELS[st] || st || "Unknown";
   return '<span class="pill p-' + esc(key) + '"><span class="pill-dot"></span>' + esc(lbl) + "</span>";
+}
+
+function maintBadge(st) {
+  var lbl = MAINT_STATUS_LABELS[st] || st || "Scheduled";
+  var cls = MAINT_STATUS_LABELS[st] ? st : "scheduled";
+  return '<span class="pill p-' + esc(cls) + '"><span class="pill-dot"></span>' + esc(lbl) + "</span>";
 }
 
 function toast(msg, kind) {
@@ -966,6 +984,7 @@ function afterLoginInit() {
   App.category = "";
   App.q = "";
   consState = { items: [], counts: {}, sheet: [], q: "", officeId: "", loaded: false };
+  maintState = { items: [], stats: null, q: "", status: "", officeId: "", loaded: false, editingId: "" };
   var tBox = document.getElementById("toast");
   if (tBox) tBox.innerHTML = "";
   applyViewVisibility();
@@ -1025,9 +1044,12 @@ function renderNavChrome() {
   }
 
   var consBadge = (consState && consState.loaded && consState.items) ? consState.items.length : "";
+  var maintBadgeN = (maintState && maintState.loaded && maintState.stats) ? ((maintState.stats.scheduled || 0) + (maintState.stats.ongoing || 0)) : "";
   h += '<div style="margin-top:10px;padding-top:8px;border-top:1px solid rgba(255,255,255,.08)">' +
     '<button class="sb-item' + (App.view === "consumers" ? ' active' : '') + '" onclick="openConsumersView()">' + icon("user", 16) +
-    '<span>Consumers</span>' + (consBadge !== "" ? '<span class="sb-badge">' + consBadge + '</span>' : '') + '</button></div>';
+    '<span>Consumers</span>' + (consBadge !== "" ? '<span class="sb-badge">' + consBadge + '</span>' : '') + '</button>' +
+    '<button class="sb-item' + (App.view === "maintenance" ? ' active' : '') + '" onclick="openMaintenanceView()">' + icon("calendar", 16) +
+    '<span>Scheduled Maintenance</span>' + (maintBadgeN !== "" ? '<span class="sb-badge">' + maintBadgeN + '</span>' : '') + '</button></div>';
 
   document.getElementById("sidebarNav").innerHTML = h;
 }
@@ -1046,6 +1068,12 @@ function sbBtn(scopeKey, icoName, label, countVal, amber) {
 
 function renderTabs() {
   if (!App.user) return;
+  if (App.view === "maintenance") {
+    document.getElementById("scopeTabs").innerHTML = '<div class="scope-pills">' +
+      '<button class="scope-pill" onclick="switchToComplaintsView()">Complaints Queue</button>' +
+      '<button class="scope-pill active">Scheduled Maintenance</button></div>';
+    return;
+  }
   if (App.view === "consumers") {
     document.getElementById("scopeTabs").innerHTML = '<div class="scope-pills">' +
       '<button class="scope-pill" onclick="switchToComplaintsView()">Complaints Queue</button>' +
@@ -1062,6 +1090,7 @@ function renderTabs() {
     h += '<button class="scope-pill' + (App.scope === "unassigned" ? ' active' : '') + '" onclick="setScope(\'unassigned\')">Unassigned Pool (' + ((App.badges || {}).unassigned || 0) + ')</button>';
   }
   h += '<button class="scope-pill" onclick="openConsumersView()">Consumers &amp; Cheat-Sheet</button>';
+  h += '<button class="scope-pill" onclick="openMaintenanceView()">Scheduled Maintenance</button>';
   h += '</div>';
   document.getElementById("scopeTabs").innerHTML = h;
 }
@@ -1069,8 +1098,10 @@ function renderTabs() {
 function applyViewVisibility() {
   var cl = document.getElementById("complaintsListWrap");
   var cv = document.getElementById("consumersViewWrap");
+  var mv = document.getElementById("maintenanceViewWrap");
   if (cl) cl.classList.toggle("hidden", App.view !== "complaints");
   if (cv) cv.classList.toggle("hidden", App.view !== "consumers");
+  if (mv) mv.classList.toggle("hidden", App.view !== "maintenance");
 }
 
 function switchToComplaintsView() {
@@ -1135,6 +1166,16 @@ function toggleSidebar() {
 
 function renderPageHeading() {
   if (!App.user) return;
+  if (App.view === "maintenance") {
+    var isSuperM = App.user.role === "super_admin";
+    document.getElementById("officeTitle").textContent = "Scheduled Maintenance";
+    document.getElementById("officeSub").textContent = isSuperM
+      ? "Planned maintenance and power shutdowns across all section offices."
+      : "Planned maintenance for your section office — add, edit or cancel schedules.";
+    document.getElementById("crumbTitle").textContent = "Scheduled Maintenance";
+    renderTabs();
+    return;
+  }
   if (App.view === "consumers") {
     var isSuperC = App.user.role === "super_admin";
     document.getElementById("officeTitle").textContent = "Consumers";
@@ -1370,17 +1411,19 @@ function refreshNow(btn) {
   if (ic) ic.style.animation = "spin .6s linear";
   var done = function () {
     if (ic) ic.style.animation = "";
-    toast(App.view === "consumers" ? "Consumer list refreshed." : "Complaint list refreshed.", "info");
+    toast(App.view === "consumers" ? "Consumer list refreshed." : (App.view === "maintenance" ? "Maintenance list refreshed." : "Complaint list refreshed."), "info");
   };
   if (App.view === "consumers") {
     loadConsumers(true).then(done).catch(done);
+  } else if (App.view === "maintenance") {
+    loadMaintenance(true).then(done).catch(done);
   } else {
     loadList(true).then(done);
   }
 }
 setInterval(function () {
   if (!App.user || document.getElementById("appView").classList.contains("hidden")) return;
-  if (App.view === "consumers") return;
+  if (App.view === "consumers" || App.view === "maintenance") return;
   if (document.getElementById("modalOverlay").style.display === "flex") return;
   if (document.activeElement && document.activeElement.id === "searchInput" && document.activeElement.value !== App.q) return;
   loadList(true);
@@ -2328,6 +2371,300 @@ function clearFollowupCheck() {
 }
 
 // Global keyboard shortcuts: '/' focuses search, 'Escape' closes drawer / sidebar
+
+/* ================= Scheduled Maintenance View ================= */
+var maintSearchTimer = null;
+
+function fmtMaintDt(iso) {
+  if (!iso) return "—";
+  var d = new Date(iso);
+  if (isNaN(d.getTime())) return String(iso);
+  return d.toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }) + ", " +
+    d.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", hour12: true });
+}
+
+function maintLocalInput(d) {
+  function pad(n) { return ("0" + n).slice(-2); }
+  return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()) + "T" + pad(d.getHours()) + ":" + pad(d.getMinutes());
+}
+
+function openMaintenanceView() {
+  if (!App.user) return;
+  App.view = "maintenance";
+  document.getElementById("sidebar").classList.remove("open");
+  applyViewVisibility();
+  renderPageHeading();
+  renderNavChrome();
+  renderTabs();
+  renderMaintenanceView();
+  loadMaintenance();
+}
+
+function renderMaintenanceView() {
+  var wrap = document.getElementById("maintenanceViewWrap");
+  if (!wrap || !App.user) return;
+  var isSuper = App.user.role === "super_admin";
+  var offices = App.offices || [];
+  var offOpts = '<option value="">All sections</option>';
+  var secOpts = "";
+  var statusOpts = '<option value="">All statuses</option>';
+  ["scheduled", "ongoing", "completed", "cancelled"].forEach(function (s) {
+    statusOpts += '<option value="' + s + '"' + (maintState.status === s ? " selected" : "") + '>' + MAINT_STATUS_LABELS[s] + "</option>";
+  });
+  for (var i = 0; i < offices.length; i++) {
+    var o = offices[i];
+    var sel = String(maintState.officeId) === String(o.id) ? " selected" : "";
+    offOpts += '<option value="' + o.id + '"' + sel + '>' + esc(officeCode(o)) + " - " + esc(cleanOfficeName(o.name)) + "</option>";
+    secOpts += '<option value="' + o.id + '">' + esc(officeCode(o)) + " — " + esc(cleanOfficeName(o.name)) + "</option>";
+  }
+  var sectionField = isSuper
+    ? '<div><label class="form-lbl" for="maint_section_id">Section Office *</label><select id="maint_section_id" class="inp">' + secOpts + "</select></div>"
+    : '<div><label class="form-lbl">Section Office</label><div class="inp" style="display:flex;align-items:center;background:#f8fafc;color:#475569">' + esc(cleanOfficeName(App.user.section_office_name) || "Your section office") + "</div></div>";
+  var formStatusOpts = statusOpts.replace('<option value="">All statuses</option>', "");
+  var h = '<div class="card" style="margin-bottom:16px">';
+  h += '<div class="card-head" style="padding:12px 16px">' +
+    '<div class="card-title">Scheduled Maintenance <span class="count-chip" id="maintCountChip">0</span></div>' +
+    '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">' +
+      '<button class="btn btn-primary btn-sm" onclick="focusMaintenanceForm()">+ Add Maintenance</button>' +
+    "</div></div>";
+  h += '<div id="maintFormPanel" class="cons-panel-box">' +
+      '<div id="maintFormTitle" style="font-size:13.5px;font-weight:700;color:#1e293b;margin-bottom:12px">New Scheduled Maintenance</div>' +
+      '<div class="form-2" style="max-width:860px">' +
+        '<div><label class="form-lbl" for="maint_title">Maintenance Title *</label>' +
+        '<input id="maint_title" class="inp" placeholder="e.g. Feeder maintenance shutdown"></div>' +
+        '<div><label class="form-lbl" for="maint_affected_area">Affected Area *</label>' +
+        '<input id="maint_affected_area" class="inp" placeholder="e.g. Logeshwaram, Thalassery North"></div>' +
+        '<div><label class="form-lbl" for="maint_start_time">Start Date &amp; Time *</label>' +
+        '<input id="maint_start_time" class="inp" type="datetime-local"></div>' +
+        '<div><label class="form-lbl" for="maint_end_time">End Date &amp; Time *</label>' +
+        '<input id="maint_end_time" class="inp" type="datetime-local"></div>' +
+        '<div><label class="form-lbl" for="maint_status">Status</label>' +
+        '<select id="maint_status" class="inp">' + formStatusOpts + "</select></div>" +
+        sectionField +
+        '<div style="grid-column:1/-1"><label class="form-lbl" for="maint_description">Description</label>' +
+        '<textarea id="maint_description" class="inp" rows="3" style="height:auto" placeholder="Reason for maintenance, work details, expected restoration note…"></textarea></div>' +
+      "</div>" +
+      '<div style="margin-top:12px;display:flex;align-items:center;gap:10px">' +
+        '<button class="btn btn-primary btn-sm" onclick="saveMaintenanceForm()">Save Maintenance</button>' +
+        '<button class="btn btn-ghost btn-sm" onclick="closeMaintenanceFormPanel()">Cancel</button>' +
+      "</div>" +
+      '<div id="maintFormMsg" style="margin-top:10px"></div>' +
+    "</div>";
+  h += '<div id="maintStatsRow" class="stats-strip"></div>';
+  h += '<div class="filter-strip" style="padding:10px 16px"><div class="filter-row">' +
+    '<div class="search-box" style="flex:1;min-width:200px;max-width:420px">' +
+      '<svg class="ic search-l" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>' +
+      '<input type="text" id="maintSearchInp" class="inp" style="height:38px;padding-right:12px" placeholder="Search title, area or description…" value="' + esc(maintState.q || "") + '" oninput="onMaintSearchInput()">' +
+    "</div>" +
+    '<select id="maintStatusFilter" class="inp" style="width:auto;min-width:160px;height:38px" onchange="maintState.status=this.value; loadMaintenance()">' + statusOpts + "</select>" +
+    (isSuper
+      ? '<select id="maintOfficeFilter" class="inp" style="width:auto;min-width:210px;height:38px" onchange="maintState.officeId=this.value; loadMaintenance()">' + offOpts + "</select>"
+      : '<span class="muted" style="font-size:12px">Only maintenance in your section office</span>') +
+  "</div></div>";
+  h += '<div class="tbl-wrap"><table class="cons-table">' +
+    "<thead><tr><th>Maintenance</th><th>Affected Area</th><th>Section Office</th><th>Start</th><th>End</th><th>Status</th><th style=\"width:132px\">Actions</th></tr></thead>" +
+    '<tbody id="maintTableBody"><tr><td colspan="7" class="muted" style="padding:18px">Loading maintenance schedules…</td></tr></tbody>' +
+  "</table></div>" +
+  '<div class="tbl-foot" style="padding:10px 16px"><span id="maintFootLeft">Showing 0 maintenance records</span><span class="muted" style="font-size:11.5px">Use Edit to change status or Cancel to withdraw a schedule</span></div></div>';
+  wrap.innerHTML = h;
+  renderMaintStats();
+  renderMaintenanceRows();
+}
+
+function renderMaintStats() {
+  var el = document.getElementById("maintStatsRow");
+  if (!el) return;
+  var st = maintState.stats || { total: 0, scheduled: 0, ongoing: 0, completed: 0, cancelled: 0 };
+  function chip(k, lbl, n) {
+    var active = (k === "" && !maintState.status) || maintState.status === k;
+    return '<button class="stat-chip-btn' + (active ? " active" : "") + '" onclick="setMaintQuickStatus(\'' + k + '\')">' + esc(lbl) + ' <span class="stat-chip-n">' + n + "</span></button>";
+  }
+  el.innerHTML = chip("", "All", st.total || 0) + chip("scheduled", "Scheduled", st.scheduled || 0) +
+    chip("ongoing", "Ongoing", st.ongoing || 0) + chip("completed", "Completed", st.completed || 0) +
+    chip("cancelled", "Cancelled", st.cancelled || 0);
+}
+
+function setMaintQuickStatus(k) {
+  maintState.status = k;
+  var sel = document.getElementById("maintStatusFilter");
+  if (sel) sel.value = k;
+  loadMaintenance();
+}
+
+async function loadMaintenance(silent) {
+  var body = document.getElementById("maintTableBody");
+  try {
+    var qs = "?limit=1000";
+    if (maintState.status) qs += "&status=" + encodeURIComponent(maintState.status);
+    if (maintState.q) qs += "&q=" + encodeURIComponent(maintState.q);
+    if (maintState.officeId) qs += "&section_id=" + encodeURIComponent(maintState.officeId);
+    var d = await api("/api/officer/maintenance" + qs, "GET");
+    maintState.items = d.maintenances || d.items || [];
+    maintState.stats = d.stats || null;
+    maintState.loaded = true;
+    var chip = document.getElementById("maintCountChip");
+    if (chip) chip.textContent = maintState.items.length;
+    renderMaintStats();
+    renderMaintenanceRows();
+    renderNavChrome();
+  } catch (e) {
+    if (body) body.innerHTML = '<tr><td colspan="7" class="muted" style="padding:18px">Could not load maintenance schedules: ' + esc(e.message || "error") + "</td></tr>";
+  }
+}
+
+function renderMaintenanceRows() {
+  var body = document.getElementById("maintTableBody");
+  if (!body) return;
+  var items = maintState.items || [];
+  var foot = document.getElementById("maintFootLeft");
+  if (foot) foot.textContent = "Showing " + items.length + " maintenance record" + (items.length === 1 ? "" : "s");
+  if (!items.length) {
+    body.innerHTML = '<tr><td colspan="7"><div class="empty-box" style="padding:34px 20px"><div class="empty-title">No maintenance schedules found</div><div class="empty-desc">Add a scheduled maintenance for your section, or clear the search/status filters.</div></div></td></tr>';
+    return;
+  }
+  var h = "";
+  for (var i = 0; i < items.length; i++) {
+    var r = items[i];
+    var canCancel = r.status === "scheduled" || r.status === "ongoing";
+    h += "<tr>" +
+      '<td><div style="font-weight:600;color:#1e293b">' + esc(r.maintenance_title || r.title || "Maintenance") + "</div>" +
+        (r.description ? '<div class="muted" style="font-size:12px;max-width:340px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="' + esc(r.description) + '">' + esc(r.description) + "</div>" : "") + "</td>" +
+      "<td>" + esc(r.affected_area || r.area || "—") + "</td>" +
+      '<td><span class="office-tag"><span class="sb-office-code" style="background:#dbeafe;color:#1d4ed8">' + esc(r.section_office_code || "") + '</span><span class="lbl">' + esc(cleanOfficeName(r.section_office_name || "")) + "</span></span></td>" +
+      '<td style="white-space:nowrap">' + esc(fmtMaintDt(r.start_time)) + "</td>" +
+      '<td style="white-space:nowrap">' + esc(fmtMaintDt(r.end_time)) + "</td>" +
+      "<td>" + maintBadge(r.status) + "</td>" +
+      '<td style="white-space:nowrap">' +
+        '<button class="btn btn-outline btn-sm" onclick="editMaintenance(\'' + esc(r.id) + '\')">Edit</button> ' +
+        (canCancel ? '<button class="btn btn-ghost btn-sm" style="color:#b91c1c" onclick="cancelMaintenanceById(\'' + esc(r.id) + '\')">Cancel</button>' : "") +
+      "</td></tr>";
+  }
+  body.innerHTML = h;
+}
+
+function closeMaintenanceFormPanel() {
+  var d = document.getElementById("maintFormPanel");
+  if (d) d.style.display = "none";
+}
+
+function resetMaintenanceForm() {
+  var setVal = function (id, v) { var el = document.getElementById(id); if (el) el.value = v; };
+  var now = new Date();
+  var start = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 10, 0);
+  var end = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 12, 0);
+  setVal("maint_title", "");
+  setVal("maint_description", "");
+  setVal("maint_affected_area", "");
+  setVal("maint_start_time", maintLocalInput(start));
+  setVal("maint_end_time", maintLocalInput(end));
+  setVal("maint_status", "scheduled");
+  var sec = document.getElementById("maint_section_id");
+  if (sec) {
+    var wanted = maintState.officeId || (App.user && App.user.section_office_id) || (sec.options[0] ? sec.options[0].value : "");
+    sec.value = String(wanted);
+  }
+  var msg = document.getElementById("maintFormMsg");
+  if (msg) msg.innerHTML = "";
+  maintState.editingId = "";
+  var ttl = document.getElementById("maintFormTitle");
+  if (ttl) ttl.textContent = "New Scheduled Maintenance";
+}
+
+function focusMaintenanceForm() {
+  resetMaintenanceForm();
+  var d = document.getElementById("maintFormPanel");
+  if (d) d.style.display = "block";
+  var t = document.getElementById("maint_title");
+  if (t) t.focus();
+}
+
+function editMaintenance(mid) {
+  var item = null;
+  var items = maintState.items || [];
+  for (var i = 0; i < items.length; i++) { if (String(items[i].id) === String(mid)) { item = items[i]; break; } }
+  if (!item) { toast("Maintenance record not found in the current list. Refresh and try again.", "error"); return; }
+  resetMaintenanceForm();
+  maintState.editingId = String(item.id);
+  var setVal = function (id, v) { var el = document.getElementById(id); if (el) el.value = v; };
+  setVal("maint_title", item.maintenance_title || item.title || "");
+  setVal("maint_description", item.description || "");
+  setVal("maint_affected_area", item.affected_area || item.area || "");
+  setVal("maint_start_time", String(item.start_time || "").slice(0, 16));
+  setVal("maint_end_time", String(item.end_time || "").slice(0, 16));
+  setVal("maint_status", item.status || "scheduled");
+  var sec = document.getElementById("maint_section_id");
+  if (sec) sec.value = String(item.section_id || item.section_office_id || "");
+  var ttl = document.getElementById("maintFormTitle");
+  if (ttl) ttl.textContent = "Edit Scheduled Maintenance";
+  var d = document.getElementById("maintFormPanel");
+  if (d) d.style.display = "block";
+  if (d && d.scrollIntoView) d.scrollIntoView({ behavior: "smooth", block: "nearest" });
+}
+
+function maintFormError(msgText) {
+  var msg = document.getElementById("maintFormMsg");
+  if (msg) msg.innerHTML = '<div class="cons-msg-box" style="background:#fef2f2;border-color:#fecaca;color:#991b1b">' + esc(msgText) + "</div>";
+  toast(msgText, "error");
+}
+
+async function saveMaintenanceForm() {
+  function v(id) { var el = document.getElementById(id); return el ? el.value.trim() : ""; }
+  var start = v("maint_start_time");
+  var end = v("maint_end_time");
+  if (!v("maint_title")) { maintFormError("Please enter the maintenance title."); return; }
+  if (!v("maint_affected_area")) { maintFormError("Please enter the affected area."); return; }
+  if (!start || !end) { maintFormError("Please set both start and end date & time."); return; }
+  if (!(end > start)) { maintFormError("End date & time must be later than the start date & time."); return; }
+  var body = {
+    maintenance_title: v("maint_title"),
+    description: v("maint_description"),
+    affected_area: v("maint_affected_area"),
+    start_time: start,
+    end_time: end,
+    status: v("maint_status") || "scheduled"
+  };
+  var sec = document.getElementById("maint_section_id");
+  if (sec) body.section_id = sec.value;
+  var msg = document.getElementById("maintFormMsg");
+  if (msg) msg.innerHTML = "";
+  try {
+    var editing = maintState.editingId;
+    if (editing) {
+      await api("/api/officer/maintenance/" + encodeURIComponent(editing) + "/update", "POST", body);
+    } else {
+      await api("/api/officer/maintenance", "POST", body);
+    }
+    toast(editing ? "Maintenance schedule updated." : "Maintenance schedule added.", "success");
+    closeMaintenanceFormPanel();
+    await loadMaintenance(true);
+  } catch (e) {
+    maintFormError(e.message || "Could not save the maintenance schedule.");
+  }
+}
+
+async function cancelMaintenanceById(mid) {
+  var item = null;
+  var items = maintState.items || [];
+  for (var i = 0; i < items.length; i++) { if (String(items[i].id) === String(mid)) { item = items[i]; break; } }
+  var label = item ? (item.maintenance_title || item.title || "this maintenance") : "this maintenance";
+  if (typeof confirm === "function" && !confirm("Cancel " + label + "? It will be marked as Cancelled and hidden from the public upcoming list.")) return;
+  try {
+    await api("/api/officer/maintenance/" + encodeURIComponent(mid) + "/cancel", "POST", {});
+    toast("Maintenance cancelled.", "success");
+    if (maintState.editingId === String(mid)) closeMaintenanceFormPanel();
+    await loadMaintenance(true);
+  } catch (e) {
+    toast("Could not cancel maintenance: " + (e.message || ""), "error");
+  }
+}
+
+function onMaintSearchInput() {
+  var el = document.getElementById("maintSearchInp");
+  maintState.q = el ? el.value : "";
+  if (maintSearchTimer) clearTimeout(maintSearchTimer);
+  maintSearchTimer = setTimeout(function () { loadMaintenance(true); }, 230);
+}
+
 document.addEventListener("keydown", function (ev) {
   if (ev.key === "Escape") {
     closeModal();
@@ -2338,7 +2675,7 @@ document.addEventListener("keydown", function (ev) {
     var tag = (document.activeElement && document.activeElement.tagName) || "";
     if (tag !== "INPUT" && tag !== "TEXTAREA" && tag !== "SELECT") {
       ev.preventDefault();
-      var si = document.getElementById(App.view === "consumers" ? "consSearchInp" : "searchInput");
+      var si = document.getElementById(App.view === "consumers" ? "consSearchInp" : (App.view === "maintenance" ? "maintSearchInp" : "searchInput"));
       if (si) si.focus();
     }
   }
