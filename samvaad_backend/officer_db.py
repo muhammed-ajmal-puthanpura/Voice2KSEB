@@ -17,6 +17,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Iterator
 
+from .category_map import STANDARD_CATEGORIES, category_like_patterns as _category_like_patterns
 from .db_backend import DB_LOCK, is_mysql, open_db_conn
 
 ALLOWED_STATUSES: dict[str, str] = {
@@ -27,87 +28,6 @@ ALLOWED_STATUSES: dict[str, str] = {
     "closed": "Closed",
     "cancelled": "Cancelled",
 }
-
-# Standard categories always offered in the dashboard category filter, even when
-# no complaint with that category exists yet. First the 19 official categories
-# from Voice2KSEB_Complaint_Mapping.xlsx (same taxonomy the legacy platform uses),
-# then the common subcategory-style values the voice agent / sample flows store in
-# complaint_category. Any further distinct values already present in the DB (the
-# agent sends free-form names like "Meter Complaint") are merged in by
-# list_for_officer, so the filter never hides a category that exists on a complaint.
-STANDARD_CATEGORIES: list[str] = [
-    "NO POWER RELATED",
-    "LINE RELATED",
-    "POLE RELATED",
-    "TRANSFORMER RELATED",
-    "SERVICE WIRE RELATED",
-    "VOLTAGE RELATED",
-    "FREQUENT INTERRUPTION",
-    "METER RELATED",
-    "STREETLIGHT RELATED",
-    "ACCIDENT/EMERGENCY RELATED",
-    "HAZARD/ACCIDENT RELATED",
-    "BILLING RELATED",
-    "SERVICE AT DOORSTEPS",
-    "NEW CONNECTION AT DOORSTEPS",
-    "DATA CORRECTION",
-    "SOLAR RELATED",
-    "GRIEVANCE ON SERVICE REQUEST",
-    "THEFT RELATED",
-    "MISCONDUCT BY EMPLOYEES",
-    # Common stored forms (agent/sample/tester values):
-    "NO POWER",
-    "NO POWER SINGLE PHASE",
-    "LOW VOLTAGE",
-    "VOLTAGE FLUCTUATION",
-    "FREQUENT SUPPLY INTERRUPTION",
-    "LINE LOW LYING",
-    "POLE LEANING /SLANTED",
-    "METER BURNT",
-    "Meter Complaint",
-    "Meter Fault",
-    "Street light not working",
-    "BILLING - Excess bill",
-]
-
-# Official category -> keywords matching the subcategory-style values actually
-# stored on complaints (e.g. "METER RELATED" must match "METER BURNT" /
-# "Meter Complaint", which a plain LIKE on the official name would miss).
-_OFFICIAL_CATEGORY_KEYWORDS: dict[str, tuple[str, ...]] = {
-    "NO POWER RELATED": ("NO POWER",),
-    "LINE RELATED": ("LINE",),
-    "POLE RELATED": ("POLE",),
-    "TRANSFORMER RELATED": ("TRANSFORMER",),
-    "SERVICE WIRE RELATED": ("SERVICE WIRE",),
-    "VOLTAGE RELATED": ("VOLTAGE",),
-    "FREQUENT INTERRUPTION": ("FREQUENT",),
-    "FREQUENT INTERRRUPTION": ("FREQUENT",),  # spelling used in the mapping workbook
-    "METER RELATED": ("METER",),
-    "STREETLIGHT RELATED": ("STREET%LIGHT",),
-    "ACCIDENT/EMERGENCY RELATED": ("ACCIDENT", "EMERGENCY"),
-    "HAZARD/ACCIDENT RELATED": ("HAZARD", "ACCIDENT"),
-    "BILLING RELATED": ("BILL",),
-    "SERVICE AT DOORSTEPS": ("DOORSTEP",),
-    "NEW CONNECTION AT DOORSTEPS": ("NEW CONNECTION",),
-    "DATA CORRECTION": ("DATA CORRECTION",),
-    "SOLAR RELATED": ("SOLAR",),
-    "GRIEVANCE ON SERVICE REQUEST": ("GRIEVANCE",),
-    "THEFT RELATED": ("THEFT",),
-    "MISCONDUCT BY EMPLOYEES": ("MISCONDUCT",),
-}
-
-
-def _category_like_patterns(category: str) -> list[str]:
-    """LIKE patterns for a category filter value: the value itself (matches stored
-    category/subcategory names) plus, for official categories, the keywords of
-    the subcategory-style values stored under them."""
-    patterns = [f"%{category}%"]
-    for kw in _OFFICIAL_CATEGORY_KEYWORDS.get(str(category).strip().upper(), ()):
-        pat = f"%{kw}%"
-        if pat not in patterns:
-            patterns.append(pat)
-    return patterns
-
 
 # Specific area/locality names -> section office (English + Malayalam + common spelling variants).
 # Checked FIRST so locality names like Dharmadam, Logeshwaram, Pinarayi win over generic "Thalassery".
@@ -802,27 +722,27 @@ def update_for_officer(
 
 SAMPLE_COMPLAINT_PROFILES: dict[int, list[dict[str, Any]]] = {
     1: [
-        {"location": "Logeshwaram junction, Thalassery North", "category": "NO POWER", "desc": "രാവിലെ മുതൽ ഞങ്ങളുടെ ഏരിയയിൽ കറന്റ് വന്നിട്ടില്ല", "has_cn": True, "caller": "Ravi Kumar"},
-        {"location": "Neerkunnam temple road", "category": "LOW VOLTAGE", "desc": "വോൾട്ടേജ് വളരെ കുറവാണ്, ഫാൻ മുന്നോട്ട് പോകുന്നില്ല", "has_cn": True, "caller": "Shahnaz B"},
+        {"location": "Logeshwaram junction, Thalassery North", "category": "NO POWER RELATED", "desc": "രാവിലെ മുതൽ ഞങ്ങളുടെ ഏരിയയിൽ കറന്റ് വന്നിട്ടില്ല", "has_cn": True, "caller": "Ravi Kumar"},
+        {"location": "Neerkunnam temple road", "category": "VOLTAGE RELATED", "desc": "വോൾട്ടേജ് വളരെ കുറവാണ്, ഫാൻ മുന്നോട്ട് പോകുന്നില്ല", "has_cn": True, "caller": "Shahnaz B"},
     ],
     2: [
-        {"location": "Dharmadam beach road, Thalassery South", "category": "Street light not working", "desc": "ധർമ്മാടം ബീച്ച് റോഡിലെ തെരുവ് വിളക്ക് രണ്ട് ദിവസമായി കത്തുന്നില്ല", "has_cn": False, "caller": "Salim P"},
-        {"location": "Chokli Road near Pokkunnu", "category": "NO POWER", "desc": "വീട്ടിൽ പൂർണ്ണമായും കറന്റില്ല, അയൽക്കാരിൽ വയ്യാതെ", "has_cn": True, "caller": "Remya Nair"},
+        {"location": "Dharmadam beach road, Thalassery South", "category": "STREETLIGHT RELATED", "desc": "ധർമ്മാടം ബീച്ച് റോഡിലെ തെരുവ് വിളക്ക് രണ്ട് ദിവസമായി കത്തുന്നില്ല", "has_cn": False, "caller": "Salim P"},
+        {"location": "Chokli Road near Pokkunnu", "category": "NO POWER RELATED", "desc": "വീട്ടിൽ പൂർണ്ണമായും കറന്റില്ല, അയൽക്കാരിൽ വയ്യാതെ", "has_cn": True, "caller": "Remya Nair"},
     ],
     3: [
-        {"location": "Fort Road, Tellicherry town", "category": "BILLING - Excess bill", "desc": "ഈ മാസത്തെ ബിൽ നിലവിലെ ഉപഭോഗത്തേക്കാൾ ഏറെയാണ്", "has_cn": True, "caller": "Anoop K"},
-        {"location": "Beach Road near Tellicherry Seaport", "category": "Street light not working", "desc": "ബീച്ച് റോഡിലെ രണ്ട് വിളക്കുകൾ മുറിച്ചാണ്", "has_cn": False, "caller": "Vasudevan"},
+        {"location": "Fort Road, Tellicherry town", "category": "FREQUENT INTERRUPTION", "desc": "ദിവസേന പല തവണ കറന്റ് പോകുന്നു", "has_cn": True, "caller": "Anoop K"},
+        {"location": "Beach Road near Tellicherry Seaport", "category": "STREETLIGHT RELATED", "desc": "ബീച്ച് റോഡിലെ രണ്ട് വിളക്കുകൾ മുറിച്ചാണ്", "has_cn": False, "caller": "Vasudevan"},
     ],
     4: [
-        {"location": "Anjarakandy market road", "category": "NO POWER SINGLE PHASE", "desc": "ഒരു ഫേസ് മാത്രം ഇല്ലാതാക്കി, മറ്റൊരു ഫേസിൽ പ്രശ്നമില്ല", "has_cn": True, "caller": "Fathima T"},
-        {"location": "Kannavam school junction, Anjarakandy", "category": "METER BURNT", "desc": "മീറ്റർ കത്തി കരിയുട്ടതായി മുതിർന്നവർ പറയുന്നു", "has_cn": True, "caller": "Haridas M"},
+        {"location": "Anjarakandy market road", "category": "NO POWER RELATED", "desc": "ഒരു ഫേസ് മാത്രം ഇല്ലാതാക്കി, മറ്റൊരു ഫേസിൽ പ്രശ്നമില്ല", "has_cn": True, "caller": "Fathima T"},
+        {"location": "Kannavam school junction, Anjarakandy", "category": "METER RELATED", "desc": "മീറ്റർ കത്തി കരിയുട്ടതായി മുതിർന്നവർ പറയുന്നു", "has_cn": True, "caller": "Haridas M"},
     ],
     5: [
-        {"location": "Pinarayi panchayat road", "category": "POLE LEANING /SLANTED", "desc": "സ്കൂളിന്റെ മുന്നിലെ പോൾ മരത്തിന്റെ ഓട്ടത്തിൽ ചായ്ന്നിരിക്കുന്നു", "has_cn": False, "caller": "Suhara K"},
-        {"location": "Keezhallur Kadirur boundary", "category": "VOLTAGE FLUCTUATION", "desc": "ലൈറ്റ് പലപ്പോഴായി മങ്ങി തെളിയുന്നു", "has_cn": True, "caller": "Pradeep V"},
+        {"location": "Pinarayi panchayat road", "category": "POLE RELATED", "desc": "സ്കൂളിന്റെ മുന്നിലെ പോൾ മരത്തിന്റെ ഓട്ടത്തിൽ ചായ്ന്നിരിക്കുന്നു", "has_cn": False, "caller": "Suhara K"},
+        {"location": "Keezhallur Kadirur boundary", "category": "VOLTAGE RELATED", "desc": "ലൈറ്റ് പലപ്പോഴായി മങ്ങി തെളിയുന്നു", "has_cn": True, "caller": "Pradeep V"},
     ],
     6: [
-        {"location": "Peravoor town Kanichar Road", "category": "LINE LOW LYING", "desc": "വഴിയിൽ വയർ താഴേക്ക് തൂങ്ങിക്കിടക്കുന്നു, വളരെ അപകടകരം", "has_cn": False, "caller": "Noufal A"},
-        {"location": "Koottupuzha Road near Peravoor", "category": "FREQUENT SUPPLY INTERRUPTION", "desc": "ദിവസേന പത്തോളം തവണ കറന്റ് പോകുന്നു", "has_cn": True, "caller": "Mercy J"},
+        {"location": "Peravoor town Kanichar Road", "category": "LINE RELATED", "desc": "വഴിയിൽ വയർ താഴേക്ക് തൂങ്ങിക്കിടക്കുന്നു, വളരെ അപകടകരം", "has_cn": False, "caller": "Noufal A"},
+        {"location": "Koottupuzha Road near Peravoor", "category": "FREQUENT INTERRUPTION", "desc": "ദിവസേന പത്തോളം തവണ കറന്റ് പോകുന്നു", "has_cn": True, "caller": "Mercy J"},
     ],
 }

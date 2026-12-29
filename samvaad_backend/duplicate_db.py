@@ -47,6 +47,7 @@ import unicodedata
 from datetime import datetime, timezone
 from typing import Any
 
+from .category_map import map_complaint_category
 from .db_backend import DB_LOCK, clean_str, open_db_conn
 from .fuzzy_match import area_fuzzy_ratio, fold_name, fuzzy_ratio, fuzzy_threshold
 
@@ -146,18 +147,20 @@ def normalize_category(category: Any) -> str:
 
 
 def category_group(category: Any, description: Any = "") -> str:
-    """Coarse matching group for a complaint category (description used as fallback
-    when the agent did not supply a formal category)."""
-    cat = normalize_category(category)
-    text = cat or normalize_category(description)
-    if not text:
-        return "general"
-    if any(p in text for p in _STREETLIGHT_PHRASES) or "street" in text:
+    """Coarse matching group for a complaint category, based on the ONE
+    canonical category (see category_map): canonical and legacy free-form
+    values map to the same group, so duplicate checks match across both eras.
+    Description is only consulted when no category was supplied."""
+    canonical = map_complaint_category(
+        category or "", "", "" if clean_str(category) else (description or "")
+    )
+    if canonical == "STREETLIGHT RELATED":
         return "streetlight"
-    if any(p in text for p in _OUTAGE_PHRASES):
+    if canonical in ("NO POWER RELATED", "FREQUENT INTERRUPTION"):
         return "outage"
-    return "cat:" + text.replace(" ", "_")
-
+    if canonical:
+        return "cat:" + re.sub(r"[^0-9a-z]+", "_", canonical.lower()).strip("_")
+    return "general"
 
 def _tokens(text: Any) -> list[str]:
     return [_normalize_token(t) for t in _TOKEN_RE.findall(clean_str(text).lower())]

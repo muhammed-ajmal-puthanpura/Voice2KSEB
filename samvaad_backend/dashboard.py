@@ -184,11 +184,11 @@ var DEMO_ROUTE_SAMPLES = [
 
 async function sendTestComplaint() {
   var n = Math.floor(1000 + Math.random() * 9000);
-  var cats = ["NO POWER", "Street Light Not Working", "Low Voltage", "Billing - Excess Bill", "Meter Fault", "Pole Leaning"];
+  var cats = ["NO POWER RELATED", "STREETLIGHT RELATED", "VOLTAGE RELATED", "METER RELATED", "LINE RELATED", "POLE RELATED"];
   var cat = cats[n % cats.length];
   var pick = DEMO_ROUTE_SAMPLES[Math.floor(Math.random() * DEMO_ROUTE_SAMPLES.length)];
   var payload = {
-    consumer_number: cat === "Street Light Not Working" ? "" : pick.cn,
+    consumer_number: cat === "STREETLIGHT RELATED" ? "" : pick.cn,
     complaint_category: cat,
     description: "Test call complaint from " + pick.loc + ": caller reported " + cat.toLowerCase() + ".",
     contact_number: "9" + String(Math.floor(100000000 + Math.random() * 899999999)),

@@ -20,7 +20,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-from samvaad_backend.db import enrich_existing_complaint_descriptions
+from samvaad_backend.db import canonicalize_existing_complaint_categories, enrich_existing_complaint_descriptions
 from samvaad_backend.server import create_backend_server
 
 
@@ -91,10 +91,12 @@ class SamvaadBackendTests(unittest.TestCase):
         conn.close()
         self.assertIsNotNone(row)
         self.assertEqual(row["consumer_number"], "6699010000137")  # exact string, no float conversion
-        self.assertEqual(row["complaint_category"], "NO POWER")
+        # Agent wording is mapped to the ONE standard category; original kept as subcategory:
+        self.assertEqual(row["complaint_category"], "NO POWER RELATED")
+        self.assertEqual(row["subcategory"], "NO POWER")
         # Stored description keeps the caller's words first, then the received details:
         self.assertTrue(row["description"].startswith("രാവിലെ മുതൽ വീട്ടിൽ കറന്റ് ഇല്ല"))
-        self.assertIn("Received details: Category: NO POWER", row["description"])
+        self.assertIn("Received details: Category: NO POWER RELATED", row["description"])
         self.assertIn("Caller: Ajmal", row["description"])
         self.assertIn("Phone: 9876543210", row["description"])
         self.assertIn("Consumer No.: 6699010000137", row["description"])
@@ -137,10 +139,12 @@ class SamvaadBackendTests(unittest.TestCase):
         self.assertIn("Road light dark for two nights", g1["description"])
         self.assertIn("Location: Dharmadam beach road", g1["description"])
         self.assertIn("Landmark: Opposite school gate", g1["description"])
+        self.assertEqual(g1["complaint_category"], "STREETLIGHT RELATED")
 
         g2 = self.req("GET", "/complaints/lookup?complaint_id=" + r2["complaint_id"])[1]
         self.assertEqual(g2["consumer_number"], "6699010000999")
-        self.assertEqual(g2["complaint_category"], "LOW VOLTAGE")
+        self.assertEqual(g2["complaint_category"], "VOLTAGE RELATED")
+        self.assertEqual(g2["subcategory"], "LOW VOLTAGE")
         self.assertEqual(g2["caller_name"], "Fathima")
 
         # Unknown ID returns clean JSON 404:
@@ -383,7 +387,7 @@ class SamvaadBackendTests(unittest.TestCase):
         row = conn.execute("SELECT description FROM complaints WHERE complaint_id=?", (res["complaint_id"],)).fetchone()
         desc = row["description"]
         self.assertTrue(desc.startswith("No current since morning"))
-        self.assertIn("Received details: Category: NO POWER", desc)
+        self.assertIn("Received details: Category: NO POWER RELATED", desc)
         self.assertIn("Location: Logeshwaram junction", desc)
         self.assertIn("Landmark: Near temple", desc)
         self.assertIn("Caller: Sajeev Kumar K.", desc)
@@ -397,7 +401,7 @@ class SamvaadBackendTests(unittest.TestCase):
         })
         self.assertEqual(st2, 200, res2)
         desc2 = conn.execute("SELECT description FROM complaints WHERE complaint_id=?", (res2["complaint_id"],)).fetchone()["description"]
-        self.assertTrue(desc2.startswith("Received details: Category: Street light not working"))
+        self.assertTrue(desc2.startswith("Received details: Category: STREETLIGHT RELATED"))
         self.assertIn("Location: Dharmadam beach road", desc2)
         conn.close()
 
@@ -419,7 +423,7 @@ class SamvaadBackendTests(unittest.TestCase):
         desc3 = conn.execute("SELECT description FROM complaints WHERE complaint_id=?", (res3["complaint_id"],)).fetchone()["description"]
         conn.close()
         self.assertTrue(desc3.startswith("Meter box not working for a week"))
-        self.assertIn("Received details: Category: Meter Complaint", desc3)
+        self.assertIn("Received details: Category: METER RELATED", desc3)
         self.assertIn("Caller: Sunitha Devi M.", desc3)
         self.assertIn("Phone: 9440010004", desc3)
         self.assertIn("Consumer No.: 6000100004", desc3)
@@ -433,20 +437,27 @@ class SamvaadBackendTests(unittest.TestCase):
             conn.execute(
                 "INSERT INTO complaints (complaint_id, status, consumer_number, complaint_category, description, "
                 "contact_number, caller_name, location, raw_json, created_at) VALUES (?,?,?,?,?,?,?,?,?,?)",
-                ("KSEB-10099", "registered", "6000500003", "BILL ISSUE", "Big bill",
+                ("KSEB-10099", "registered", "6000500003", "METER BURNT", "Meter burnt smell",
                  "9440050003", "Suresh Kumar A.", "Pinarayi",
                  json.dumps({"landmark_extra_hint": "Near panchayat office"}), "2026-12-01T10:00:00Z"),
             )
             conn.commit()
         finally:
             conn.close()
+        canonicalize_existing_complaint_categories(self.db_path)
         self.assertGreaterEqual(enrich_existing_complaint_descriptions(self.db_path), 1)
+        conn = sqlite3.connect(str(self.db_path))
+        conn.row_factory = sqlite3.Row
+        brow = conn.execute("SELECT complaint_category, subcategory FROM complaints WHERE complaint_id='KSEB-10099'").fetchone()
+        conn.close()
+        self.assertEqual(brow["complaint_category"], "METER RELATED")
+        self.assertEqual(brow["subcategory"], "METER BURNT")
         conn = sqlite3.connect(str(self.db_path))
         conn.row_factory = sqlite3.Row
         after1 = conn.execute("SELECT description FROM complaints WHERE complaint_id='KSEB-10099'").fetchone()["description"]
         conn.close()
-        self.assertTrue(after1.startswith("Big bill"))
-        self.assertIn("Received details: Category: BILL ISSUE", after1)
+        self.assertTrue(after1.startswith("Meter burnt smell"))
+        self.assertIn("Received details: Category: METER RELATED", after1)
         self.assertIn("Landmark: Near panchayat office", after1)
         self.assertIn("Consumer No.: 6000500003", after1)
         # Second run: nothing left to enrich (already-enriched rows untouched):
@@ -464,14 +475,18 @@ class SamvaadBackendTests(unittest.TestCase):
             conn.commit()
         finally:
             conn.close()
+        canonicalize_existing_complaint_categories(self.db_path)
         enrich_existing_complaint_descriptions(self.db_path)
         conn = sqlite3.connect(str(self.db_path))
         conn.row_factory = sqlite3.Row
-        old3 = conn.execute("SELECT description FROM complaints WHERE complaint_id='KSEB-10098'").fetchone()["description"]
+        old3 = conn.execute("SELECT description, complaint_category, subcategory FROM complaints WHERE complaint_id='KSEB-10098'").fetchone()
         conn.close()
-        self.assertTrue(old3.startswith("Meter box not working for a week"))
-        self.assertIn("Received details: Category: Meter Complaint", old3)
+        self.assertTrue(old3["description"].startswith("Meter box not working for a week"))
+        self.assertIn("Received details: Category: METER RELATED", old3["description"])
+        self.assertEqual(old3["complaint_category"], "METER RELATED")
+        self.assertEqual(old3["subcategory"], "Meter Complaint")
         self.assertEqual(enrich_existing_complaint_descriptions(self.db_path), 0)
+        self.assertEqual(canonicalize_existing_complaint_categories(self.db_path), 0)
         conn = sqlite3.connect(str(self.db_path))
         conn.row_factory = sqlite3.Row
         after2 = conn.execute("SELECT description FROM complaints WHERE complaint_id='KSEB-10099'").fetchone()["description"]

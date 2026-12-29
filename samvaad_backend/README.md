@@ -101,7 +101,7 @@ Add these parameter names in Samvaad's API tool parameters panel. **Keep `consum
 
 | Field name in Samvaad | Type | Required in Samvaad? | Example value | Notes |
 |---|---|---|---|---|
-| `complaint_category` | string | No (either this OR `description` is needed) | `"NO POWER"` or `"Street light not working"` | Any clear category name the caller mentions |
+| `complaint_category` | string | No (either this OR `description` is needed) | `"NO POWER RELATED"` or `"STREETLIGHT RELATED"` | One of the 11 standard categories below (sent as-is by the agent) |
 | `description` | string | No (either this OR `complaint_category` is needed) | `"വീട്ടിൽ മൂന്ന് മണിക്കൂറായി കറന്റ് ഇല്ല"` or `"No electricity at home since morning"` | Caller's problem in short natural words |
 | `consumer_number` | string | **No — leave not required!** | `"6000100001"` (demo) or caller's number | Routed to its Section Office via `consumers` table if found; omit for street lights, poles, public lines or when caller doesn't have it |
 | `contact_number` | string | No (recommended) | `"9876543210"` | Caller's callback phone number |
@@ -111,7 +111,7 @@ Add these parameter names in Samvaad's API tool parameters panel. **Keep `consum
 
 Backend also accepts aliases (`category`, `consumerNumber`, `phoneNumber`, `callerName`, `subcategory`, etc.) and stores any extra keys in `extra_json` (plus full raw request in `raw_json`), so nothing Samvaad sends is lost.
 
-**Stored description:** the saved `description` keeps the caller's own words first, followed by a `Received details: …` line with the other details received (category, location, landmark sent separately, caller name, phone, consumer number, and any extra fields like urgency) — so an officer reading only the description in the dashboard/API/MySQL gets the full picture. Details already mentioned in the caller's words are not repeated. Complaints registered before this enrichment get the same treatment automatically once on the next backend startup. The agent's `complaint_details` field is accepted as the description text (alongside `description`/`details`), and `locality`/`phone_number` map to location/contact as usual.
+**Stored description:** the saved `description` keeps the caller's own words first, followed by a `Received details: …` line with the other details received (category, location, landmark sent separately, caller name, phone, consumer number, and any extra fields like urgency) — so an officer reading only the description in the dashboard/API/MySQL gets the full picture. Details already mentioned in the caller's words are not repeated. Complaints registered before this enrichment get the same treatment automatically once on the next backend startup. The agent's `complaint_details` field is accepted as the description text (alongside `description`/`details`), and `locality`/`phone_number` map to location/contact as usual. **One category only:** the agent sends exactly one of the 11 standard categories — registered on the call: `NO POWER RELATED`, `LINE RELATED`, `POLE RELATED`, `TRANSFORMER RELATED`, `SERVICE WIRE RELATED`, `VOLTAGE RELATED`, `FREQUENT INTERRUPTION`, `METER RELATED`, `STREETLIGHT RELATED`; emergency hand-off: `ACCIDENT/EMERGENCY RELATED`, `HAZARD/ACCIDENT RELATED` — and the backend stores the name as-is. If an older/free-form name ever arrives (`Meter Complaint`, `NO POWER`, …), it is mapped to the one matching standard category at registration using the category/subcategory/details received, with the original wording kept as the complaint's `subcategory`; complaints already stored under free-form names are mapped the same way automatically once on the next backend startup.
 
 **Response example to paste into Samvaad's tool response/return example box:**
 ```json
@@ -153,7 +153,7 @@ Callers who already complained and call back asking *"എന്റെ പരാ�
   "status": "in_progress",
   "status_label": "In Progress",
   "consumer_number": "6000100001",
-  "complaint_category": "NO POWER",
+  "complaint_category": "NO POWER RELATED",
   "location": "Thalassery North",
   "section_office_id": 1,
   "section_office_code": "SEC-01",
@@ -417,7 +417,7 @@ Pass Samvaad's call identifier in your tool request as `call_id` (or `callId`). 
 - `POST /api/officer/logout` — invalidates current session token
 - `GET /api/officer/me` — current user + list of 6 section offices
 - `GET /api/officer/dashboard?scope=office&q=...&status=...&category=...&office_id=...` — list + filter + counts (office scoping always enforced for section officers)
-- The dashboard `categories` list always contains the full standard category list (the 19 official categories from the complaint mapping, e.g. `NO POWER RELATED`, `METER RELATED`, `STREETLIGHT RELATED`, plus common stored forms like `NO POWER`, `Meter Complaint`) merged with any other distinct categories already stored on complaints — so the category filter is complete even before complaints arrive, and free-form agent category names still appear. Selecting an official category also matches its stored subcategory-style values (e.g. `METER RELATED` matches `METER BURNT` and `Meter Complaint`).
+- The dashboard `categories` list always contains exactly the 11 standard categories the agent sends — registered on the call: `NO POWER RELATED`, `LINE RELATED`, `POLE RELATED`, `TRANSFORMER RELATED`, `SERVICE WIRE RELATED`, `VOLTAGE RELATED`, `FREQUENT INTERRUPTION`, `METER RELATED`, `STREETLIGHT RELATED`; emergency hand-off: `ACCIDENT/EMERGENCY RELATED`, `HAZARD/ACCIDENT RELATED` — merged with any truly unrecognised category already stored on a complaint, so nothing is hidden. Every complaint is stored under one of these categories (name used as-is; any older/free-form wording is preserved as `subcategory`), and selecting a category also matches its stored subcategory-style values (e.g. `METER RELATED` matches subcategory `Meter Complaint` / `METER BURNT`).
 - `GET /api/officer/complaints/{complaint_id}` — detail, linked call transcript, related complaints from same consumer/phone, status history
 - `POST /api/officer/complaints/{complaint_id}/update` — body keys: `status` (`registered`/`assigned`/`in_progress`/`resolved`/`closed`), `assigned_to_name`, `remark`, `section_office_id` (1..6; `0` unassign allowed for `admin` only)
 - `GET /api/officer/maintenance?section_id=&status=&q=&area=&date=&limit=` — list maintenance (officers: own section only; `admin`: all sections, filterable)

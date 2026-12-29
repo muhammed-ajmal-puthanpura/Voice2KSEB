@@ -385,7 +385,13 @@ class OfficerDashboardTests(unittest.TestCase):
             self.assertIn(cat, r["categories"])
         self.assertIn("NO POWER RELATED", r["categories"])
         self.assertIn("STREETLIGHT RELATED", r["categories"])
-        self.assertIn("MISCONDUCT BY EMPLOYEES", r["categories"])
+        self.assertIn("HAZARD/ACCIDENT RELATED", r["categories"])
+        # Only the 11 agent categories are standard (no billing/guidance categories):
+        self.assertNotIn("BILLING RELATED", r["categories"])
+        self.assertEqual(len(STANDARD_CATEGORIES), 11)
+        # ONE canonical list only: free-form stored forms are not separate entries:
+        self.assertNotIn("NO POWER", r["categories"])
+        self.assertEqual(len(r["categories"]), len(STANDARD_CATEGORIES))
 
         c_meter = self.new_complaint(
             consumer_number="6000100004", complaint_category="Meter Complaint",
@@ -405,15 +411,17 @@ class OfficerDashboardTests(unittest.TestCase):
             contact_number="9000000001",
         )
         c_freeform = self.new_complaint(
-            consumer_number="6000100007", complaint_category="Transformer Sound Strange",
+            consumer_number="6000100007", complaint_category="Vegetation Trimming Request",
             description="Unusual humming sound", location="Neerkunnam",
         )
 
         # DB-only free-form agent categories are merged into the filter list too:
         st, r = self.req("GET", "/api/officer/dashboard", token=tok)
         self.assertEqual(st, 200, r)
-        self.assertIn("Transformer Sound Strange", r["categories"])
-        self.assertIn("Meter Complaint", r["categories"])
+        self.assertIn("Vegetation Trimming Request", r["categories"])
+        # Agent wording is stored as subcategory under the one canonical category:
+        self.assertNotIn("Meter Complaint", r["categories"])
+        self.assertIn("METER RELATED", r["categories"])
 
         def filtered_ids(category):
             st, rr = self.req("GET", "/api/officer/dashboard?" + urllib.parse.urlencode({"category": category}), token=tok)
@@ -430,7 +438,9 @@ class OfficerDashboardTests(unittest.TestCase):
         self.assertIn(c_power, filtered_ids("NO POWER"))
         self.assertIn(c_street, filtered_ids("STREETLIGHT RELATED"))
         self.assertIn(c_street, filtered_ids("Street light not working"))
-        self.assertEqual(filtered_ids("Transformer Sound Strange"), {c_freeform})
+        self.assertEqual(filtered_ids("Vegetation Trimming Request"), {c_freeform})
+        # Original agent wording still finds the complaint via its subcategory:
+        self.assertEqual(filtered_ids("Meter Complaint"), {c_meter})
 
 
 if __name__ == "__main__":

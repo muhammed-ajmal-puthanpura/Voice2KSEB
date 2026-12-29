@@ -10,6 +10,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterator
 
+from .category_map import map_complaint_category
 from .db_backend import DB_LOCK, is_mysql, open_db_conn, temp_unique_placeholder
 
 DDL = """
@@ -91,6 +92,7 @@ def init_db(db_path: Any) -> None:
         from .officer_db import init_officer_db
         init_mysql_schema_for_config(db_path)
         init_officer_db(db_path)
+        canonicalize_existing_complaint_categories(db_path)
         enrich_existing_complaint_descriptions(db_path)
         return
     p = Path(db_path)
@@ -101,6 +103,7 @@ def init_db(db_path: Any) -> None:
         # Officer dashboard tables, users, and additive column migrations on existing DBs:
         from .officer_db import init_officer_db
         init_officer_db(p)
+        canonicalize_existing_complaint_categories(p)
         enrich_existing_complaint_descriptions(p)
 
 
@@ -260,6 +263,34 @@ def build_stored_description(
     return f"{DESCRIPTION_DETAIL_MARKER} {details_line}"
 
 
+def canonicalize_existing_complaint_categories(db_path: Any) -> int:
+    """One-time-per-row migration for complaints stored under free-form agent
+    category names: map each to the ONE standard category (see category_map),
+    preserving the original wording as the subcategory when none is set.
+    Idempotent (standard categories map to themselves). Returns rows updated."""
+    updated = 0
+    with DB_LOCK:
+        with open_db(db_path) as conn:
+            try:
+                rows = conn.execute(
+                    "SELECT id, complaint_category, subcategory, description FROM complaints"
+                ).fetchall()
+            except Exception:
+                return 0
+            for row in rows:
+                cur_cat = _clean_str(row["complaint_category"] or "")
+                cur_sub = _clean_str(row["subcategory"] or "")
+                canonical = map_complaint_category(cur_cat, cur_sub, row["description"] or "")
+                if canonical and canonical != cur_cat:
+                    new_sub = cur_sub or cur_cat
+                    conn.execute(
+                        "UPDATE complaints SET complaint_category=?, subcategory=? WHERE id=?",
+                        (canonical, new_sub or None, row["id"]),
+                    )
+                    updated += 1
+    return updated
+
+
 def enrich_existing_complaint_descriptions(db_path: Any) -> int:
     """One-time-per-row backfill for complaints registered before stored
     descriptions carried the received details. Idempotent (marker-based):
@@ -320,6 +351,18 @@ def insert_complaint(db_path: Any, payload: dict[str, Any]) -> dict[str, Any]:
     Keeps the exact 2-field response Samvaad's agent expects: {"complaint_id": ..., "status": "registered"}.
     """
     fields = extract_complaint_fields(payload)
+    # Map the agent's free-form category to the ONE standard category; the
+    # agent's original wording is preserved as the subcategory (when empty):
+    _canonical_cat = map_complaint_category(
+        fields.get("complaint_category") or "",
+        fields.get("subcategory") or "",
+        fields.get("description") or "",
+    )
+    if _canonical_cat:
+        _orig_cat = _clean_str(fields.get("complaint_category") or "")
+        if _orig_cat and _orig_cat.lower() != _canonical_cat.lower() and not _clean_str(fields.get("subcategory") or ""):
+            fields["subcategory"] = _orig_cat
+        fields["complaint_category"] = _canonical_cat
     now = utc_now_iso()
     with DB_LOCK:
         with open_db(db_path) as conn:

@@ -1991,7 +1991,7 @@ async function quickTestConsumerComplaint(cn) {
   var box = document.getElementById("cheatResultBox");
   if (box) box.innerHTML = '<div class="cons-msg-box">Registering test complaint for consumer <b>' + esc(cn) + '</b> via <code class="cons-code-inline">POST /complaints</code>…</div>';
   try {
-    var cats = ["NO POWER", "LOW VOLTAGE", "METER BURNT", "Street light not working"];
+    var cats = ["NO POWER RELATED", "VOLTAGE RELATED", "METER RELATED", "STREETLIGHT RELATED"];
     var cat = cats[Math.floor(Math.random() * cats.length)];
     var res = await fetch("/complaints", {
       method: "POST",
