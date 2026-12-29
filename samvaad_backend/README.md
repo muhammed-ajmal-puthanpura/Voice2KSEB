@@ -417,6 +417,7 @@ Pass Samvaad's call identifier in your tool request as `call_id` (or `callId`). 
 - `POST /api/officer/logout` — invalidates current session token
 - `GET /api/officer/me` — current user + list of 6 section offices
 - `GET /api/officer/dashboard?scope=office&q=...&status=...&category=...&office_id=...` — list + filter + counts (office scoping always enforced for section officers)
+- The dashboard `categories` list always contains the full standard category list (the 19 official categories from the complaint mapping, e.g. `NO POWER RELATED`, `METER RELATED`, `STREETLIGHT RELATED`, plus common stored forms like `NO POWER`, `Meter Complaint`) merged with any other distinct categories already stored on complaints — so the category filter is complete even before complaints arrive, and free-form agent category names still appear. Selecting an official category also matches its stored subcategory-style values (e.g. `METER RELATED` matches `METER BURNT` and `Meter Complaint`).
 - `GET /api/officer/complaints/{complaint_id}` — detail, linked call transcript, related complaints from same consumer/phone, status history
 - `POST /api/officer/complaints/{complaint_id}/update` — body keys: `status` (`registered`/`assigned`/`in_progress`/`resolved`/`closed`), `assigned_to_name`, `remark`, `section_office_id` (1..6; `0` unassign allowed for `admin` only)
 - `GET /api/officer/maintenance?section_id=&status=&q=&area=&date=&limit=` — list maintenance (officers: own section only; `admin`: all sections, filterable)

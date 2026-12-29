@@ -28,6 +28,87 @@ ALLOWED_STATUSES: dict[str, str] = {
     "cancelled": "Cancelled",
 }
 
+# Standard categories always offered in the dashboard category filter, even when
+# no complaint with that category exists yet. First the 19 official categories
+# from Voice2KSEB_Complaint_Mapping.xlsx (same taxonomy the legacy platform uses),
+# then the common subcategory-style values the voice agent / sample flows store in
+# complaint_category. Any further distinct values already present in the DB (the
+# agent sends free-form names like "Meter Complaint") are merged in by
+# list_for_officer, so the filter never hides a category that exists on a complaint.
+STANDARD_CATEGORIES: list[str] = [
+    "NO POWER RELATED",
+    "LINE RELATED",
+    "POLE RELATED",
+    "TRANSFORMER RELATED",
+    "SERVICE WIRE RELATED",
+    "VOLTAGE RELATED",
+    "FREQUENT INTERRUPTION",
+    "METER RELATED",
+    "STREETLIGHT RELATED",
+    "ACCIDENT/EMERGENCY RELATED",
+    "HAZARD/ACCIDENT RELATED",
+    "BILLING RELATED",
+    "SERVICE AT DOORSTEPS",
+    "NEW CONNECTION AT DOORSTEPS",
+    "DATA CORRECTION",
+    "SOLAR RELATED",
+    "GRIEVANCE ON SERVICE REQUEST",
+    "THEFT RELATED",
+    "MISCONDUCT BY EMPLOYEES",
+    # Common stored forms (agent/sample/tester values):
+    "NO POWER",
+    "NO POWER SINGLE PHASE",
+    "LOW VOLTAGE",
+    "VOLTAGE FLUCTUATION",
+    "FREQUENT SUPPLY INTERRUPTION",
+    "LINE LOW LYING",
+    "POLE LEANING /SLANTED",
+    "METER BURNT",
+    "Meter Complaint",
+    "Meter Fault",
+    "Street light not working",
+    "BILLING - Excess bill",
+]
+
+# Official category -> keywords matching the subcategory-style values actually
+# stored on complaints (e.g. "METER RELATED" must match "METER BURNT" /
+# "Meter Complaint", which a plain LIKE on the official name would miss).
+_OFFICIAL_CATEGORY_KEYWORDS: dict[str, tuple[str, ...]] = {
+    "NO POWER RELATED": ("NO POWER",),
+    "LINE RELATED": ("LINE",),
+    "POLE RELATED": ("POLE",),
+    "TRANSFORMER RELATED": ("TRANSFORMER",),
+    "SERVICE WIRE RELATED": ("SERVICE WIRE",),
+    "VOLTAGE RELATED": ("VOLTAGE",),
+    "FREQUENT INTERRUPTION": ("FREQUENT",),
+    "FREQUENT INTERRRUPTION": ("FREQUENT",),  # spelling used in the mapping workbook
+    "METER RELATED": ("METER",),
+    "STREETLIGHT RELATED": ("STREET%LIGHT",),
+    "ACCIDENT/EMERGENCY RELATED": ("ACCIDENT", "EMERGENCY"),
+    "HAZARD/ACCIDENT RELATED": ("HAZARD", "ACCIDENT"),
+    "BILLING RELATED": ("BILL",),
+    "SERVICE AT DOORSTEPS": ("DOORSTEP",),
+    "NEW CONNECTION AT DOORSTEPS": ("NEW CONNECTION",),
+    "DATA CORRECTION": ("DATA CORRECTION",),
+    "SOLAR RELATED": ("SOLAR",),
+    "GRIEVANCE ON SERVICE REQUEST": ("GRIEVANCE",),
+    "THEFT RELATED": ("THEFT",),
+    "MISCONDUCT BY EMPLOYEES": ("MISCONDUCT",),
+}
+
+
+def _category_like_patterns(category: str) -> list[str]:
+    """LIKE patterns for a category filter value: the value itself (matches stored
+    category/subcategory names) plus, for official categories, the keywords of
+    the subcategory-style values stored under them."""
+    patterns = [f"%{category}%"]
+    for kw in _OFFICIAL_CATEGORY_KEYWORDS.get(str(category).strip().upper(), ()):
+        pat = f"%{kw}%"
+        if pat not in patterns:
+            patterns.append(pat)
+    return patterns
+
+
 # Specific area/locality names -> section office (English + Malayalam + common spelling variants).
 # Checked FIRST so locality names like Dharmadam, Logeshwaram, Pinarayi win over generic "Thalassery".
 SPECIFIC_AREA_KEYWORDS: dict[int, list[str]] = {
@@ -449,9 +530,11 @@ def list_for_officer(
         where.append("c.status=?")
         params.append(status)
     if category and category != "all":
-        where.append("(c.complaint_category LIKE ? OR c.subcategory LIKE ?)")
-        like_cat = f"%{category}%"
-        params.extend([like_cat, like_cat])
+        _cat_ors: list[str] = []
+        for _pat in _category_like_patterns(str(category)):
+            _cat_ors.append("(c.complaint_category LIKE ? OR c.subcategory LIKE ?)")
+            params.extend([_pat, _pat])
+        where.append("(" + " OR ".join(_cat_ors) + ")")
     q_clean = (q or "").strip()
     if q_clean:
         like_q = f"%{q_clean}%"
@@ -500,7 +583,16 @@ def list_for_officer(
         if cat_where:
             cat_sql += " WHERE " + " AND ".join(cat_where)
         cat_sql += " ORDER BY c.complaint_category"
-        categories = [r[0] for r in conn.execute(cat_sql, cat_params).fetchall() if r[0]]
+        db_categories = [r[0] for r in conn.execute(cat_sql, cat_params).fetchall() if r[0]]
+        # Always offer the full standard list; append any DB-only categories
+        # (free-form agent names) so every stored category remains filterable:
+        categories = list(STANDARD_CATEGORIES)
+        _seen_cats = {c.strip().lower() for c in categories}
+        for _c in db_categories:
+            _cs = str(_c).strip()
+            if _cs and _cs.lower() not in _seen_cats:
+                categories.append(_cs)
+                _seen_cats.add(_cs.lower())
 
         # Lightweight sidebar badge counters (always scoped to what this officer is allowed to see):
         my_param = int(my_office) if my_office is not None else -1

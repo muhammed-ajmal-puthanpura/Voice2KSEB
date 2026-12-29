@@ -21,6 +21,7 @@ import urllib.request
 from pathlib import Path
 
 from samvaad_backend.db import DDL as BASE_DDL
+from samvaad_backend.officer_db import STANDARD_CATEGORIES
 from samvaad_backend.server import create_backend_server
 
 
@@ -372,6 +373,64 @@ class OfficerDashboardTests(unittest.TestCase):
             jsf.write_text(m.group(1), encoding="utf-8")
             r = subprocess.run(["node", "--check", str(jsf)], capture_output=True, text=True)
             self.assertEqual(r.returncode, 0, r.stderr)
+
+
+    def test_12_category_filter_lists_standard_categories_plus_db_categories(self):
+        tok = self.login("admin")
+
+        # Even with zero complaints, the filter offers the full standard list:
+        st, r = self.req("GET", "/api/officer/dashboard", token=tok)
+        self.assertEqual(st, 200, r)
+        for cat in STANDARD_CATEGORIES:
+            self.assertIn(cat, r["categories"])
+        self.assertIn("NO POWER RELATED", r["categories"])
+        self.assertIn("STREETLIGHT RELATED", r["categories"])
+        self.assertIn("MISCONDUCT BY EMPLOYEES", r["categories"])
+
+        c_meter = self.new_complaint(
+            consumer_number="6000100004", complaint_category="Meter Complaint",
+            description="Meter box not working", location="Palayam",
+        )
+        c_burnt = self.new_complaint(
+            consumer_number="6000100005", complaint_category="METER BURNT",
+            description="Meter burnt smell", location="Logeshwaram",
+        )
+        c_power = self.new_complaint(
+            consumer_number="6000100001", complaint_category="NO POWER",
+            description="No current", location="Logeshwaram junction",
+        )
+        c_street = self.new_complaint(
+            complaint_category="Street light not working",
+            description="Light off", location="Dharmadam beach road, opposite school gate",
+            contact_number="9000000001",
+        )
+        c_freeform = self.new_complaint(
+            consumer_number="6000100007", complaint_category="Transformer Sound Strange",
+            description="Unusual humming sound", location="Neerkunnam",
+        )
+
+        # DB-only free-form agent categories are merged into the filter list too:
+        st, r = self.req("GET", "/api/officer/dashboard", token=tok)
+        self.assertEqual(st, 200, r)
+        self.assertIn("Transformer Sound Strange", r["categories"])
+        self.assertIn("Meter Complaint", r["categories"])
+
+        def filtered_ids(category):
+            st, rr = self.req("GET", "/api/officer/dashboard?" + urllib.parse.urlencode({"category": category}), token=tok)
+            self.assertEqual(st, 200, rr)
+            return {c["complaint_id"] for c in rr["complaints"]}
+
+        # Official category names match the subcategory-style values stored on complaints:
+        meter_ids = filtered_ids("METER RELATED")
+        self.assertIn(c_meter, meter_ids)
+        self.assertIn(c_burnt, meter_ids)
+        self.assertNotIn(c_power, meter_ids)
+
+        self.assertIn(c_power, filtered_ids("NO POWER RELATED"))
+        self.assertIn(c_power, filtered_ids("NO POWER"))
+        self.assertIn(c_street, filtered_ids("STREETLIGHT RELATED"))
+        self.assertIn(c_street, filtered_ids("Street light not working"))
+        self.assertEqual(filtered_ids("Transformer Sound Strange"), {c_freeform})
 
 
 if __name__ == "__main__":
