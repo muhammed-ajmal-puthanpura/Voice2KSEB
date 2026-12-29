@@ -28,6 +28,7 @@ from samvaad_backend.fuzzy_match import (
     fuzzy_threshold,
     normalize_name,
 )
+from samvaad_backend.duplicate_db import location_match
 from samvaad_backend.server import create_backend_server
 
 
@@ -57,6 +58,27 @@ class FuzzyUnitTests(unittest.TestCase):
         self.assertLess(area_fuzzy_ratio("Logeshwaram", "Neerkunnam"), 80)
         # Whole-string ratio alone is not used for area filters (parts/tokens are):
         self.assertLess(fuzzy_ratio("Lokeshwaram", "Logeshwaram, Thalassery North"), 80)
+
+    def test_02b_duplicate_location_match_uses_token_fuzzy(self):
+        # Double-letter variant inside a longer stored location: whole strings are
+        # dissimilar (~55) but the fuzzy token pair is >=80 -> strong for outages:
+        lvl, _score, shared = location_match("Pinnarayi", "Pinarayi temple road", "outage")
+        self.assertEqual(lvl, "strong")
+        self.assertTrue(shared)
+        # Dropped-letter variant:
+        self.assertEqual(location_match("Logeswaram", "Logeshwaram", "outage")[0], "strong")
+        # Different nearby locality stays below threshold -> no match:
+        self.assertEqual(location_match("Neerkunnam temple road", "Logeshwaram junction", "outage")[0], "none")
+        self.assertEqual(location_match("Kadirur", "Keezhallur", "outage")[0], "none")
+        # Generic-only overlap stays uncertain (never suppresses on its own):
+        self.assertEqual(location_match("Thalassery North, Palayam", "Thalassery", "outage")[0], "possible")
+        # Street lights: same light with a misheard locality matches, a different
+        # light in the same locality still does not merge:
+        self.assertEqual(location_match("Pinnarayi temple road", "Pinarayi temple road", "streetlight")[0], "strong")
+        self.assertEqual(
+            location_match("Dharmadam school junction", "Dharmadam beach road, opposite school gate", "streetlight")[0],
+            "possible",
+        )
 
 
 class FuzzyEndpointTests(unittest.TestCase):
@@ -171,6 +193,32 @@ class FuzzyEndpointTests(unittest.TestCase):
         })
         self.assertEqual(st, 200, r)
         self.assertFalse(r["is_duplicate"], r)
+
+    def test_07_duplicate_check_token_fuzzy_beyond_fold(self):
+        # Stored with single 'n'; caller says double 'n' — not a fold pair, the
+        # >=80 token similarity must catch it in both the check tool AND the
+        # registration guard (POST /complaints returns the existing ref, no new row):
+        st, reg = self.req("POST", "/complaints", {
+            "complaint_category": "NO POWER", "location": "Pinarayi temple road",
+            "description": "No power since morning",
+        })
+        self.assertEqual(st, 200, reg)
+
+        st, r = self.req("POST", "/complaints/duplicate-check", {
+            "location": "Pinnarayi", "complaint_category": "NO POWER",
+        })
+        self.assertEqual(st, 200, r)
+        self.assertTrue(r["is_duplicate"], r)
+        self.assertEqual(r["scenario"], "A")
+        self.assertEqual(r["existing_complaint_id"], reg["complaint_id"])
+
+        # Registration guard: same misheard variant, no consumer number -> existing ref:
+        st, reg2 = self.req("POST", "/complaints", {
+            "complaint_category": "NO POWER", "location": "Pinnarayi",
+            "description": "Still no power",
+        })
+        self.assertEqual(st, 200, reg2)
+        self.assertEqual(reg2["complaint_id"], reg["complaint_id"])
 
 
 if __name__ == "__main__":

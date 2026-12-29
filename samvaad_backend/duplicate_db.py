@@ -24,7 +24,10 @@ Decision matrix (strong location+category match):
 - Uncertain (weak/generic location overlap only)
      -> ask for exact location + nearby landmark and re-check; never suppress on this.
 
-Category matching:
+Category matching (location is fuzzy: normalize -> phonetic fold -> token-level
+similarity >=80, backstopped by whole-string/area similarity — a caller saying
+"Pinnarayi" matches a stored "Pinarayi temple road", while a different nearby
+locality stays below threshold and vague generic overlaps stay "uncertain"):
 - Area outage group (no power/outage/supply interruption/...): locality-level match —
   one shared distinctive locality token with decent overlap is enough.
 - Street-light group: exact-location match required (containment or high overlap) so
@@ -45,7 +48,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from .db_backend import DB_LOCK, clean_str, open_db_conn
-from .fuzzy_match import fold_name, fuzzy_ratio
+from .fuzzy_match import area_fuzzy_ratio, fold_name, fuzzy_ratio, fuzzy_threshold
 
 DEFAULT_WINDOW_HOURS = 6.0
 
@@ -172,37 +175,97 @@ def _is_distinctive(token: str) -> bool:
     return len(token) >= 3
 
 
+def _fuzzy_token_pairs(
+    new_tokens: list[str], old_tokens: list[str],
+    new_set: set[str], old_set: set[str], threshold: float,
+) -> list[tuple[float, str, str]]:
+    """Greedy 1-to-1 fuzzy token matches between two locations.
+
+    Tokens are the raw `_tokens()` output (unfolded); similarity is
+    `fuzzy_match.fuzzy_ratio` (normalize + phonetic fold on BOTH sides, 0-100).
+    Only tokens with no exact folded match participate, folded length must be
+    >= 4 (short fragments match too easily by accident), and tokens containing
+    digits never fuzzy-match (house/consumer-number-like fragments must be exact).
+    Returns [(ratio, new_folded, old_folded), ...] best-first, each token used once.
+    """
+    candidates: list[tuple[float, str, str]] = []
+    for nt in dict.fromkeys(new_tokens):
+        nf = fold_name(nt)
+        if nf in old_set or len(nf) < 4 or any(ch.isdigit() for ch in nf):
+            continue
+        for ot in dict.fromkeys(old_tokens):
+            of = fold_name(ot)
+            if of in new_set or len(of) < 4 or any(ch.isdigit() for ch in of):
+                continue
+            r = fuzzy_ratio(nt, ot)
+            if r >= threshold:
+                candidates.append((r, nf, of))
+    candidates.sort(key=lambda x: -x[0])
+    used_new: set[str] = set()
+    used_old: set[str] = set()
+    pairs: list[tuple[float, str, str]] = []
+    for r, nf, of in candidates:
+        if nf in used_new or of in used_old:
+            continue
+        used_new.add(nf)
+        used_old.add(of)
+        pairs.append((r, nf, of))
+    return pairs
+
+
 def location_match(new_location: Any, existing_location: Any, group: str) -> tuple[str, float, list[str]]:
     """Compare two location strings. Returns (level, score, shared_distinctive_tokens)
     where level is 'strong' | 'possible' | 'none'.
 
-    Tokens are phonetically folded on both sides first (k/g, t/d, p/b, ch/j, s/sh,
-    zh/l), so caller-spoken variants like "Lokeshwaram" match stored "Logeshwaram".
-    A whole-string fuzzy ratio (>=85, or >=90 for street lights) acts as backstop.
+    Fuzzy matching (same helper as the maintenance / consumer-lookup area filters):
+    both sides are normalized and phonetically folded (k/g, t/d, p/b, ch/j, s/sh,
+    zh/l), so "Lokeshwaram" matches "Logeshwaram". Tokens that still differ are
+    paired greedily at >=80% folded similarity (`SAMVAAD_FUZZY_AREA_THRESHOLD`,
+    clamped 75-95) — so "Pinnarayi" matches stored "Pinarayi temple road" even
+    though the whole strings are dissimilar. Backstops: whole-string similarity
+    >=85 (>=90 for street lights), and area similarity >=80 when a distinctive
+    token is shared. Generic-only overlaps (e.g. just "Thalassery") never upgrade
+    to 'strong' — they stay 'possible' so the agent asks for an exact landmark.
     """
     new_whole = fold_name(new_location)
     old_whole = fold_name(existing_location)
     if not new_whole or not old_whole:
         return "none", 0.0, []
-    new_set = {fold_name(tok) for tok in _tokens(new_location)}
-    old_set = {fold_name(tok) for tok in _tokens(existing_location)}
+    new_tokens = _tokens(new_location)
+    old_tokens = _tokens(existing_location)
+    new_set = {fold_name(tok) for tok in new_tokens}
+    old_set = {fold_name(tok) for tok in old_tokens}
     if not new_set or not old_set:
         return "none", 0.0, []
-    inter = new_set & old_set
-    if not inter:
-        # No folded token overlap at all — whole-string fuzzy is the only backstop:
-        wr = fuzzy_ratio(new_location, existing_location)
-        thr = 90.0 if group == "streetlight" else 85.0
-        if wr >= thr:
-            return "strong", wr / 100.0, []
-        return "none", 0.0, []
-    overlap = len(inter) / float(min(len(new_set), len(old_set)))
-    jaccard = len(inter) / float(len(new_set | old_set)) if (new_set | old_set) else 0.0
-    shared_distinctive = sorted(tok for tok in inter if _is_distinctive(tok))
-    containment = new_set <= old_set or old_set <= new_set
 
     if new_whole == old_whole:
-        return "strong", 1.0, shared_distinctive
+        shared = sorted(tok for tok in (new_set & old_set) if _is_distinctive(tok))
+        return "strong", 1.0, shared
+
+    # Exact folded-token overlap + fuzzy token pairs for the leftovers:
+    inter = new_set & old_set
+    pairs = _fuzzy_token_pairs(new_tokens, old_tokens, new_set, old_set, fuzzy_threshold())
+    matched_new = inter | {nf for _, nf, _of in pairs}
+    matched_old = inter | {of for _, _nf, of in pairs}
+    matched_count = len(matched_new)  # 1-to-1 pairs, so == len(matched_old)
+
+    whole_thr = 90.0 if group == "streetlight" else 85.0
+    wr = fuzzy_ratio(new_location, existing_location)
+    if matched_count == 0:
+        # No exact or fuzzy token overlap at all — whole-string fuzzy is the only backstop:
+        if wr >= whole_thr:
+            return "strong", wr / 100.0, []
+        return "none", 0.0, []
+
+    overlap = matched_count / float(min(len(new_set), len(old_set)))
+    union_size = len(new_set) + len(old_set) - matched_count
+    jaccard = matched_count / float(union_size) if union_size else 0.0
+    shared_distinctive = sorted(
+        {tok for tok in inter if _is_distinctive(tok)}
+        | {of for _r, nf, of in pairs if _is_distinctive(nf) and _is_distinctive(of)}
+    )
+    # Containment now counts fuzzy matches too: every token on one side matched.
+    containment = matched_new == new_set or matched_old == old_set
 
     if group == "streetlight":
         # Exact street-light location required — different lights in the same
@@ -215,7 +278,7 @@ def location_match(new_location: Any, existing_location: Any, group: str) -> tup
             return "strong", overlap, shared_distinctive
         level, score = ("possible", overlap) if (overlap >= 0.34 or shared_distinctive) else ("none", overlap)
     elif group == "outage":
-        # Area-level: a shared distinctive locality token + reasonable overlap.
+        # Area-level: a shared distinctive locality token with decent overlap.
         if shared_distinctive and (overlap >= 0.34 or containment):
             return "strong", overlap, shared_distinctive
         level, score = "possible", overlap
@@ -227,12 +290,16 @@ def location_match(new_location: Any, existing_location: Any, group: str) -> tup
             return "strong", overlap, shared_distinctive
         level, score = ("possible", overlap) if (overlap >= 0.34 or shared_distinctive) else ("none", overlap)
 
-    # Fuzzy backstop: whole folded strings are near-identical even though token
-    # overlap rules above did not fire (e.g. one merged/misheard locality word).
-    wr = fuzzy_ratio(new_location, existing_location)
-    thr = 90.0 if group == "streetlight" else 85.0
-    if wr >= thr:
+    # Fuzzy backstops (same thresholds as the maintenance area filter):
+    if wr >= whole_thr:
         return "strong", wr / 100.0, shared_distinctive
+    if group != "streetlight":
+        # Area similarity compares whole/comma-part/token forms, so a misheard
+        # locality inside a longer stored address still matches. The distinctive
+        # guard keeps generic-only places (Thalassery etc.) at 'possible'.
+        ar = area_fuzzy_ratio(new_location, existing_location)
+        if ar >= fuzzy_threshold() and shared_distinctive:
+            return "strong", max(score, ar / 100.0), shared_distinctive
     return level, score, shared_distinctive
 
 def collect_location_text(data: dict[str, Any]) -> str:
