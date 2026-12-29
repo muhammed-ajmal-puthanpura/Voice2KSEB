@@ -69,32 +69,32 @@ GENERIC_AREA_KEYWORDS: dict[int, list[str]] = {
 
 DEMO_SECTION_OFFICES: list[dict[str, Any]] = [
     {
-        "id": 1, "code": "SEC-01", "name": "Thalassery North Demo Section", "username": "sec1",
+        "id": 1, "code": "SEC-01", "name": "Thalassery North Section", "username": "sec1",
         "area_text": "Thalassery North, Logeshwaram, Neerkunnam, Palayam",
         "keywords": list(SPECIFIC_AREA_KEYWORDS[1]),
     },
     {
-        "id": 2, "code": "SEC-02", "name": "Thalassery South Demo Section", "username": "sec2",
+        "id": 2, "code": "SEC-02", "name": "Thalassery South Section", "username": "sec2",
         "area_text": "Thalassery South, Dharmadam, Chokli Road, Pokkunnu",
         "keywords": list(SPECIFIC_AREA_KEYWORDS[2]),
     },
     {
-        "id": 3, "code": "SEC-03", "name": "Tellicherry Seaport Demo Section", "username": "sec3",
+        "id": 3, "code": "SEC-03", "name": "Tellicherry Seaport Section", "username": "sec3",
         "area_text": "Tellicherry / Thalassery Town, Beach Road, Fort Road, Seaport",
         "keywords": list(SPECIFIC_AREA_KEYWORDS[3]) + list(GENERIC_AREA_KEYWORDS[3]),
     },
     {
-        "id": 4, "code": "SEC-04", "name": "Anjarakandy Demo Section", "username": "sec4",
+        "id": 4, "code": "SEC-04", "name": "Anjarakandy Section", "username": "sec4",
         "area_text": "Anjarakandy, Kannavam, Mambalam",
         "keywords": list(SPECIFIC_AREA_KEYWORDS[4]),
     },
     {
-        "id": 5, "code": "SEC-05", "name": "Pinarayi Demo Section", "username": "sec5",
+        "id": 5, "code": "SEC-05", "name": "Pinarayi Section", "username": "sec5",
         "area_text": "Pinarayi, Keezhallur, Kadirur",
         "keywords": list(SPECIFIC_AREA_KEYWORDS[5]),
     },
     {
-        "id": 6, "code": "SEC-06", "name": "Peravoor Demo Section", "username": "sec6",
+        "id": 6, "code": "SEC-06", "name": "Peravoor Section", "username": "sec6",
         "area_text": "Peravoor, Kanichar Road, Koottupuzha Road",
         "keywords": list(SPECIFIC_AREA_KEYWORDS[6]),
     },
@@ -217,14 +217,31 @@ def init_officer_db(db_path: Any) -> None:
 
             conn.execute(
                 "INSERT OR IGNORE INTO officer_users (username, password_hash, full_name, role, section_office_id, active) VALUES (?,?,?,?,NULL,1)",
-                ("admin", _hash_password("admin123"), "Supervising Officer (All Sections - Demo)", "super_admin"),
+                ("admin", _hash_password("admin123"), "Supervising Officer (All Sections)", "super_admin"),
             )
             for o in DEMO_SECTION_OFFICES:
-                full_name = f"Section Officer — {o['name'].replace(' Demo Section', '')} (Demo)"
+                full_name = f"Section Officer — {o['name'].replace(' Section', '')}"
                 conn.execute(
                     "INSERT OR IGNORE INTO officer_users (username, password_hash, full_name, role, section_office_id, active) VALUES (?,?,?,?,?,1)",
                     (o["username"], _hash_password("kseb123"), full_name, "section_officer", o["id"]),
                 )
+            # Real-name migration for existing databases: seeded section offices /
+            # officer logins still labelled "Demo" (seeded before the rename) get
+            # their real names. Only touches rows still containing "demo", so any
+            # name edited manually in the DB is preserved:
+            _office_names = {o["id"]: o["name"] for o in DEMO_SECTION_OFFICES}
+            for _r in conn.execute("SELECT id, name FROM section_offices").fetchall():
+                _oid = int(_r["id"])
+                if _oid in _office_names and "demo" in str(_r["name"] or "").lower():
+                    conn.execute("UPDATE section_offices SET name=? WHERE id=?", (_office_names[_oid], _oid))
+            _expected_users = {"admin": "Supervising Officer (All Sections)"}
+            for _o in DEMO_SECTION_OFFICES:
+                _expected_users[_o["username"]] = f"Section Officer \u2014 {_office_names[_o['id']].replace(' Section', '')}"
+            for _r in conn.execute("SELECT username, full_name FROM officer_users").fetchall():
+                _uname = str(_r["username"] or "")
+                if _uname in _expected_users and "demo" in str(_r["full_name"] or "").lower():
+                    conn.execute("UPDATE officer_users SET full_name=? WHERE username=?", (_expected_users[_uname], _uname))
+
             # Clean expired sessions opportunistically:
             conn.execute("DELETE FROM officer_sessions WHERE expires_at < ?", (int(time.time()),))
             seed_demo_consumers(conn)

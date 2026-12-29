@@ -809,7 +809,7 @@ function esc(s) {
 function safeJs(s) { return esc(String(s == null ? "" : s).replace(/\\/g, "").replace(/'/g, "")); }
 
 function cleanOfficeName(name) {
-  return String(name || "").replace(/\s*Demo Section\s*$/i, "").trim();
+  return String(name || "").replace(/\s*(Demo\s+)?Section\s*$/i, "").trim();
 }
 function officeCode(o) {
   if (o && o.code) return o.code;
@@ -909,7 +909,7 @@ function renderQuickLogins() {
   var h = '<button type="button" class="quick-card admin-card" onclick="quickLogin(\'admin\',\'admin123\')">' +
     '<div class="q-ico" style="width:38px;height:38px;background:#1d4ed8;color:#fff">' + icon("shield", 19) + '</div>' +
     '<div style="flex:1"><div class="q-title" style="font-size:13.5px">Supervising Officer · All Offices</div>' +
-    '<div class="q-sub">All 6 demo section offices · Cross-office reassignment</div></div>' +
+    '<div class="q-sub">All 6 section offices · Cross-office reassignment</div></div>' +
     '<div class="q-sub mono" style="font-weight:700;color:#1d4ed8;background:#dbeafe;padding:3px 8px;border-radius:6px">admin</div></button>';
   h += '<div class="quick-grid">';
   for (var i = 0; i < QUICK_ACCOUNTS.length; i++) {
@@ -1194,7 +1194,7 @@ function renderPageHeading() {
   if (isSuper) {
     if (App.scope === "unassigned") {
       title = "Unassigned Pool";
-      sub = "Complaints not yet mapped to a section office — assign them to one of the 6 demo section offices.";
+      sub = "Complaints not yet mapped to a section office — assign them to one of the 6 section offices.";
       crumb = "Unassigned Pool";
     } else if (App.officeId) {
       var found = (App.offices || []).filter(function (x) { return String(x.id) === String(App.officeId); })[0];
@@ -1203,7 +1203,7 @@ function renderPageHeading() {
       crumb = found ? cleanOfficeName(found.name) : "Section Office";
     } else {
       title = "All Section Offices";
-      sub = "Overview of complaints across all 6 demo section offices. Search or filter below to find specific tickets.";
+      sub = "Overview of complaints across all 6 section offices. Search or filter below to find specific tickets.";
       crumb = "All Complaints";
     }
   } else {
@@ -1924,9 +1924,9 @@ function renderConsumersView() {
       '<div id="consValidateResult"></div>' +
     '</div></details>';
 
-  // Collapsed by default: simple compact demo numbers reference (only actual DB demo rows, no 60 chip buttons)
+  // Collapsed by default: simple compact consumer numbers reference (only actual DB rows, no 60 chip buttons)
   h += '<details class="cons-ext-card cons-collapse">' +
-    '<summary><span>Demo consumer numbers</span><span class="cons-sub-hint">Seeded demo reference (not official KSEB data)</span></summary>' +
+    '<summary><span>Consumer numbers</span><span class="cons-sub-hint">Seeded reference numbers</span></summary>' +
     '<div class="cons-collapse-body"><div id="cheatSheetBody" class="muted" style="font-size:12.5px">Loading…</div></div></details>';
 
   wrap.innerHTML = h;
@@ -1958,7 +1958,7 @@ function renderCheatSheet() {
   var myOffice = App.user ? Number(App.user.section_office_id || 0) : 0;
   var items = (consState.items || []).filter(function (r) { return isSuper || Number(r.section_office_id) === myOffice; });
   if (!items.length) {
-    el.innerHTML = '<div>No demo consumers loaded yet (demo rows appear here once added).</div>';
+    el.innerHTML = '<div>No consumers loaded yet.</div>';
     return;
   }
   var byOffice = {};
@@ -2049,9 +2049,9 @@ function copyAllDemoNumbers(btn) {
   }
   var txt = lines.join("\n");
   if (navigator.clipboard && navigator.clipboard.writeText) {
-    navigator.clipboard.writeText(txt).then(function () { toast("60 demo consumer numbers copied to clipboard.", "success"); }).catch(function () { toast(txt.slice(0, 60) + "…", "info"); });
+    navigator.clipboard.writeText(txt).then(function () { toast("60 consumer numbers copied to clipboard.", "success"); }).catch(function () { toast(txt.slice(0, 60) + "…", "info"); });
   } else {
-    toast("Demo numbers start 6000100001 (SEC-01) through 6000600010 (SEC-06).", "info");
+    toast("Consumer numbers start 6000100001 (SEC-01) through 6000600010 (SEC-06).", "info");
   }
 }
 

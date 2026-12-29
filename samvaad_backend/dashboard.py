@@ -174,12 +174,12 @@ async function postJson(path, payload) {
 }
 
 var DEMO_ROUTE_SAMPLES = [
-  { cn: "6000100001", loc: "Logeshwaram, Thalassery North", label: "SEC-01 Thalassery North (login: sec1 / kseb123)" },
-  { cn: "6000200001", loc: "Dharmadam, Thalassery South", label: "SEC-02 Thalassery South (login: sec2 / kseb123)" },
-  { cn: "6000300001", loc: "Fort Road, Tellicherry Town", label: "SEC-03 Tellicherry Seaport (login: sec3 / kseb123)" },
-  { cn: "6000400001", loc: "Anjarakandy market road", label: "SEC-04 Anjarakandy (login: sec4 / kseb123)" },
-  { cn: "6000500001", loc: "Pinarayi panchayat road", label: "SEC-05 Pinarayi (login: sec5 / kseb123)" },
-  { cn: "6000600001", loc: "Kanichar Road, Peravoor", label: "SEC-06 Peravoor (login: sec6 / kseb123)" }
+  { cn: "6000100001", name: "Sajeev Kumar K.", loc: "Logeshwaram, Thalassery North", label: "SEC-01 Thalassery North (login: sec1 / kseb123)" },
+  { cn: "6000200001", name: "Suresh Babu K.", loc: "Dharmadam, Thalassery South", label: "SEC-02 Thalassery South (login: sec2 / kseb123)" },
+  { cn: "6000300001", name: "Prakashan P.", loc: "Fort Road, Tellicherry Town", label: "SEC-03 Tellicherry Seaport (login: sec3 / kseb123)" },
+  { cn: "6000400001", name: "Baburaj K.V.", loc: "Anjarakandy market road", label: "SEC-04 Anjarakandy (login: sec4 / kseb123)" },
+  { cn: "6000500001", name: "Vijesh Kumar K.", loc: "Pinarayi panchayat road", label: "SEC-05 Pinarayi (login: sec5 / kseb123)" },
+  { cn: "6000600001", name: "Thomas George", loc: "Kanichar Road, Peravoor", label: "SEC-06 Peravoor (login: sec6 / kseb123)" }
 ];
 
 async function sendTestComplaint() {
@@ -192,7 +192,7 @@ async function sendTestComplaint() {
     complaint_category: cat,
     description: "Test call complaint from " + pick.loc + ": caller reported " + cat.toLowerCase() + ".",
     contact_number: "9" + String(Math.floor(100000000 + Math.random() * 899999999)),
-    caller_name: "Demo Caller",
+    caller_name: pick.name || "Caller",
     location: pick.loc
   };
   if (!payload.consumer_number) delete payload.consumer_number;

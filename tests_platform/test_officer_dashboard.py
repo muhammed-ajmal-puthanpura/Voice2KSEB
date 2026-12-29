@@ -191,7 +191,7 @@ class OfficerDashboardTests(unittest.TestCase):
         st2, r2 = self.req("POST", f"/api/officer/complaints/{cid}/update", {"status": "assigned", "assigned_to_name": "LI Suresh"}, token=t_sec2)
         self.assertEqual(st2, 200)
         self.assertEqual(r2["complaint"]["section_office_id"], 2)
-        self.assertEqual(r2["complaint"]["section_office_name"], "Thalassery South Demo Section")
+        self.assertEqual(r2["complaint"]["section_office_name"], "Thalassery South Section")
 
         # It now appears under sec2's My Office list, and NOT under unassigned:
         st, my = self.req("GET", "/api/officer/dashboard", token=t_sec2)

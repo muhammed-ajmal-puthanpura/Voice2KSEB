@@ -43,7 +43,34 @@ CREATE TABLE IF NOT EXISTS consumers (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
 """
 
-# Per-office demo consumer areas (aligned with DEMO_SECTION_OFFICES in officer_db.py).
+# Per-office seeded consumer names — realistic Kerala names for the 60 seeded
+# consumers (10 per section office, seq 1..10). Numbers, areas and phones are
+# unchanged; only the display names are real names instead of "Demo Consumer X-YY".
+SEEDED_CONSUMER_NAMES: dict[int, list[str]] = {
+    1: ["Sajeev Kumar K.", "Fathima Suhara P.", "Rajesh Kumar V.", "Sunitha Devi M.", "Abdul Rasheed T.",
+        "Manoj Kumar N.", "Priya Lakshmi S.", "Muhammed Shafi K.", "Anitha Kumari R.", "Vinod Kumar P."],
+    2: ["Suresh Babu K.", "Naseema Beevi A.", "Deepak Raj M.", "Rema Devi P.", "Ibrahim Kutty H.",
+        "Santosh Kumar V.", "Jayasree N.", "Riyaz Ahmed S.", "Mini Thomas G.", "Anil Kumar C."],
+    3: ["Prakashan P.", "Safiya Beegum K.", "Haridasan T.", "Latha Kumari V.", "Muhammed Ashraf M.",
+        "Geetha Devi R.", "Ajith Kumar N.", "Khadija Beevi S.", "Raveendran K.", "Sruthi Mohan P."],
+    4: ["Baburaj K.V.", "Amina P.", "Vijayan P.", "Sindhu R.", "Salim T.",
+        "Prasanna Kumari N.", "Joseph Mathew", "Sharmila Beevi A.", "Saji Kumar M.", "Divya Suresh"],
+    5: ["Vijesh Kumar K.", "Ranjini P.", "Suresh Kumar A.", "Biju Thomas", "Shamna P.",
+        "Ramesh Babu N.", "Kavitha Ravi", "Faizal Rahman K.", "Anupama S.", "Praveesh Kumar M."],
+    6: ["Thomas George", "Jessy Mathew", "Shaji Joseph", "Mercy Thomas", "Binu Kurian",
+        "Ani Joseph", "Reji Thomas", "Saly George", "Jomon K. Mathew", "Anju Thomas"],
+}
+
+
+def seeded_consumer_name(office_id: int, seq: int) -> str:
+    """Real seeded consumer name for (office, seq), e.g. (5, 3) -> 'Suresh Kumar A.'."""
+    names = SEEDED_CONSUMER_NAMES.get(int(office_id), [])
+    if 1 <= int(seq) <= len(names):
+        return names[int(seq) - 1]
+    return f"Consumer {int(office_id)}-{int(seq):02d}"
+
+
+# Per-office seeded consumer areas (aligned with DEMO_SECTION_OFFICES in officer_db.py).
 DEMO_OFFICE_AREAS: dict[int, list[str]] = {
     1: ["Thalassery North", "Logeshwaram", "Neerkunnam", "Palayam"],
     2: ["Thalassery South", "Dharmadam", "Chokli Road", "Pokkunnu"],
@@ -128,20 +155,30 @@ def ensure_consumers_schema(conn: Any) -> None:
 
 
 def seed_demo_consumers(conn: Any) -> int:
-    """Insert 60 demo consumers (10 per demo section office) without overwriting existing ones."""
+    """Insert the 60 seeded consumers (10 per section office) with real names,
+    without overwriting existing ones. Also migrates existing databases: seeded
+    rows still named "Demo Consumer ..." are renamed to their real seeded name
+    (names edited manually are preserved)."""
     now = _utc_now()
     inserted = 0
     for oid in range(1, 7):
-        areas = DEMO_OFFICE_AREAS.get(oid, [f"Demo Area {oid}"])
+        areas = DEMO_OFFICE_AREAS.get(oid, [f"Area {oid}"])
         for seq in range(1, 11):
             cn = demo_consumer_number(oid, seq)
             area = areas[(seq - 1) % len(areas)]
             phone = f"94400{oid}{seq:04d}"
             cur = conn.execute(
                 "INSERT OR IGNORE INTO consumers (consumer_number, consumer_name, section_office_id, area, phone, is_demo, created_at) VALUES (?,?,?,?,?,1,?)",
-                (cn, f"Demo Consumer {oid}-{seq:02d}", oid, area, phone, now),
+                (cn, seeded_consumer_name(oid, seq), oid, area, phone, now),
             )
             inserted += max(0, int(cur.rowcount or 0))
+    # Real-name migration for existing databases (see docstring):
+    for oid in range(1, 7):
+        for seq in range(1, 11):
+            cn = demo_consumer_number(oid, seq)
+            row = conn.execute("SELECT consumer_name FROM consumers WHERE consumer_number=?", (cn,)).fetchone()
+            if row is not None and clean_str(row["consumer_name"]).lower().startswith("demo consumer"):
+                conn.execute("UPDATE consumers SET consumer_name=? WHERE consumer_number=?", (seeded_consumer_name(oid, seq), cn))
     return inserted
 
 
@@ -303,7 +340,7 @@ def _public_consumer_entry(r: Any, by_id: dict[int, dict[str, Any]]) -> dict[str
     ph = clean_str(r["phone"] or "")
     info = _consumer_public(r, by_id)
     code = info["section_office_code"]
-    short_name = str(info["section_office_name"] or "").replace(" Demo Section", "").strip()
+    short_name = str(info["section_office_name"] or "").replace(" Demo Section", "").replace(" Section", "").strip()
     return {
         "consumer_number": cn,
         "last5": digits_cn[-5:] if len(digits_cn) >= 4 else "",
@@ -578,15 +615,15 @@ def _resolve_office_id_value(off_val: Any, by_id: dict[int, dict[str, Any]]) -> 
         iv = int(m.group(1))
         if iv in by_id:
             return iv
-    # Match by office name or code fragment ("Thalassery South", "Thalassery South Demo Section", "SEC-02")
+    # Match by office name or code fragment ("Thalassery South", "Thalassery South Section", "SEC-02")
     sl = s.lower()
     for oid, off in by_id.items():
         full = str(off["name"]).lower()
-        short = full.replace(" demo section", "").strip()
+        short = full.replace(" demo section", "").replace(" section", "").strip()
         if sl in (str(off["code"]).lower(), full, short):
             return oid
     for oid, off in by_id.items():
-        short = str(off["name"]).lower().replace(" demo section", "").strip()
+        short = str(off["name"]).lower().replace(" demo section", "").replace(" section", "").strip()
         if short and (short in sl or sl in short):
             return oid
     return None
@@ -710,7 +747,7 @@ def _build_found_status(row: Any, by_id: dict[int, dict[str, Any]], consumer_loo
     if soid is not None and int(soid) in by_id:
         off_name = str(by_id[int(soid)]["name"])
         off_code = str(by_id[int(soid)]["code"])
-    off_short = off_name.replace(" Demo Section", "").strip() if off_name else "the relevant"
+    off_short = off_name.replace(" Demo Section", "").replace(" Section", "").strip() if off_name else "the relevant"
 
     msg = f"Your complaint {ref} for {cat} — {spoken_line} " + (
         f"It is handled by {off_short} section office." if off_name else "It is currently in the unassigned section office pool."

@@ -155,7 +155,7 @@ Callers who already complained and call back asking *"എന്റെ പരാ�
   "location": "Thalassery North",
   "section_office_id": 1,
   "section_office_code": "SEC-01",
-  "section_office_name": "Thalassery North Demo Section",
+  "section_office_name": "Thalassery North Section",
   "matched_by": "ref_number",
   "message_for_caller": "Your complaint KSEB-10001 for NO POWER — Work on it is currently in progress. It is handled by Thalassery North section office."
 }
@@ -184,24 +184,24 @@ For the voice agent to **look in the DB and validate `consumer_name` and `phone`
 | **Extra area filter (optional)** | Add `&area=Pinarayi` or `"area": "Pinarayi"` | Narrows multiple last-5 matches down to 1 consumer in that section/office area |
 
 **Returned fields:**
-- Every match includes **`consumer_name`**, **`phone`** (also duplicated as **`phone_number`** for convenience), `consumer_number`, `last5`, `area`, `section_office_id`, `section_office_code`, `section_office_name`, and `section_office_short_name` (clean office name without `"Demo Section"`, best for speaking to callers).
+- Every match includes **`consumer_name`**, **`phone`** (also duplicated as **`phone_number`** for convenience), `consumer_number`, `last5`, `area`, `section_office_id`, `section_office_code`, `section_office_name`, and `section_office_short_name` (clean office name without the trailing `Section`, best for speaking to callers).
 - **Exactly 1 match (`match_count = 1`):** `found: true`, `verified: true`, `multiple_matches: false` and the fields directly at the top level of the response.
   Example (`GET /consumers/lookup?phone=9440050003`):
   ```json
   {
     "ok": true, "found": true, "verified": true, "multiple_matches": false, "match_count": 1, "matched_by": "phone",
-    "consumer_number": "6000500003", "last5": "00003", "consumer_name": "Demo Consumer 5-03",
+    "consumer_number": "6000500003", "last5": "00003", "consumer_name": "Suresh Kumar A.",
     "phone": "9440050003", "phone_number": "9440050003", "area": "Kadirur",
     "section_office_id": 5, "section_office_code": "SEC-05",
-    "section_office_name": "Pinarayi Demo Section", "section_office_short_name": "Pinarayi",
+    "section_office_name": "Pinarayi Section", "section_office_short_name": "Pinarayi",
     "created_at": "2026-12-22T10:25:09Z",
-    "message_for_caller": "Consumer confirmed: consumer name is Demo Consumer 5-03, area Kadirur, under Pinarayi section office (consumer number 6000500003)."
+    "message_for_caller": "Consumer confirmed: consumer name is Suresh Kumar A., area Kadirur, under Pinarayi section office (consumer number 6000500003)."
   }
   ```
 - **More than 1 match** (common for last 5 digits like `00003`, because multiple people can share last-5 digits): `found: true`, `verified: false`, `multiple_matches: true`, `match_count` (e.g. `6`), and a `matches` list (each with its own `consumer_name`, `phone`, `area`, `consumer_number`). Top-level `consumer_name`/`phone` are omitted so the agent does **not** accidentally confirm one wrong person — `message_for_caller` politely asks the caller for their full consumer number, area, or phone number.
 - **No match:** Always **HTTP 200 OK** (never 404!) with `found: false`, `verified: false` and a polite `message_for_caller`.
 - **Agent rule:** Confirm details only when `found == true` **and** `verified == true`. Once validated (even via `last5` or `phone`), pass the returned full **`consumer_number`** into `POST /complaints` — the backend routes the complaint to that consumer's `section_office_id` automatically.
-- Demo rows note: all 60 demo consumers already have phone numbers (`SEC-01` `9440010001`…`9440010010`, `SEC-02` `9440020001`…, up to `SEC-06` `9440060010`), visible in the **Consumers & Mapping → Consumer Master Records** table (**Phone** column). You can also try it live in that tab's **Agent DB Validation Lookup** tester card.
+- Seeded rows note: all 60 seeded consumers (real names, e.g. `Suresh Kumar A.` for `6000500003`) already have phone numbers (`SEC-01` `9440010001`…`9440010010`, `SEC-02` `9440020001`…, up to `SEC-06` `9440060010`), visible in the **Consumers & Mapping → Consumer Master Records** table (**Phone** column). You can also try it live in that tab's **Agent DB Validation Lookup** tester card.
 
 ### 4.3 Duplicate Complaint Check — `GET` or `POST /complaints/duplicate-check` (Auth: None)
 
@@ -283,7 +283,7 @@ A real login-protected desk for Section Officers to **find** complaints coming f
 
 | Username | Password | Role & Section Office | What they see |
 |---|---|---|---|
-| `admin` | `admin123` | **Supervising Officer** (All offices) | All 6 demo section offices + Unassigned pool, office filter dropdown, can assign/reassign any complaint to any section office |
+| `admin` | `admin123` | **Supervising Officer** (All offices) | All 6 section offices + Unassigned pool, office filter dropdown, can assign/reassign any complaint to any section office |
 | `sec1` | `kseb123` | Section Officer — **SEC-01 Thalassery North** (Thalassery North, Logeshwaram, Neerkunnam) | Only own section office + Unassigned pool (to claim) |
 | `sec2` | `kseb123` | Section Officer — **SEC-02 Thalassery South** (Thalassery South, Dharmadam, Chokli Road, Pokkunnu) | Only own section office + Unassigned pool |
 | `sec3` | `kseb123` | Section Officer — **SEC-03 Tellicherry Seaport** (Tellicherry, Beach Road, Fort Road, Seaport) | Only own section office + Unassigned pool |
@@ -309,7 +309,7 @@ A real login-protected desk for Section Officers to **find** complaints coming f
 
 ### Consumers & Mapping tab (in `/officer` dashboard)
 Click **Consumers & Mapping** in the left sidebar (or the pill above the queue):
-- **Demo Consumer Cheat-Sheet** — 60 clearly labelled demo consumers are pre-seeded automatically (`is_demo=1`, names `Demo Consumer X-YY`, 10 per section office):
+- **Consumer Cheat-Sheet** — 60 consumers with real names are pre-seeded automatically (`is_demo=1` internal flag, realistic Kerala names, 10 per section office; e.g. `6000500003` = Suresh Kumar A., Pinarayi). On an existing database created with the old `Demo Consumer X-YY` / `X Demo Section` labels, startup automatically renames those seeded rows to the real names (names you edited manually are kept):
   - `SEC-01` (Thalassery North): `6000100001` … `6000100010`
   - `SEC-02` (Thalassery South): `6000200001` … `6000200010`
   - `SEC-03` (Tellicherry Seaport): `6000300001` … `6000300010`
@@ -328,7 +328,7 @@ Click **Consumers & Mapping** in the left sidebar (or the pill above the queue):
     ```
     - Required columns: `consumer_number` (digits/letters, spaces & hyphens ignored) and **office** via any of these column names:
       - `section_office_id` = `1` to `6`, **OR**
-      - `section_office` / `office` = `SEC-01`..`SEC-06` **or** office name like `Pinarayi` / `Thalassery North` (`Thalassery North Demo Section` also works).
+      - `section_office` / `office` = `SEC-01`..`SEC-06` **or** office name like `Pinarayi` / `Thalassery North` (`Thalassery North Section` also works).
     - Optional columns: `consumer_name` (or `consumerName`/`name`), `area` (`location`), `phone` (`contact_number`).
     - Re-uploading an existing `consumer_number` **updates** its name/office/area instead of duplicating. Import report shows `created`, `updated`, `skipped` and friendly `errors` for bad rows (good rows still import!).
     - Deleting a consumer from the master list never deletes complaints already logged for that consumer.
@@ -403,7 +403,7 @@ python run_samvaad_backend.py --mysql
 
 Open `http://localhost:8090/`:
 - Login `admin` / `admin123` -> dashboard sidebar bottom-left shows **Connected to MySQL (kseb_samvaad)**.
-- The **Consumers & Mapping** tab shows the 60 demo consumers stored inside MySQL `consumers` — add your own or upload CSV, and Samvaad calls to `POST /complaints` with those `consumer_number`s go straight into MySQL routed to the right Section Office!
+- The **Consumers & Mapping** tab shows the 60 seeded consumers (real names) stored inside MySQL `consumers` — add your own or upload CSV, and Samvaad calls to `POST /complaints` with those `consumer_number`s go straight into MySQL routed to the right Section Office!
 
 To go back to SQLite any time, simply run `python run_samvaad_backend.py` (without `--mysql` and with `SAMVAAD_DB_BACKEND` unset) — your SQLite file is untouched.
 
@@ -413,7 +413,7 @@ Pass Samvaad's call identifier in your tool request as `call_id` (or `callId`). 
 ### Officer API endpoints (require `Authorization: Bearer <session_token>` from login)
 - `POST /api/officer/login` `{ "username": "sec2", "password": "kseb123" }` → `{ "ok": true, "token": "...", "user": {...} }` (sessions last 12 hours, stored hashed in DB)
 - `POST /api/officer/logout` — invalidates current session token
-- `GET /api/officer/me` — current user + list of 6 demo section offices
+- `GET /api/officer/me` — current user + list of 6 section offices
 - `GET /api/officer/dashboard?scope=office&q=...&status=...&category=...&office_id=...` — list + filter + counts (office scoping always enforced for section officers)
 - `GET /api/officer/complaints/{complaint_id}` — detail, linked call transcript, related complaints from same consumer/phone, status history
 - `POST /api/officer/complaints/{complaint_id}/update` — body keys: `status` (`registered`/`assigned`/`in_progress`/`resolved`/`closed`), `assigned_to_name`, `remark`, `section_office_id` (1..6; `0` unassign allowed for `admin` only)

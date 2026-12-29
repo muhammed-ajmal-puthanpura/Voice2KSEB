@@ -164,7 +164,7 @@ class FuzzyEndpointTests(unittest.TestCase):
         self.assertNotIn(item["id"], [m["id"] for m in r["maintenances"]])
 
     def test_05_consumer_lookup_fuzzy_area_narrows_last5_collision(self):
-        # Demo consumer SEC-01 seq2: number 6000100002, area Logeshwaram, last5=00002
+        # Seeded consumer SEC-01 seq2 (Fathima Suhara P.): number 6000100002, area Logeshwaram, last5=00002
         # shared across offices -> area must disambiguate. Mishear Logeshwaram as Lokeshwaram:
         st, r = self.req("GET", "/consumers/lookup?" + urllib.parse.urlencode({"last5": "00002", "area": "Lokeshwaram"}))
         self.assertEqual(st, 200, r)

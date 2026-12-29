@@ -427,7 +427,7 @@ class ConsumersAndFollowupSqliteTests(unittest.TestCase):
         self.assertEqual(st, 200)
         self.assertTrue(r["found"] and r["verified"])
         self.assertFalse(r["multiple_matches"])
-        self.assertEqual(r["consumer_name"], "Demo Consumer 5-03")
+        self.assertEqual(r["consumer_name"], "Suresh Kumar A.")
         self.assertEqual(r["phone"], "9440050003")
         self.assertEqual(r["phone_number"], "9440050003")
         self.assertEqual(r["last5"], "00003")
@@ -439,7 +439,7 @@ class ConsumersAndFollowupSqliteTests(unittest.TestCase):
         self.assertEqual(st, 200)
         self.assertTrue(p1["verified"])
         self.assertEqual(p1["consumer_number"], "6000500003")
-        self.assertEqual(p1["consumer_name"], "Demo Consumer 5-03")
+        self.assertEqual(p1["consumer_name"], "Suresh Kumar A.")
         self.assertEqual(p1["phone"], "9440050003")
 
         _, p2 = http_req(self.port, "GET", "/consumers/lookup?phone_number=%2B91-94400-50003")
@@ -521,6 +521,39 @@ class ConsumersAndFollowupSqliteTests(unittest.TestCase):
         conn.close()
         self.assertIn("<th>Phone</th>", ohtml)
         self.assertIn("Agent DB Validation Lookup", ohtml)
+
+    def test_09_seeded_rows_use_real_names_and_old_demo_labels_migrate_on_restart(self):
+        # Fresh seed: real office / consumer / officer names, no demo labels:
+        self.assertEqual(self.db_query("SELECT name FROM section_offices WHERE id=2")[0]["name"], "Thalassery South Section")
+        self.assertEqual(self.db_query("SELECT consumer_name FROM consumers WHERE consumer_number='6000500003'")[0]["consumer_name"], "Suresh Kumar A.")
+        self.assertNotIn("Demo", self.db_query("SELECT full_name FROM officer_users WHERE username='admin'")[0]["full_name"])
+        self.assertEqual(self.db_query("SELECT COUNT(*) AS n FROM consumers WHERE consumer_name LIKE 'Demo Consumer%'")[0]["n"], 0)
+
+        # Simulate an OLD database (labels from before the real-name rename) + one manual edit:
+        c = sqlite3.connect(str(self.db_path))
+        try:
+            c.execute("UPDATE section_offices SET name='Thalassery South Demo Section' WHERE id=2")
+            c.execute("UPDATE officer_users SET full_name='Supervising Officer (All Sections - Demo)' WHERE username='admin'")
+            c.execute("UPDATE consumers SET consumer_name='Demo Consumer 5-03' WHERE consumer_number='6000500003'")
+            c.execute("UPDATE consumers SET consumer_name='Manually Edited Name' WHERE consumer_number='6000100001'")
+            c.commit()
+        finally:
+            c.close()
+
+        init_db(self.db_path)  # server-restart path: migrates seeded demo labels only
+
+        self.assertEqual(self.db_query("SELECT name FROM section_offices WHERE id=2")[0]["name"], "Thalassery South Section")
+        self.assertEqual(self.db_query("SELECT full_name FROM officer_users WHERE username='admin'")[0]["full_name"], "Supervising Officer (All Sections)")
+        self.assertEqual(self.db_query("SELECT consumer_name FROM consumers WHERE consumer_number='6000500003'")[0]["consumer_name"], "Suresh Kumar A.")
+        # A name edited manually is preserved (only still-demo-labelled rows are renamed):
+        self.assertEqual(self.db_query("SELECT consumer_name FROM consumers WHERE consumer_number='6000100001'")[0]["consumer_name"], "Manually Edited Name")
+        self.assertEqual(self.db_query("SELECT COUNT(*) AS n FROM consumers WHERE consumer_name LIKE 'Demo Consumer%'")[0]["n"], 0)
+
+        # Public lookup still returns the real name + clean short office name:
+        st, r = http_req(self.port, "GET", "/consumers/lookup?consumer_number=6000500003")
+        self.assertEqual(st, 200, r)
+        self.assertEqual(r["consumer_name"], "Suresh Kumar A.")
+        self.assertEqual(r["section_office_short_name"], "Pinarayi")
 
 
 # ==============================================================================

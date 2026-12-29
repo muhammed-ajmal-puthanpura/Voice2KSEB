@@ -197,11 +197,11 @@ def _resolve_office_value(raw: Any, by_id: dict[int, dict[str, Any]]) -> int | N
     sl = s.lower()
     for oid, off in by_id.items():
         full = str(off["name"]).lower()
-        short = full.replace(" demo section", "").strip()
+        short = full.replace(" demo section", "").replace(" section", "").strip()
         if sl in (str(off["code"]).lower(), full, short):
             return oid
     for oid, off in by_id.items():
-        short = str(off["name"]).lower().replace(" demo section", "").strip()
+        short = str(off["name"]).lower().replace(" demo section", "").replace(" section", "").strip()
         if short and (short in sl or sl in short):
             return oid
     return None
@@ -230,7 +230,7 @@ _SECTION_KEYS = ("section_id", "section_office_id", "office_id", "section", "off
 def _maint_public(r: Any, by_id: dict[int, dict[str, Any]], users: dict[int, dict[str, Any]]) -> dict[str, Any]:
     sid = int(r["section_id"])
     off = by_id.get(sid, {"code": f"SEC-{sid:02d}", "name": f"Office {sid}"})
-    short_name = str(off["name"] or "").replace(" Demo Section", "").strip()
+    short_name = str(off["name"] or "").replace(" Demo Section", "").replace(" Section", "").strip()
     status = str(r["status"] or "scheduled")
     created_by = int(r["created_by"]) if r["created_by"] is not None else 0
     creator = users.get(created_by, {})

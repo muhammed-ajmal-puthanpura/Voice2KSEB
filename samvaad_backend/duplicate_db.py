@@ -340,7 +340,7 @@ def _parse_created(value: Any) -> datetime | None:
 def _office_name_map(conn: Any) -> dict[int, str]:
     try:
         return {
-            int(r["id"]): clean_str(r["name"]).replace(" Demo Section", "").strip()
+            int(r["id"]): clean_str(r["name"]).replace(" Demo Section", "").replace(" Section", "").strip()
             for r in conn.execute("SELECT id, name FROM section_offices").fetchall()
         }
     except Exception:
