@@ -1,9 +1,12 @@
 """Single canonical complaint-category taxonomy for the Samvaad backend.
 
 Every complaint is stored under exactly ONE category from STANDARD_CATEGORIES:
-the 9 categories registered on the call plus the 2 emergency hand-off
-categories (ACCIDENT/EMERGENCY RELATED, HAZARD/ACCIDENT RELATED) — these are
-the only category names the voice agent sends, and they are used as-is. The voice
+the final 19 category types in CATEGORY_GROUPS — registered on the call
+(tickets), registered as a report with no WSS ticket number (THEFT RELATED),
+emergency hand-off (safety first, then a complaint), guidance only (procedure,
+documents, where to apply), and inform-&-redirect (no ticket; the agent never
+registers these). Category names are used as-is when the agent sends one of
+them. The voice
 agent sends free-form category names ("Meter Complaint", "NO POWER",
 "Street light not working", ...), which previously created near-duplicate
 categories in the database and cluttered the dashboard filter. Instead,
@@ -28,21 +31,59 @@ from .db_backend import clean_str
 
 # The one standard category list (mapping workbook order; the workbook spelling
 # "FREQUENT INTERRRUPTION" is corrected here, both spellings map to it).
-STANDARD_CATEGORIES: list[str] = [
-    # Registered on the call:
-    "NO POWER RELATED",
-    "LINE RELATED",
-    "POLE RELATED",
-    "TRANSFORMER RELATED",
-    "SERVICE WIRE RELATED",
-    "VOLTAGE RELATED",
-    "FREQUENT INTERRUPTION",
-    "METER RELATED",
-    "STREETLIGHT RELATED",
-    # Emergency hand-off (safety first, then a complaint):
-    "ACCIDENT/EMERGENCY RELATED",
-    "HAZARD/ACCIDENT RELATED",
+CATEGORY_GROUPS: list[tuple[str, list[str]]] = [
+    (
+        "Registered on the call (tickets)",
+        [
+            "NO POWER RELATED",
+            "LINE RELATED",
+            "POLE RELATED",
+            "TRANSFORMER RELATED",
+            "SERVICE WIRE RELATED",
+            "VOLTAGE RELATED",
+            "FREQUENT INTERRUPTION",
+            "METER RELATED",
+            "STREETLIGHT RELATED",
+            "BILLING RELATED",
+        ],
+    ),
+    (
+        "Registered as a report (no WSS ticket number)",
+        ["THEFT RELATED"],
+    ),
+    (
+        "Emergency hand-off (safety first, then a complaint)",
+        [
+            "ACCIDENT/EMERGENCY RELATED",
+            "HAZARD/ACCIDENT RELATED",
+        ],
+    ),
+    (
+        "Guidance only (procedure, documents, where to apply)",
+        [
+            "NEW CONNECTION AT DOORSTEPS",
+            "SERVICE AT DOORSTEPS",
+        ],
+    ),
+    (
+        "Inform and redirect, no ticket (the agent never registers these)",
+        [
+            "DATA CORRECTION",
+            "SOLAR RELATED",
+            "GRIEVANCE ON SERVICE REQUEST",
+            "MISCONDUCT BY EMPLOYEES",
+        ],
+    ),
 ]
+
+STANDARD_CATEGORIES: list[str] = [c for _label, cats in CATEGORY_GROUPS for c in cats]
+
+# Disposition views over the same groups:
+REGISTERED_ON_CALL_CATEGORIES: list[str] = list(CATEGORY_GROUPS[0][1])
+REPORT_CATEGORIES: list[str] = list(CATEGORY_GROUPS[1][1])
+EMERGENCY_CATEGORIES: list[str] = list(CATEGORY_GROUPS[2][1])
+GUIDANCE_CATEGORIES: list[str] = list(CATEGORY_GROUPS[3][1])
+INFORM_REDIRECT_CATEGORIES: list[str] = list(CATEGORY_GROUPS[4][1])
 
 # Workbook subcategory (name_en) -> its official parent category.
 SUBCATEGORY_TO_CATEGORY: dict[str, str] = {
@@ -87,6 +128,52 @@ SUBCATEGORY_TO_CATEGORY: dict[str, str] = {
     "STREET LIGHT LOOSE CONTACT /FLICKERING": "STREETLIGHT RELATED",
     "STREET LIGHT NOT SWITCHED OFF": "STREETLIGHT RELATED",
     "STREET LIGHT POSITION CHANGE": "STREETLIGHT RELATED",
+    "EXCESS BILL": "BILLING RELATED",
+    "DELAY IN METER READING": "BILLING RELATED",
+    "DOORLOCK BILL ISSUES": "BILLING RELATED",
+    "BILL DATE /METER READING DATE ISSUE": "BILLING RELATED",
+    "SECURITY DEPOSIT REFUND": "BILLING RELATED",
+    "ACD ISSUES": "BILLING RELATED",
+    "SOLAR BILLING ISSUE": "BILLING RELATED",
+    "INSPECTION/INTERIM BILL ISSUES": "BILLING RELATED",
+    "OWNERSHIP CHANGE": "SERVICE AT DOORSTEPS",
+    "CONNECTED LOAD CHANGE": "SERVICE AT DOORSTEPS",
+    "TARIFF CHANGE": "SERVICE AT DOORSTEPS",
+    "PHASE CONVERSION": "SERVICE AT DOORSTEPS",
+    "METER SHIFTING": "SERVICE AT DOORSTEPS",
+    "S/W REALIGNMENT/LT POLE SHIFTING": "SERVICE AT DOORSTEPS",
+    "LT POLE/LINE SHIFTING - NON CONSUMER": "SERVICE AT DOORSTEPS",
+    "HT POLE SHIFTING - CONSUMER": "SERVICE AT DOORSTEPS",
+    "HT POLE SHIFTING - NON CONSUMER": "SERVICE AT DOORSTEPS",
+    "REQUEST RECONNECTION": "SERVICE AT DOORSTEPS",
+    "TEMPORARY DISCONNECTION": "SERVICE AT DOORSTEPS",
+    "TEMPORARY EXTENSION": "SERVICE AT DOORSTEPS",
+    "INTERIM BILL": "SERVICE AT DOORSTEPS",
+    "DISMANTLING": "SERVICE AT DOORSTEPS",
+    "NEW CONNECTION": "NEW CONNECTION AT DOORSTEPS",
+    "DELAY IN ISSUING FEASIBILITY": "SOLAR RELATED",
+    "DELAY IN EFFECTING NET METER": "SOLAR RELATED",
+    "REGISTRATION FEE REFUND": "SOLAR RELATED",
+    "INCENTIVE NOT RECEIVED": "SOLAR RELATED",
+    "DELAY IN NEW CONNECTION": "GRIEVANCE ON SERVICE REQUEST",
+    "DELAY IN REQUEST FOR RECONNECTION": "GRIEVANCE ON SERVICE REQUEST",
+    "DELAY IN REQUEST FOR DISCONNECTION": "GRIEVANCE ON SERVICE REQUEST",
+    "DELAY IN REQUEST FOR DISMANTLING": "GRIEVANCE ON SERVICE REQUEST",
+    "DELAY IN METER SHIFTING": "GRIEVANCE ON SERVICE REQUEST",
+    "DELAY IN POWER FEASIBILITY": "GRIEVANCE ON SERVICE REQUEST",
+    "DELAY IN TARIFF CHANGE": "GRIEVANCE ON SERVICE REQUEST",
+    "DELAY IN OWNERSHIP CHANGE": "GRIEVANCE ON SERVICE REQUEST",
+    "DELAY IN CONNECTED LOAD CHANGE": "GRIEVANCE ON SERVICE REQUEST",
+    "DELAY IN PHASE CHANGE": "GRIEVANCE ON SERVICE REQUEST",
+    "DELAY IN POLE SHIFTING": "GRIEVANCE ON SERVICE REQUEST",
+    "DELAY IN TEMPORARY EXTENSION": "GRIEVANCE ON SERVICE REQUEST",
+    "REQUESTED FOR PHYSICAL DOCUMENTS": "GRIEVANCE ON SERVICE REQUEST",
+    "THEFT FROM LINE": "THEFT RELATED",
+    "THEFT FROM METER": "THEFT RELATED",
+    "TARIFF MISUSE": "THEFT RELATED",
+    "UNAUTHORISED CONNECTED LOAD": "THEFT RELATED",
+    "MISCONDUCT - AE AND BELOW": "MISCONDUCT BY EMPLOYEES",
+    "MISCONDUCT - AEE AND ABOVE": "MISCONDUCT BY EMPLOYEES",
 }
 
 _STANDARD_UPPER: dict[str, str] = {c.upper(): c for c in STANDARD_CATEGORIES}
@@ -99,11 +186,19 @@ _KEYWORD_RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("STREETLIGHT RELATED", ("streetlight", "street light", "street lamp", "തെരുവ് വിളക്ക്", "തെരുവുവിളക്ക്")),
     ("ACCIDENT/EMERGENCY RELATED", ("accident", "emergency", "electrocut", "electric shock", "shock after touching", "someone injured", "person injured", "died", "death")),
     ("HAZARD/ACCIDENT RELATED", ("hazard", "അപകട സാധ്യത")),
+    ("THEFT RELATED", ("theft", "stolen", "stealing", "illegal tapping", "tariff misuse", "unauthorised load", "unauthorized load", "മോഷണം")),
+    ("MISCONDUCT BY EMPLOYEES", ("misconduct", "misbehaviour", "misbehavior")),
+    ("SOLAR RELATED", ("solar",)),
+    ("NEW CONNECTION AT DOORSTEPS", ("new connection", "new service connection")),
+    ("SERVICE AT DOORSTEPS", ("doorstep", "ownership change", "load change", "tariff change", "phase conversion", "reconnection request", "meter shifting", "pole shifting", "temporary disconnection", "temporary extension", "dismantling")),
+    ("DATA CORRECTION", ("data correction", "name correction", "address correction", "mobile correction", "number correction", "correction in name", "correction in address")),
+    ("GRIEVANCE ON SERVICE REQUEST", ("grievance", "service request", "pending request")),
     ("METER RELATED", ("meter", "മീറ്റർ", "മീട്ടർ")),
     ("TRANSFORMER RELATED", ("transformer", "ട്രാൻസ്ഫോമർ", "ട്രാന്സ്ഫോമർ")),
     ("SERVICE WIRE RELATED", ("service wire", "service cable", "guy wire", "s/w", "സർവീസ് വയർ")),
     ("POLE RELATED", ("pole", "fuse carrier missing", "section fuse", "പോൾ")),
     ("TRANSFORMER RELATED", ("fuse unit", "open fuse", "oil leakage")),
+    ("BILLING RELATED", ("billing", "bill", "tariff", "ബിൽ", "ബില്ല്")),
     ("FREQUENT INTERRUPTION", ("frequent", "repeated power cut", "power tripping", "പതിവായി കറന്റ്")),
     ("VOLTAGE RELATED", ("voltage", "fluctuation", "വോൾട്ടേജ്", "വോൾട്ടേജ് കുറവ്")),
     ("LINE RELATED", ("line", "conductor", "hanging wire", "wire hanging", "low lying", "ലൈൻ", "വയർ")),
@@ -166,8 +261,16 @@ _OFFICIAL_CATEGORY_KEYWORDS: dict[str, tuple[str, ...]] = {
     "FREQUENT INTERRRUPTION": ("FREQUENT",),
     "METER RELATED": ("METER",),
     "STREETLIGHT RELATED": ("STREET%LIGHT",),
+    "BILLING RELATED": ("BILL",),
+    "THEFT RELATED": ("THEFT",),
     "ACCIDENT/EMERGENCY RELATED": ("ACCIDENT", "EMERGENCY"),
     "HAZARD/ACCIDENT RELATED": ("HAZARD", "ACCIDENT"),
+    "NEW CONNECTION AT DOORSTEPS": ("NEW CONNECTION",),
+    "SERVICE AT DOORSTEPS": ("DOORSTEP",),
+    "DATA CORRECTION": ("DATA CORRECTION",),
+    "SOLAR RELATED": ("SOLAR",),
+    "GRIEVANCE ON SERVICE REQUEST": ("GRIEVANCE",),
+    "MISCONDUCT BY EMPLOYEES": ("MISCONDUCT",),
 }
 
 

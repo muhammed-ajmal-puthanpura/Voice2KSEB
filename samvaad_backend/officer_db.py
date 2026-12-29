@@ -17,7 +17,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Iterator
 
-from .category_map import STANDARD_CATEGORIES, category_like_patterns as _category_like_patterns
+from .category_map import CATEGORY_GROUPS, STANDARD_CATEGORIES, category_like_patterns as _category_like_patterns
 from .db_backend import DB_LOCK, is_mysql, open_db_conn
 
 ALLOWED_STATUSES: dict[str, str] = {
@@ -513,6 +513,12 @@ def list_for_officer(
             if _cs and _cs.lower() not in _seen_cats:
                 categories.append(_cs)
                 _seen_cats.add(_cs.lower())
+        # Same categories grouped by disposition (tickets / report / emergency /
+        # guidance / inform-&-redirect) for the dashboard filter dropdown:
+        category_groups: dict[str, list[str]] = {label: list(cats) for label, cats in CATEGORY_GROUPS}
+        _extra_cats = [c for c in categories if c not in STANDARD_CATEGORIES]
+        if _extra_cats:
+            category_groups["Other categories in complaints"] = _extra_cats
 
         # Lightweight sidebar badge counters (always scoped to what this officer is allowed to see):
         my_param = int(my_office) if my_office is not None else -1
@@ -525,6 +531,7 @@ def list_for_officer(
         "scope": effective_scope,
         "stats": stats,
         "categories": categories,
+        "category_groups": category_groups,
         "count": len(items),
         "badges": {
             "my_office": my_count,
@@ -730,7 +737,7 @@ SAMPLE_COMPLAINT_PROFILES: dict[int, list[dict[str, Any]]] = {
         {"location": "Chokli Road near Pokkunnu", "category": "NO POWER RELATED", "desc": "വീട്ടിൽ പൂർണ്ണമായും കറന്റില്ല, അയൽക്കാരിൽ വയ്യാതെ", "has_cn": True, "caller": "Remya Nair"},
     ],
     3: [
-        {"location": "Fort Road, Tellicherry town", "category": "FREQUENT INTERRUPTION", "desc": "ദിവസേന പല തവണ കറന്റ് പോകുന്നു", "has_cn": True, "caller": "Anoop K"},
+        {"location": "Fort Road, Tellicherry town", "category": "BILLING RELATED", "desc": "ഈ മാസത്തെ ബിൽ നിലവിലെ ഉപഭോഗത്തേക്കാൾ ഏറെയാണ്", "has_cn": True, "caller": "Anoop K"},
         {"location": "Beach Road near Tellicherry Seaport", "category": "STREETLIGHT RELATED", "desc": "ബീച്ച് റോഡിലെ രണ്ട് വിളക്കുകൾ മുറിച്ചാണ്", "has_cn": False, "caller": "Vasudevan"},
     ],
     4: [

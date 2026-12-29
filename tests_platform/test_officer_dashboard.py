@@ -386,9 +386,18 @@ class OfficerDashboardTests(unittest.TestCase):
         self.assertIn("NO POWER RELATED", r["categories"])
         self.assertIn("STREETLIGHT RELATED", r["categories"])
         self.assertIn("HAZARD/ACCIDENT RELATED", r["categories"])
-        # Only the 11 agent categories are standard (no billing/guidance categories):
-        self.assertNotIn("BILLING RELATED", r["categories"])
-        self.assertEqual(len(STANDARD_CATEGORIES), 11)
+        self.assertIn("BILLING RELATED", r["categories"])
+        self.assertIn("THEFT RELATED", r["categories"])
+        self.assertIn("NEW CONNECTION AT DOORSTEPS", r["categories"])
+        self.assertIn("MISCONDUCT BY EMPLOYEES", r["categories"])
+        self.assertEqual(len(STANDARD_CATEGORIES), 19)
+        # Groups by disposition (tickets / report / emergency / guidance / inform):
+        groups = r.get("category_groups") or {}
+        self.assertIn("BILLING RELATED", groups.get("Registered on the call (tickets)", []))
+        self.assertEqual(groups.get("Registered as a report (no WSS ticket number)"), ["THEFT RELATED"])
+        self.assertIn("ACCIDENT/EMERGENCY RELATED", groups.get("Emergency hand-off (safety first, then a complaint)", []))
+        self.assertIn("SERVICE AT DOORSTEPS", groups.get("Guidance only (procedure, documents, where to apply)", []))
+        self.assertIn("DATA CORRECTION", groups.get("Inform and redirect, no ticket (the agent never registers these)", []))
         # ONE canonical list only: free-form stored forms are not separate entries:
         self.assertNotIn("NO POWER", r["categories"])
         self.assertEqual(len(r["categories"]), len(STANDARD_CATEGORIES))
@@ -400,6 +409,10 @@ class OfficerDashboardTests(unittest.TestCase):
         c_burnt = self.new_complaint(
             consumer_number="6000100005", complaint_category="METER BURNT",
             description="Meter burnt smell", location="Logeshwaram",
+        )
+        c_bill = self.new_complaint(
+            consumer_number="6000100002", complaint_category="BILLING RELATED",
+            description="Excess bill amount", location="Neerkunnam",
         )
         c_power = self.new_complaint(
             consumer_number="6000100001", complaint_category="NO POWER",
@@ -434,6 +447,7 @@ class OfficerDashboardTests(unittest.TestCase):
         self.assertIn(c_burnt, meter_ids)
         self.assertNotIn(c_power, meter_ids)
 
+        self.assertEqual(filtered_ids("BILLING RELATED"), {c_bill})
         self.assertIn(c_power, filtered_ids("NO POWER RELATED"))
         self.assertIn(c_power, filtered_ids("NO POWER"))
         self.assertIn(c_street, filtered_ids("STREETLIGHT RELATED"))

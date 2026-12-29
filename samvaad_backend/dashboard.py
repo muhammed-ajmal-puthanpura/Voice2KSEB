@@ -184,7 +184,7 @@ var DEMO_ROUTE_SAMPLES = [
 
 async function sendTestComplaint() {
   var n = Math.floor(1000 + Math.random() * 9000);
-  var cats = ["NO POWER RELATED", "STREETLIGHT RELATED", "VOLTAGE RELATED", "METER RELATED", "LINE RELATED", "POLE RELATED"];
+  var cats = ["NO POWER RELATED", "STREETLIGHT RELATED", "VOLTAGE RELATED", "METER RELATED", "LINE RELATED", "POLE RELATED", "BILLING RELATED"];
   var cat = cats[n % cats.length];
   var pick = DEMO_ROUTE_SAMPLES[Math.floor(Math.random() * DEMO_ROUTE_SAMPLES.length)];
   var payload = {

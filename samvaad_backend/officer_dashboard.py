@@ -1313,11 +1313,27 @@ async function loadList(silent) {
     renderNavChrome();
     renderTabs();
 
-    // Category dropdown preserve selection even when current filter excludes it
+    // Category dropdown (grouped by disposition) preserves selection even when current filter excludes it
     var cats = (d.categories || []).slice();
     if (App.category && cats.indexOf(App.category) === -1) cats.unshift(App.category);
     var ch = '<option value="">All categories</option>';
+    var catGroups = d.category_groups || null;
+    var groupedSeen = {};
+    if (catGroups) {
+      var gnames = Object.keys(catGroups);
+      for (var gi = 0; gi < gnames.length; gi++) {
+        var gcats = catGroups[gnames[gi]] || [];
+        if (!gcats.length) continue;
+        ch += '<optgroup label="' + esc(gnames[gi]) + '">';
+        for (var gc = 0; gc < gcats.length; gc++) {
+          groupedSeen[gcats[gc]] = true;
+          ch += '<option value="' + esc(gcats[gc]) + '"' + (gcats[gc] === App.category ? ' selected' : '') + '>' + esc(gcats[gc]) + "</option>";
+        }
+        ch += "</optgroup>";
+      }
+    }
     for (var c = 0; c < cats.length; c++) {
+      if (groupedSeen[cats[c]]) continue;
       ch += '<option value="' + esc(cats[c]) + '"' + (cats[c] === App.category ? ' selected' : '') + '>' + esc(cats[c]) + "</option>";
     }
     document.getElementById("catFilter").innerHTML = ch;
