@@ -203,7 +203,24 @@ For the voice agent to **look in the DB and validate `consumer_name` and `phone`
 - **Agent rule:** Confirm details only when `found == true` **and** `verified == true`. Once validated (even via `last5` or `phone`), pass the returned full **`consumer_number`** into `POST /complaints` — the backend routes the complaint to that consumer's `section_office_id` automatically.
 - Demo rows note: all 60 demo consumers already have phone numbers (`SEC-01` `9440010001`…`9440010010`, `SEC-02` `9440020001`…, up to `SEC-06` `9440060010`), visible in the **Consumers & Mapping → Consumer Master Records** table (**Phone** column). You can also try it live in that tab's **Agent DB Validation Lookup** tester card.
 
-### 4.3 Scheduled Maintenance Lookup — `GET` or `POST /maintenance/lookup` (Auth: None)
+### 4.3 Duplicate Complaint Check — `GET` or `POST /complaints/duplicate-check` (Auth: None)
+
+**Call this BEFORE `POST /complaints`** whenever a caller reports an outage or public issue **without a consumer number**. It searches existing complaints by location + category, then compares the registration time (configurable window, default **6 hours**; set `SAMVAAD_DUPLICATE_WINDOW_HOURS=7` on the server for 6–7h as deployed) and the **latest status read fresh from the database**:
+
+| Decision | Condition | Agent action |
+|---|---|---|
+| **A** `duplicate_active_within_window` | Match within window, status Pending/Assigned/In Progress | Do **not** register. Tell the caller it is already reported and being attended to; give `existing_complaint_id`. |
+| **B** `previous_resolved_recent_confirm_new` | Match within window, status Resolved/Closed | Ask: *"A previous complaint was marked resolved. Are you reporting that supply has been interrupted again?"* If yes, register with `"confirm_new_issue": true`. The resolved complaint is never modified. |
+| **C** `duplicate_active_older_flagged` | Older than window, still active | Do not register another complaint. Tell the caller it is still being attended to (give the ref); the existing complaint is automatically **flagged for follow-up** (counter + history remark). |
+| **D** `previous_resolved_older_new_issue_ok` | Older than window, Resolved/Closed | Proceed with normal registration as a new complaint. |
+| `possible_duplicate_uncertain_location` | Only a weak/generic place overlap | Ask for the exact place + nearby landmark, then call again. Never suppresses registration by itself. |
+| `no_duplicate_new_issue_ok` | No match (or only Cancelled matches) | Proceed with normal registration. |
+
+- URL: `https://YOUR-PUBLIC-HOST/complaints/duplicate-check` (Auth: **None**). Params: `location` (+ optional `landmark` — street-light checks match the **exact** location/landmark, so different street lights in one locality are never merged), `complaint_category`, `description`, optional `consumer_number`, `confirm_new_issue`.
+- Response highlights: `is_duplicate`, `register_new_complaint`, `confirm_with_caller`, `scenario` (`A`/`B`/`C`/`D`), `existing_complaint_id`, `existing_status`/`existing_status_label` (Pending = registered, Assigned, In Progress, Resolved, Closed, Cancelled), `age_hours`, `window_hours`, `matches[]`, and speakable `message_for_caller` + `message_for_caller_ml` (Malayalam) — speak the Malayalam one naturally.
+- Safety net: `POST /complaints` itself also runs this check (same transaction/lock) for no-consumer-number outage/street-light reports — Scenarios A/C return the existing reference instead of creating a row, so simultaneous duplicate calls collapse to one complaint. Reports **with** a consumer number are never suppressed at registration.
+
+### 4.4 Scheduled Maintenance Lookup — `GET` or `POST /maintenance/lookup` (Auth: None)
 
 Section Officers plan maintenance/shutdowns from the dashboard's **Scheduled Maintenance** screen; records are stored in the `scheduled_maintenance` table (UUID `id`, `section_id` → `section_offices`, `created_by` → `officer_users`, title/description/affected area, start/end, status `scheduled|ongoing|completed|cancelled`). The table is auto-created on startup on existing databases — nothing to migrate by hand.
 
@@ -213,12 +230,13 @@ Section Officers plan maintenance/shutdowns from the dashboard's **Scheduled Mai
 - `GET /maintenance` returns the same filtered list without the single-record `maintenance` field.
 - Agent rule: when a caller asks "when is the current off / is there maintenance in my area?", call this tool with the caller's area (or validated consumer's section office) and speak `message_for_caller`.
 
-### 4.4 Other endpoints
+### 4.5 Other endpoints
 | Method & path | Purpose | Auth |
 |---|---|---|
 | `GET /complaints/KSEB-10001` or `GET /complaints/lookup?complaint_id=KSEB-10001` | Raw complaint JSON | None |
 | `GET /complaints` | List recent complaints (`?limit=50`) | None |
 | `GET /call-logs` | List recent call logs with raw JSON | None |
+| `GET|POST /complaints/duplicate-check` | Smart duplicate check before registering no-consumer-number complaints (time + latest-status decisions A–D) | None |
 | `GET|POST /maintenance/lookup` | Public upcoming scheduled-maintenance lookup for the voice agent (`message_for_caller`) | None |
 | `GET /health` | Health + counts (`db_backend`: `"sqlite"` or `"mysql"`, `consumers_count`, `scheduled_maintenance_count`) | None |
 | `GET /` or `/officer` | Section Officer Dashboard (incl. **Consumers & Mapping** tab) | Login in UI |

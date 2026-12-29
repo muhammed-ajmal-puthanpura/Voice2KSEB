@@ -181,6 +181,51 @@ def insert_complaint(db_path: Any, payload: dict[str, Any]) -> dict[str, Any]:
                 # Serialize the ID assignment on SQLite so simultaneous callers never collide.
                 conn.execute("BEGIN IMMEDIATE")
 
+            # Smart duplicate guard for reports WITHOUT a consumer number (area outages /
+            # street-light failures): inside this same DB_LOCK + transaction, if a strong
+            # location+category match is still ACTIVE (Scenarios A/C), don't create a second
+            # row — return the existing reference instead (Scenario C also flags it for
+            # follow-up). Resolved/Closed matches never suppress. Agents that already ran
+            # /complaints/duplicate-check and confirmed a NEW issue can pass
+            # confirm_new_issue=true to bypass. Any error here falls through to normal
+            # registration (never rejects a genuine complaint).
+            try:
+                from .duplicate_db import evaluate_on_conn, flag_followup_on_conn, truthy as _dup_truthy
+
+                _confirm_new = any(
+                    _dup_truthy(payload.get(k))
+                    for k in ("confirm_new_issue", "caller_confirmed_new_issue", "confirmed_new_issue", "force_register", "force_new_complaint")
+                    if isinstance(payload, dict) and k in payload
+                )
+                _loc_parts = [fields.get("location") or ""]
+                if isinstance(payload, dict):
+                    for _lk in ("landmark", "nearby_landmark", "landmark_extra_hint", "nearby"):
+                        if payload.get(_lk):
+                            _loc_parts.append(str(payload[_lk]))
+                _loc_text = ", ".join(p for p in _loc_parts if p).strip()
+                if not fields.get("consumer_number") and _loc_text and not _confirm_new:
+                    _dup = evaluate_on_conn(
+                        conn,
+                        location_text=_loc_text,
+                        category=fields.get("complaint_category") or fields.get("subcategory") or "",
+                        description=fields.get("description") or "",
+                        consumer_number="",
+                    )
+                    if (
+                        _dup.get("category_group") in ("outage", "streetlight")
+                        and _dup.get("decision") in ("duplicate_active_within_window", "duplicate_active_older_flagged")
+                        and _dup.get("existing_complaint_id")
+                    ):
+                        if _dup["decision"] == "duplicate_active_older_flagged":
+                            flag_followup_on_conn(conn, str(_dup["existing_complaint_id"]), _dup)
+                        conn.commit()
+                        return {
+                            "complaint_id": str(_dup["existing_complaint_id"]),
+                            "status": str(_dup.get("existing_status") or "registered"),
+                        }
+            except Exception:
+                pass
+
             extra_payload = dict(payload) if isinstance(payload, dict) else {"payload": payload}
             # Store routing audit info in `extra` (never changes the POST /complaints HTTP response):
             try:

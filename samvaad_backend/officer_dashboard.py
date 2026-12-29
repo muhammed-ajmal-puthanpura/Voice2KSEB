@@ -634,6 +634,7 @@ OFFICER_DASHBOARD_HTML = r"""<!doctype html>
               <option value="in_progress">In Progress</option>
               <option value="resolved">Resolved</option>
               <option value="closed">Closed</option>
+              <option value="cancelled">Cancelled</option>
             </select>
             <select id="catFilter" class="inp" style="width:auto;min-width:185px;height:40px;max-width:260px" onchange="App.category=this.value; loadList()">
               <option value="">All categories</option>
@@ -718,14 +719,16 @@ var STATUS_LABELS = {
   assigned: "Assigned",
   in_progress: "In Progress",
   resolved: "Resolved",
-  closed: "Closed"
+  closed: "Closed",
+  cancelled: "Cancelled"
 };
 var STATUS_OPTIONS_LABEL = {
   registered: "Registered (New)",
   assigned: "Assigned to Staff",
   in_progress: "In Progress",
   resolved: "Resolved",
-  closed: "Closed"
+  closed: "Closed",
+  cancelled: "Cancelled"
 };
 
 var ICONS = {
@@ -1340,7 +1343,8 @@ function renderStats(st) {
     { key: "assigned", label: "Assigned", val: st.assigned || 0 },
     { key: "in_progress", label: "In Progress", val: st.in_progress || 0 },
     { key: "resolved", label: "Resolved", val: st.resolved || 0 },
-    { key: "closed", label: "Closed", val: st.closed || 0 }
+    { key: "closed", label: "Closed", val: st.closed || 0 },
+    { key: "cancelled", label: "Cancelled", val: st.cancelled || 0 }
   ];
   var h = "";
   for (var i = 0; i < items.length; i++) {

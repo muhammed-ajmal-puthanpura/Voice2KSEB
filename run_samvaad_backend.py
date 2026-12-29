@@ -186,6 +186,7 @@ def main(argv: list[str] | None = None) -> int:
     print("  3) Follow-up tool   : GET/POST /complaints/status (Auth: None) -> found, status, status_label, message_for_caller")
     print("     Optional master  : GET/POST /consumers/lookup (Auth: None) -> consumer name, area, section office")
     print("  4) Maintenance tool: GET|POST /maintenance/lookup (Auth: None) -> upcoming scheduled maintenance for an area/date")
+    print("  5) Duplicate check : GET|POST /complaints/duplicate-check (Auth: None) -> call BEFORE POST /complaints for no-consumer-number reports")
     print("     Officer UI/API   : 'Scheduled Maintenance' in dashboard | /api/officer/maintenance (Bearer login, own section only)")
     if is_mysql(target):
         print(f"  MySQL DB            : mysql://{target.user}@{target.host}:{target.port}/{target.database} (utf8mb4, password hidden)")

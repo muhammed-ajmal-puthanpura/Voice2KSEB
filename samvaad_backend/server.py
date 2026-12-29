@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, unquote, urlparse
 
-from . import consumers_db, maintenance_db, officer_db
+from . import consumers_db, duplicate_db, maintenance_db, officer_db
 from .dashboard import DASHBOARD_HTML
 from .db_backend import MySQLConfig, is_mysql, open_db_conn
 from .officer_dashboard import OFFICER_DASHBOARD_HTML
@@ -413,6 +413,41 @@ class SamvaadBackendHandler(BaseHTTPRequestHandler):
                     self._send_json(200, maintenance_db.public_list_maintenance(srv.db_path, mt_data))
                 return
 
+            # 2e) Smart duplicate check for the Voice Agent (Auth None) — call BEFORE
+            # POST /complaints for reports without a consumer number. Reads the LATEST
+            # status fresh from DB and compares registration time (configurable window,
+            # default 6h via SAMVAAD_DUPLICATE_WINDOW_HOURS) + status:
+            #   A within window + active  -> is_duplicate, give existing ref, do not register
+            #   B within window + resolved-> ask caller to confirm a NEW outage, then register
+            #   C older + active          -> still attended; POST flags it for follow-up
+            #   D older + resolved        -> proceed as a new complaint
+            if path in ("/complaints/duplicate-check", "/api/complaints/duplicate-check", "/duplicate-check", "/api/duplicate-check") and method in ("GET", "HEAD", "POST"):
+                srv = self.server  # type: ignore[assignment]
+                allowed_dup = (
+                    "location", "area", "affected_area", "place", "locality", "address", "ward", "landmark", "nearby_landmark", "landmark_extra_hint", "nearby",
+                    "complaint_category", "category", "complaintCategory", "subcategory", "description", "complaint_description",
+                    "consumer_number", "consumerNumber", "consumer_no",
+                    "confirm_new_issue", "caller_confirmed_new_issue", "confirmed_new_issue", "force_register", "force_new_complaint",
+                    "flag_followup",
+                )
+                dup_data: dict[str, Any] = {}
+                for k in allowed_dup:
+                    vals = query.get(k) or []
+                    if vals and vals[0] is not None and str(vals[0]).strip() != "":
+                        dup_data[k] = vals[0]
+                if method == "POST" and raw_body:
+                    try:
+                        obj_d = json.loads(raw_body.decode("utf-8-sig", errors="replace") or "{}")
+                        if isinstance(obj_d, dict):
+                            for k in allowed_dup:
+                                if k in obj_d and obj_d[k] is not None and str(obj_d[k]).strip() != "":
+                                    dup_data[k] = obj_d[k]
+                    except Exception:
+                        pass
+                _allow_dup_flag = (method == "POST" and duplicate_db.truthy(dup_data.get("flag_followup", True) if "flag_followup" in dup_data else True))
+                self._send_json(200, duplicate_db.check_duplicate(srv.db_path, dup_data, allow_flag=_allow_dup_flag))
+                return
+
             # 3) Read/list/lookup endpoints
             if method in ("GET", "HEAD"):
                 srv = self.server  # type: ignore[assignment]
@@ -519,6 +554,7 @@ class SamvaadBackendHandler(BaseHTTPRequestHandler):
                     "GET|POST /complaints/status",
                     "GET|POST /consumers/lookup",
                     "GET|POST /maintenance/lookup",
+                    "GET|POST /complaints/duplicate-check",
                     "GET /complaints/<complaint_id>",
                     "GET /health",
                     "GET /",

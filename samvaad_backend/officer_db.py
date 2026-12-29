@@ -25,6 +25,7 @@ ALLOWED_STATUSES: dict[str, str] = {
     "in_progress": "In Progress",
     "resolved": "Resolved",
     "closed": "Closed",
+    "cancelled": "Cancelled",
 }
 
 # Specific area/locality names -> section office (English + Malayalam + common spelling variants).
@@ -455,7 +456,7 @@ def list_for_officer(
             base_sql + (" WHERE " + " AND ".join(where_base) if where_base else "") + " LIMIT 10000",
             params_base,
         ).fetchall()
-        stats = {"total": len(base_rows), "registered": 0, "assigned": 0, "in_progress": 0, "resolved": 0, "closed": 0}
+        stats = {"total": len(base_rows), "registered": 0, "assigned": 0, "in_progress": 0, "resolved": 0, "closed": 0, "cancelled": 0}
         for br in base_rows:
             s = br["status"]
             if s in stats:
