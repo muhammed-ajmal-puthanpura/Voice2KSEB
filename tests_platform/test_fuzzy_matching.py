@@ -42,10 +42,30 @@ class FuzzyUnitTests(unittest.TestCase):
         self.assertEqual(normalize_name("LOGESHWARAM,"), "logeshwaram")
         # The spec example: k/g fold makes the misheard variant fold-equal:
         self.assertEqual(fold_name("Lokeshwaram"), fold_name("Logeshwaram"))
-        # Double letters are not a fold pair — the >=80 similarity backstop catches them:
-        self.assertNotEqual(fold_name("Pinnarayi"), fold_name("Pinarayi"))
+        # Doubled letters written single or double now fold equal too:
+        self.assertEqual(fold_name("Pinnarayi"), fold_name("Pinarayi"))
         self.assertGreaterEqual(area_fuzzy_ratio("Pinnarayi", "Pinarayi"), 80)
         self.assertEqual(fuzzy_threshold(), 80.0)
+
+    def test_01b_wide_sound_alike_set(self):
+        # Consonant groups: th/t, dh/d, ch/j, labials p/b/v, zh/l, doubled letters:
+        self.assertEqual(fold_name("Thalassery"), fold_name("Talassery"))
+        self.assertEqual(fold_name("Dharmadam"), fold_name("Darmadam"))
+        self.assertEqual(fold_name("Chokli"), fold_name("Jokli"))
+        self.assertEqual(fold_name("Palayam"), fold_name("Valayam"))
+        self.assertEqual(fold_name("Kannavam"), fold_name("Kanavam"))
+        self.assertEqual(fold_name("Keezhallur"), fold_name("Kizhallur"))
+        # Vowel groups: oo/u, o/oo, aa/a:
+        self.assertEqual(fold_name("Peravoor"), fold_name("Peravur"))
+        self.assertEqual(fold_name("Kadirur"), fold_name("Kaadirur"))
+        self.assertEqual(fold_name("Logeshwaram"), fold_name("Lugeshwaram"))
+        # Combined vowel + consonant swap in one retry ("Peravoor" -> "Perapur"):
+        self.assertEqual(fold_name("Peravoor"), fold_name("Perapur"))
+        self.assertTrue(area_matches("Perapur", "Peravoor"))
+        # The wider net still does not pull in different localities:
+        self.assertFalse(area_matches("Kadirur", "Keezhallur"))
+        self.assertFalse(area_matches("Logeshwaram", "Neerkunnam"))
+        self.assertFalse(area_matches("Pinarayi", "Peravoor"))
 
     def test_02_threshold_guards_against_nearby_localities(self):
         self.assertTrue(area_matches("Lokeshwaram", "Logeshwaram, Thalassery North"))
@@ -219,6 +239,20 @@ class FuzzyEndpointTests(unittest.TestCase):
         })
         self.assertEqual(st, 200, reg2)
         self.assertEqual(reg2["complaint_id"], reg["complaint_id"])
+
+    def test_08_maintenance_lookup_wide_variant_spellings(self):
+        tok = self.login("sec6")
+        item = self.create_maintenance(tok, "Peravoor")
+        # Combined vowel+consonant variant and oo/u variant both find it:
+        for variant in ("Perapur", "Peravur", "PERAVOOR"):
+            st, r = self.req("GET", "/maintenance/lookup?" + urllib.parse.urlencode({"area": variant}))
+            self.assertEqual(st, 200, r)
+            self.assertTrue(r["found"], (variant, r))
+            self.assertEqual(r["maintenance"]["id"], item["id"], variant)
+        # A different locality still does not match:
+        st, r = self.req("GET", "/maintenance/lookup?" + urllib.parse.urlencode({"area": "Kannavam"}))
+        self.assertEqual(st, 200, r)
+        self.assertFalse(r["found"], r)
 
 
 if __name__ == "__main__":

@@ -626,6 +626,13 @@ class ConsumersAndFollowupSqliteTests(unittest.TestCase):
         st, r = http_req(self.port, "POST", "/sections/verify", {"section_name": "Thalassery North"})
         self.assertEqual((r["found"], r["section_office_short_name"], r["match_type"]), (True, "Thalassery North", "exact"))
 
+        # Wide sound-alike set applies to the section check too (fold-equal
+        # spellings come back as fuzzy with the canonical short name):
+        st, r = http_req(self.port, "POST", "/sections/verify", {"section_name": "Perapur", "area": "Peravoor"})
+        self.assertEqual((r["found"], r["section_office_short_name"], r["match_type"]), (True, "Peravoor", "fuzzy"))
+        st, r = http_req(self.port, "POST", "/sections/verify", {"section_name": "Talassery South", "area": "Dharmadam"})
+        self.assertEqual((r["found"], r["section_office_short_name"], r["match_type"]), (True, "Thalassery South", "fuzzy"))
+
         # --- register_complaint accepts section_office; stored + routed ---
         st, res = http_req(self.port, "POST", "/complaints", {
             "complaint_category": "NO POWER RELATED",

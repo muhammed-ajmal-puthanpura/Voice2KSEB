@@ -6,14 +6,22 @@ stored "Logeshwaram". Matching therefore happens in three steps, applied to BOTH
 sides symmetrically:
 
 1. Normalize: lowercase, trim, collapse whitespace/punctuation.
-2. Phonetic fold: sound-alike pairs fold to one canonical form
-   (k/g, t/d, p/b, ch/j, s/sh, zh/l) — "Lokeshwaram" and "Logeshwaram" fold equal.
+2. Phonetic fold: sound-alike groups fold to one canonical form, tuned to
+   how Malayalam place names get written in English:
+   - consonants: k/g, t/d (incl. th/t, dh/d), p/b/v/w labials, ch/j, s/sh,
+     l/zh, n/ng
+   - vowels: o/oo/u, i/ee, a/aa, ai/ey
+   - doubled letters written single or double (pp/p, ll/l, nn/n, rr/r, ss/s…)
+   Because both sides fold symmetrically, a variant combining a vowel swap
+   with a consonant swap also folds equal — "Lokeshwaram"/"Logeshwaram" and
+   "Peravoor"/"Perapur" both fold equal.
 3. Similarity backstop: accept when the folded similarity ratio is >= threshold
    (default 80, `SAMVAAD_FUZZY_AREA_THRESHOLD`, clamped to 75-95 — never lower, so a
    nearby but different locality does not match).
 
 Used by: scheduled-maintenance area filters (public + officer), the public consumer
-lookup area narrowing, and duplicate-complaint location matching.
+lookup area narrowing, duplicate-complaint location matching, and (via
+`fuzzy_ratio`) the section-office verify endpoint.
 
 Ratio backend: rapidfuzz when installed, otherwise stdlib `difflib` (same 0-100
 scale) — the backend stays zero-install by default.
@@ -36,10 +44,33 @@ except Exception:  # pragma: no cover - depends on environment
 
 DEFAULT_THRESHOLD = 80.0
 
-# Sound-alike folds, applied in this order to both sides (per spec example).
-_FOLDS: tuple[tuple[str, str], ...] = (
-    ("k", "g"), ("t", "d"), ("p", "b"), ("ch", "j"), ("s", "sh"), ("zh", "l"),
+# Sound-alike folds, applied in this order to BOTH sides (order matters:
+# digraph consonants/vowels first, then doubled-letter collapse, then the
+# single-letter consonant groups; "s" -> "sh" canonical last).
+_FOLD_DIGRAPHS: tuple[tuple[str, str], ...] = (
+    ("dh", "d"),   # dh/d
+    ("th", "t"),   # th/t (then t -> d below, so th/t/d/dh all land on "d")
+    ("ch", "j"),   # ch/j
+    ("zh", "l"),   # zh/l
+    ("ng", "n"),   # ng/n
+    ("ey", "ai"),  # ey/ai
+    ("oo", "o"),   # oo/o (then u -> o below: o/oo/u one group)
+    ("aa", "a"),   # aa/a
+    ("ee", "i"),   # ee/i
 )
+
+_FOLD_SINGLES: tuple[tuple[str, str], ...] = (
+    ("u", "o"),    # u/o
+    ("k", "g"),    # k/g
+    ("t", "d"),    # t/d
+    ("p", "b"),    # p/b
+    ("v", "b"),    # v/b (with p/b: p/b/v one group)
+    ("w", "b"),    # w/v (with the above: w lands on "b" too)
+    ("s", "sh"),   # s/sh canonical
+)
+
+# Doubled letters written single or double (pp/p, ll/l, nn/n, rr/r, ss/s, …):
+_DOUBLE_LETTER_RE = re.compile(r"([a-z])\1+")
 
 # Keep Latin letters, digits and Indic letters+marks (Malayalam virama etc.) whole.
 _WORD_RE = re.compile(r"[0-9a-z\u0900-\u0d7f]+")
@@ -63,9 +94,15 @@ def normalize_name(name: Any) -> str:
 
 
 def fold_name(name: Any) -> str:
-    """normalize_name + phonetic folds (k->g, t->d, p->b, ch->j, s->sh, zh->l)."""
+    """normalize_name + the wide sound-alike folds (see module docstring):
+    digraph groups -> doubled-letter collapse -> single-letter groups.
+    Applied to both sides, so combined vowel+consonant variants
+    ("Peravoor" / "Perapur") fold equal."""
     s = normalize_name(name)
-    for a, b in _FOLDS:
+    for a, b in _FOLD_DIGRAPHS:
+        s = s.replace(a, b)
+    s = _DOUBLE_LETTER_RE.sub(r"\1", s)
+    for a, b in _FOLD_SINGLES:
         s = s.replace(a, b)
     return s
 
