@@ -7,6 +7,9 @@
   * TTS returns `audio_b64=""` with `provider="mock"`, `simulated=True` — the UI shows text and
     says honestly that Malayalam voice synthesis needs SARVAM_API_KEY (never claims audio is real).
 - Never imports `sarvamai` unless real mode is used (so platform works with stdlib-only Python).
+- Optional LOCAL LLM: with `KSEB_LOCAL_LLM=1`, an open-weight model served by Ollama on this PC
+  (default `qwen3:4b` at http://127.0.0.1:11434) classifies when Sarvam is not configured, or as a
+  fallback if the Sarvam call fails. Sarvam remains PRIMARY whenever a key is configured.
 - In Live mode (`SARVAM_API_KEY` set), `sarvam-105b-conversations` is the PRIMARY classifier brain
   (`llm_classify_issue`, plus `llm_disambiguate_choice` for candidate subtype choices). It NEVER
   directly changes workflow state, NEVER decides verification, and NEVER creates complaints —
@@ -35,6 +38,10 @@ from .config import (
     TTS_MODEL,
     clean_api_key_value,
     load_env_key,
+    local_llm_enabled as _env_local_llm_enabled,
+    local_llm_provider_label,
+    ollama_base_url,
+    ollama_model,
 )
 
 
@@ -238,6 +245,49 @@ class SarvamGateway:
         self.last_llm_error: str | None = None
         self.last_key_issue: dict[str, Any] | None = None
 
+    def local_llm_enabled(self) -> bool:
+        """True when the opt-in local Ollama LLM is enabled (KSEB_LOCAL_LLM=1)."""
+        return _env_local_llm_enabled()
+
+    def _ollama_chat_content(self, messages: list[dict[str, str]]) -> str:
+        """One local Ollama chat call (stdlib urllib, native /api/chat, JSON format).
+        Returns the assistant text; raises RuntimeError/OSError on any local failure
+        (Ollama not running, model not pulled, timeout) so callers fall back honestly."""
+        import urllib.request
+
+        base = ollama_base_url()
+        model = ollama_model()
+        try:
+            timeout = float(os.environ.get("KSEB_LOCAL_LLM_TIMEOUT") or 60)
+        except ValueError:
+            timeout = 60.0
+        timeout = max(5.0, min(timeout, 300.0))
+        payload = {
+            "model": model,
+            "messages": messages,
+            "stream": False,
+            "format": "json",
+            "options": {"temperature": 0.0},
+        }
+        req = urllib.request.Request(
+            f"{base}/api/chat",
+            data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                data = json.loads(resp.read().decode("utf-8", errors="replace"))
+        except Exception as exc:
+            raise RuntimeError(
+                f"Ollama local LLM unavailable ({local_llm_provider_label()} at {base}; "
+                f"is Ollama running and the model pulled?): {friendly_error_summary(exc)}"
+            ) from exc
+        content = str(((data.get("message") or {}).get("content") or data.get("response") or "")).strip()
+        if not content:
+            raise RuntimeError(f"Ollama local LLM returned empty content ({local_llm_provider_label()} at {base})")
+        return content
+
     def _client_instance(self):
         if self.mode != "sarvam":
             raise RuntimeError("Sarvam AI is in mock mode — SARVAM_API_KEY is not configured.")
@@ -254,18 +304,38 @@ class SarvamGateway:
 
     def health(self) -> dict[str, Any]:
         import os
-        llm_cls_on = self.mode == "sarvam" and os.environ.get("KSEB_LLM_CLASSIFY", "1") != "0"
+        local_on = self.local_llm_enabled()
+        llm_cls_on = os.environ.get("KSEB_LLM_CLASSIFY", "1") != "0" and (self.mode == "sarvam" or local_on)
+        if self.mode == "sarvam" and llm_cls_on:
+            classifier_label = LLM_MODEL
+        elif local_on and llm_cls_on:
+            classifier_label = local_llm_provider_label()
+        elif self.mode != "sarvam":
+            classifier_label = "keyword_rules"
+        else:
+            classifier_label = "keyword_rules (LLM disabled via KSEB_LLM_CLASSIFY=0)"
+        if self.mode == "sarvam":
+            provider = "Sarvam AI (Saaras v4 STT / Bulbul v3 TTS / sarvam-105b-conversations LLM)"
+            if local_on:
+                provider += " + local Ollama fallback"
+        elif local_on:
+            provider = f"Local Ollama LLM ({local_llm_provider_label()} at {ollama_base_url()}) for classification; Sarvam STT/TTS in Mock (no SARVAM_API_KEY)"
+        else:
+            provider = "Mock (SARVAM_API_KEY not set)"
         return {
             "mode": self.mode,
             "stt_ready": self.mode == "sarvam",
             "tts_ready": self.mode == "sarvam",
-            "llm_ready": self.mode == "sarvam",
+            "llm_ready": self.mode == "sarvam" or local_on,
             "llm_model": LLM_MODEL,
+            "local_llm_enabled": local_on,
+            "local_llm_model": local_llm_provider_label() if local_on else "",
+            "local_llm_base_url": ollama_base_url() if local_on else "",
             "stt_model": STT_MODEL,
             "tts_model": TTS_MODEL,
             "llm_classifier_enabled": llm_cls_on,
-            "classifier_label": (LLM_MODEL if llm_cls_on else ("keyword_rules" if self.mode != "sarvam" else "keyword_rules (LLM disabled via KSEB_LLM_CLASSIFY=0)")),
-            "provider": "Sarvam AI (Saaras v4 STT / Bulbul v3 TTS / sarvam-105b-conversations LLM)" if self.mode == "sarvam" else "Mock (SARVAM_API_KEY not set)",
+            "classifier_label": classifier_label,
+            "provider": provider,
             "last_key_issue": self.last_key_issue,
             "key_warning_ml": (self.last_key_issue.get("message_ml") if self.last_key_issue else ""),
             "message_ml": (
@@ -547,14 +617,16 @@ class SarvamGateway:
         """
         import os
         self.last_llm_error = None
-        if self.mode != "sarvam":
-            self.last_llm_error = "Mock mode (SARVAM_API_KEY not set) — LLM not called"
-            return None
+        local_on = self.local_llm_enabled()
         if os.environ.get("KSEB_LLM_CLASSIFY", "1") == "0":
             self.last_llm_error = "LLM classifier disabled via KSEB_LLM_CLASSIFY=0"
             return None
+        if self.mode != "sarvam" and not local_on:
+            self.last_llm_error = "Mock mode (SARVAM_API_KEY not set) — LLM not called"
+            return None
         if not (user_text or "").strip():
-            return {"category_id": None, "subcategory_id": None, "confidence": 0.0, "is_immediate_emergency": False, "provider": LLM_MODEL, "ms": 0}
+            _prov = LLM_MODEL if self.mode == "sarvam" else local_llm_provider_label()
+            return {"category_id": None, "subcategory_id": None, "confidence": 0.0, "is_immediate_emergency": False, "provider": _prov, "ms": 0}
 
         sys_prompt = (
             "You are the spoken Malayalam telephone intent classifier for a Kerala State Electricity Board (KSEB) voice agent.\n"
@@ -593,58 +665,81 @@ class SarvamGateway:
         ctx_part = f"\nCONTEXT: {context_hint.strip()}\n" if context_hint and context_hint.strip() else "\n"
         user_msg = f"{ctx_part}CALLER_SAID (Malayalam/Manglish):\n\"\"\"{user_text[:800]}\"\"\""
         t0 = time.time()
-        try:
-            resp = self._client_instance().chat.completions(
-                model=LLM_MODEL,
-                messages=[
-                    {"role": "system", "content": sys_prompt},
-                    {"role": "user", "content": user_msg},
-                ],
-                temperature=0.0,
-                max_tokens=300,
-                response_format={"type": "json_object"},
-                request_options={"timeout_in_seconds": 25},
-            )
-            content = (resp.choices[0].message.content or "").strip()
-            m = re.search(r"\{[^{}]*\}", content, flags=re.S)
-            if not m:
-                self.last_llm_error = "LLM returned non-JSON or empty content"
-                return None
-            data = json.loads(m.group(0))
-
-            def _as_int(v: Any) -> int | None:
-                if v is None or isinstance(v, bool):
-                    return None
-                try:
-                    iv = int(v)
-                    return iv if iv != 0 else None
-                except Exception:
-                    return None
-
-            cid = _as_int(data.get("category_id"))
-            sid = _as_int(data.get("subcategory_id"))
-            if cid is not None and cid not in allowed_category_ids:
-                self.last_llm_error = f"LLM hallucinated disallowed category_id={cid}"
-                return None
-            if sid is not None and sid not in allowed_subcategory_ids:
-                sid = None  # Never accept unknown sub ID; category can still be used safely.
-
+        messages = [
+            {"role": "system", "content": sys_prompt},
+            {"role": "user", "content": user_msg},
+        ]
+        content: str | None = None
+        provider_used: str | None = None
+        if self.mode == "sarvam":
+            # Sarvam is PRIMARY: tried first whenever a key is configured.
             try:
-                conf = float(data.get("confidence") or 0.8)
-                conf = max(0.0, min(1.0, conf))
-            except Exception:
-                conf = 0.8
-            self.last_key_issue = None
-            return {
-                "category_id": cid,
-                "subcategory_id": sid,
-                "confidence": conf,
-                "is_immediate_emergency": bool(data.get("is_immediate_emergency", False)),
-                "provider": LLM_MODEL,
-                "ms": int((time.time() - t0) * 1000),
-            }
-        except Exception as exc:
-            # Fallback path stays deterministic and never crashes the call
-            self.last_llm_error = friendly_error_summary(exc)
-            self._note_api_exception(exc)
+                resp = self._client_instance().chat.completions(
+                    model=LLM_MODEL,
+                    messages=messages,
+                    temperature=0.0,
+                    max_tokens=300,
+                    response_format={"type": "json_object"},
+                    request_options={"timeout_in_seconds": 25},
+                )
+                content = (resp.choices[0].message.content or "").strip() or None
+                provider_used = LLM_MODEL
+            except Exception as exc:
+                # Fallback path stays deterministic and never crashes the call;
+                # with KSEB_LOCAL_LLM=1 the local Ollama model is tried next.
+                self.last_llm_error = friendly_error_summary(exc)
+                self._note_api_exception(exc)
+                if not local_on:
+                    return None
+        if content is None and local_on:
+            # Local open-weight LLM (Ollama on this PC): primary local path when
+            # Sarvam is not configured, fallback when the Sarvam call failed.
+            try:
+                content = self._ollama_chat_content(messages)
+                provider_used = local_llm_provider_label()
+            except Exception as exc:
+                self.last_llm_error = friendly_error_summary(exc)
+                return None
+        if not content:
+            if not self.last_llm_error:
+                self.last_llm_error = "LLM returned empty content"
             return None
+
+        m = re.search(r"\{[^{}]*\}", content, flags=re.S)
+        if not m:
+            self.last_llm_error = "LLM returned non-JSON or empty content"
+            return None
+        data = json.loads(m.group(0))
+
+        def _as_int(v: Any) -> int | None:
+            if v is None or isinstance(v, bool):
+                return None
+            try:
+                iv = int(v)
+                return iv if iv != 0 else None
+            except Exception:
+                return None
+
+        cid = _as_int(data.get("category_id"))
+        sid = _as_int(data.get("subcategory_id"))
+        if cid is not None and cid not in allowed_category_ids:
+            self.last_llm_error = f"LLM hallucinated disallowed category_id={cid}"
+            return None
+        if sid is not None and sid not in allowed_subcategory_ids:
+            sid = None  # Never accept unknown sub ID; category can still be used safely.
+
+        try:
+            conf = float(data.get("confidence") or 0.8)
+            conf = max(0.0, min(1.0, conf))
+        except Exception:
+            conf = 0.8
+        self.last_key_issue = None
+        self.last_llm_error = None
+        return {
+            "category_id": cid,
+            "subcategory_id": sid,
+            "confidence": conf,
+            "is_immediate_emergency": bool(data.get("is_immediate_emergency", False)),
+            "provider": provider_used or LLM_MODEL,
+            "ms": int((time.time() - t0) * 1000),
+        }

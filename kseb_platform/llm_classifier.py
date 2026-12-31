@@ -15,8 +15,11 @@ Non-negotiable boundaries:
 - After LLM picks an ID, Python binds through `_bind_category_and_sub` -> `_advance_from_category_sub`
   which enforces Group A consumer verification, Group B location-only public reports, `DOCUMENT_GUIDANCE`
   (never creates tickets), cat 10 `HUMAN_ESCALATION`, and cat 11 hazard risk confirmation.
-- In Mock mode (`SARVAM_API_KEY` missing) LLM is NEVER called; deterministic offline rules run and
-  `classifier_provider` says so honestly.
+- In Mock mode (`SARVAM_API_KEY` missing) LLM is NEVER called — UNLESS the operator explicitly
+  enables the local Ollama LLM (`KSEB_LOCAL_LLM=1`, e.g. `ollama pull qwen3:4b` on this PC), in which
+  case the local open-weight model classifies offline and `classifier_provider` says
+  `ollama:<model>` honestly. Sarvam remains PRIMARY whenever a key is configured; Ollama is then
+  only a fallback if the Sarvam call fails. Otherwise deterministic offline rules run.
 """
 
 from __future__ import annotations
@@ -95,10 +98,20 @@ SUB_CLARIFICATION_ML: dict[str, str] = {
 
 
 def llm_classification_enabled(ai: Any) -> bool:
-    """True only when Live Sarvam mode is active and LLM classification has not been disabled via env."""
-    if ai is None or getattr(ai, "mode", "mock") != "sarvam":
+    """True when an LLM classifier may run: Live Sarvam mode (PRIMARY), or the
+    opt-in local Ollama LLM (`KSEB_LOCAL_LLM=1`) when Sarvam is not configured.
+    Always False when LLM classification is disabled via KSEB_LLM_CLASSIFY=0."""
+    if ai is None:
         return False
-    return os.environ.get("KSEB_LLM_CLASSIFY", "1") != "0"
+    if os.environ.get("KSEB_LLM_CLASSIFY", "1") == "0":
+        return False
+    if getattr(ai, "mode", "mock") == "sarvam":
+        return True
+    local_fn = getattr(ai, "local_llm_enabled", None)
+    try:
+        return bool(local_fn()) if callable(local_fn) else False
+    except Exception:
+        return False
 
 
 def _sub_ml_label(sub: dict, cat_ml: str, ordinal: int) -> str:

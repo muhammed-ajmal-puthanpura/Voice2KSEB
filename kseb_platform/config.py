@@ -14,7 +14,29 @@ MAPPING_SNAPSHOT_PATH = PKG_DIR / "data" / "master_mapping_snapshot.json"
 WEB_DIR = PKG_DIR / "web"
 
 STT_MODEL = "saaras:v4"
-LLM_MODEL = "sarvam-105b-conversations"
+LLM_MODEL = "sarvam-105b-conversations"  # PRIMARY classifier LLM in Live Sarvam mode (unchanged).
+# Optional LOCAL open-weight LLM via Ollama (offline, on the operator's PC).
+# Sarvam stays primary whenever a SARVAM_API_KEY is configured; Ollama is used
+# only when KSEB_LOCAL_LLM=1 enables it and Sarvam is absent/fails (see ai.py).
+OLLAMA_DEFAULT_MODEL = "qwen3:4b"
+OLLAMA_DEFAULT_BASE_URL = "http://127.0.0.1:11434"
+
+
+def local_llm_enabled() -> bool:
+    """True when the local Ollama LLM option is switched on via KSEB_LOCAL_LLM."""
+    return os.environ.get("KSEB_LOCAL_LLM", "").strip().lower() in ("1", "true", "yes", "ollama", "fallback")
+
+
+def ollama_model() -> str:
+    return (os.environ.get("KSEB_OLLAMA_MODEL") or os.environ.get("OLLAMA_MODEL") or OLLAMA_DEFAULT_MODEL).strip() or OLLAMA_DEFAULT_MODEL
+
+
+def ollama_base_url() -> str:
+    return (os.environ.get("KSEB_OLLAMA_BASE_URL") or os.environ.get("OLLAMA_BASE_URL") or OLLAMA_DEFAULT_BASE_URL).strip().rstrip("/")
+
+
+def local_llm_provider_label() -> str:
+    return f"ollama:{ollama_model()}"
 TTS_MODEL = "bulbul:v3"
 # Verified against sarvamai SDK TextToSpeechSpeaker literals for model 'bulbul:v3' (37 plain speakers).
 TTS_VOICES = {

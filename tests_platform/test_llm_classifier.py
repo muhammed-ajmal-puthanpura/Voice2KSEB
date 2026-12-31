@@ -76,6 +76,79 @@ class LlmClassifierTests(unittest.TestCase):
         r = self.conn.execute("SELECT id FROM complaint_subcategories WHERE display_name_en=?", (en,)).fetchone()
         return int(r["id"])
 
+    def test_13_local_ollama_llm_opt_in_and_sarvam_stays_primary(self):
+        import os
+
+        from kseb_platform.llm_classifier import llm_classification_enabled
+
+        sid = self.sub_id("NO POWER")
+        prev_local = os.environ.get("KSEB_LOCAL_LLM")
+        prev_model = os.environ.get("KSEB_OLLAMA_MODEL")
+        os.environ["KSEB_LOCAL_LLM"] = "1"
+        os.environ.pop("KSEB_OLLAMA_MODEL", None)
+        try:
+            def fake_ollama(messages):
+                return json.dumps({
+                    "category_id": 1, "subcategory_id": sid,
+                    "confidence": 0.9, "is_immediate_emergency": False,
+                })
+
+            # Sarvam absent (mock) + KSEB_LOCAL_LLM=1 -> local Ollama classifies, labelled honestly:
+            gw, _fake = make_fake_ai("mock")
+            gw._ollama_chat_content = fake_ollama  # type: ignore[method-assign]
+            self.assertTrue(llm_classification_enabled(gw))
+            h = gw.health()
+            self.assertTrue(h["local_llm_enabled"])
+            self.assertEqual(h["local_llm_model"], "ollama:qwen3:4b")
+            self.assertEqual(h["classifier_label"], "ollama:qwen3:4b")
+            pick = gw.llm_classify_issue(
+                "വീട്ടിൽ കറന്റ് ഇല്ല", catalogue_text="cat",
+                allowed_category_ids=[1], allowed_subcategory_ids=[sid],
+            )
+            self.assertIsNotNone(pick)
+            self.assertEqual((pick["category_id"], pick["subcategory_id"]), (1, sid))
+            self.assertEqual(pick["provider"], "ollama:qwen3:4b")
+
+            # Sarvam configured -> Sarvam stays PRIMARY; Ollama not called on success:
+            gw2, fake2 = make_fake_ai(
+                "sarvam",
+                lambda kw, n: {"category_id": 1, "subcategory_id": sid, "confidence": 0.95, "is_immediate_emergency": False},
+            )
+            def _boom(messages):
+                raise AssertionError("Ollama called while Sarvam succeeded")
+            gw2._ollama_chat_content = _boom  # type: ignore[method-assign]
+            pick2 = gw2.llm_classify_issue(
+                "വീട്ടിൽ കറന്റ് ഇല്ല", catalogue_text="cat",
+                allowed_category_ids=[1], allowed_subcategory_ids=[sid],
+            )
+            self.assertIsNotNone(pick2)
+            self.assertEqual(pick2["provider"], LLM_MODEL)
+            self.assertGreaterEqual(len(fake2.calls), 1)
+
+            # Sarvam call fails -> Ollama fallback (labelled) instead of breaking the call:
+            gw3, _fake3 = make_fake_ai("sarvam")
+            def _boom_client(**kw):
+                raise RuntimeError("network down (simulated)")
+            gw3._client_instance = lambda: SimpleNamespace(  # type: ignore[method-assign]
+                chat=SimpleNamespace(completions=_boom_client)
+            )
+            gw3._ollama_chat_content = fake_ollama  # type: ignore[method-assign]
+            pick3 = gw3.llm_classify_issue(
+                "വീട്ടിൽ കറന്റ് ഇല്ല", catalogue_text="cat",
+                allowed_category_ids=[1], allowed_subcategory_ids=[sid],
+            )
+            self.assertIsNotNone(pick3)
+            self.assertEqual(pick3["provider"], "ollama:qwen3:4b")
+        finally:
+            if prev_local is None:
+                os.environ.pop("KSEB_LOCAL_LLM", None)
+            else:
+                os.environ["KSEB_LOCAL_LLM"] = prev_local
+            if prev_model is None:
+                os.environ.pop("KSEB_OLLAMA_MODEL", None)
+            else:
+                os.environ["KSEB_OLLAMA_MODEL"] = prev_model
+
     def test_01_catalogue_contains_all_90_subs_and_19_cats_in_compact_prompt(self):
         cat_txt = build_catalogue_text(self.tax, self.conn)
         self.assertLess(len(cat_txt), 30000)  # Well inside 32K context of sarvam-105b-conversations
